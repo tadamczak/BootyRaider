@@ -524,7 +524,7 @@ function Replica.Create(options)
             and cache.count+1==table.getn(raid.operationIds or {}) then
             lootKeys={}
             for _,change in ipairs(operation.changes or {}) do
-                if string.find(change.key,"^loot:") or string.find(change.key,"^entitlement:") then lootKeys[change.key]=true
+                if string.find(change.key,"^loot:") or string.find(change.key,"^entitlement:") or string.find(change.key,"^sr:") or string.find(change.key,"^member:") then lootKeys[change.key]=true
                 else lootKeys=nil;break end
             end
             if lootKeys then cache.count=table.getn(raid.operationIds) end
@@ -1122,6 +1122,55 @@ function Replica.Create(options)
         end
         if index.statistic then index.member.lootCount=(index.member.lootCount or 0)-oldCount+(value and value.count or 0) end
     end
+    local function PatchReserve(target,name,value)
+        local member=target.members[name].member
+        local items=value and value.items or {}
+        if target.members[name].statistic then
+            member.srItems={};member.srCount=table.getn(items)
+            for _,item in ipairs(items) do table.insert(member.srItems,{itemId=type(item)=="number" and item or nil,name=type(item)=="string" and item or nil,count=1}) end
+            return
+        end
+        member.srItemIds=Copy(items);member.srException=value and value.exception and true or nil
+        member.srOptOut=value and value.optOut==true and true or nil
+        member.srSourceName=table.getn(items)>0 and (value.sourceName or member.name) or nil
+        local labels={};for _,item in ipairs(items) do table.insert(labels,tostring(item)) end
+        member.sr=table.concat(labels,", ")
+        local custom=target.value.srCustomChanges
+        if custom then custom["items:"..name]=nil;custom["exception:"..name]=nil end
+        for kind,change in pairs(value and value.custom or {}) do
+            custom=custom or {};target.value.srCustomChanges=custom
+            custom[kind..":"..name]={name=member.name,kind=kind,itemIds=Copy(change.itemIds),sourceName=change.sourceName,allowed=change.allowed,optOut=change.optOut}
+        end
+    end
+    local function PatchMember(target,name,value,id)
+        local member=target.members[name].member
+        if target.members[name].statistic then
+            -- Saved member records can contain a long loot history. Read their
+            -- immutable scalar overrides without cloning those arrays.
+            local record=Raid(id).records["saved:member:"..name]
+            local saved=record and not record.deleted and record.value or {}
+            member.name=value.name;member.class=saved.class or value.class or value.classFile or ""
+            member.guildRank=saved.guildRank or value.guildRank or "Guest";member.lootRank=saved.lootRank or member.guildRank
+            member.joinedAt=value.joinedAt;member.leftAt=value.leftAt
+        else
+            for field in pairs(memberFields) do
+                -- Physical roster fields remain client-owned while a native index exists.
+                local native=target.value==db.raidAttendance and member.raidIndex and not member.leftAt
+                    and (field=="level" or field=="subgroup" or field=="raidRank" or field=="online" or field=="zone")
+                if not native then member[field]=value[field] end
+            end
+            member.guildRank=member.guildRank or "Guest"
+        end
+    end
+    local function RefreshMissingReserves(target)
+        local imported=target and target.value.softReserveImport
+        if not imported then return end
+        local missing=imported.missingNames or {};imported.missingNames=missing
+        for index=table.getn(missing),1,-1 do table.remove(missing,index) end
+        for _,member in ipairs(target.value.members or {}) do
+            if not member.leftAt and not member.srOptOut and table.getn(member.srItemIds or {})==0 then table.insert(missing,member.name) end
+        end
+    end
     local function PatchLootProjection(id,affected)
         local cache,changes=lootCaches[id],lootChanges[id]
         local raid=Raid(id)
@@ -1148,19 +1197,30 @@ function Replica.Create(options)
                     if next(origins,origin) then return false end
                 end
             end
-            local name=value and Lower(value.recipient or value.name) or string.sub(key,13)
+            local name=value and Lower(value.recipient or value.name) or string.find(key,"^sr:") and string.sub(key,4) or string.sub(key,13)
             for targetIndex=1,3 do
                 local target=targets[targetIndex]
                 if target then
-                    local member=value and target.members[name]
-                    if value and (not member or member.member.entitlementAuditFailure) then return false end
+                    local member=target.members[name]
+                    if (value or string.find(key,"^sr:")) and (not member or member.member.entitlementAuditFailure) then return false end
+                    if string.find(key,"^member:") and (not value or not member or member.member.leftAt~=value.leftAt) then return false end
                     if member and member.list~=(member.statistic and member.member.lootItems or member.member.loot) then return false end
                 end
             end
         end
+        local playerChanges=false
         for key in pairs(changes) do
             local record=raid.records[key];local value=not record.deleted and record.value
-            if string.find(key,"^loot:") then
+            if string.find(key,"^sr:") or string.find(key,"^member:") then
+                local reserve=string.find(key,"^sr:")
+                local name=reserve and string.sub(key,4) or string.sub(key,8);affected[name]=true;playerChanges=true
+                for targetIndex=1,3 do
+                    local target=targets[targetIndex]
+                    if target then
+                        if reserve then PatchReserve(target,name,value) else PatchMember(target,name,value,id) end
+                    end
+                end
+            elseif string.find(key,"^loot:") then
                 local recordId=string.sub(key,6);local previous=previousOwners[key];local recipient=value and Lower(value.recipient)
                 if previous then affected[previous]=true end
                 if recipient then affected[recipient]=true end
@@ -1184,22 +1244,33 @@ function Replica.Create(options)
                 end
             end
         end
+        if playerChanges then
+            RefreshMissingReserves(cache.active)
+            if Raider.Services.RaidCSR then Raider.Services.RaidCSR.Invalidate(id,affected) end
+        end
         lootChanges[id]=nil
         state.conflictCache=state.conflictCache or {};state.conflictCache[id]={}
-        return true
+        return true,playerChanges and "players" or "loot"
     end
     function api.Flush(limit,onlyRaid)
         local used=0
-        for _,id in ipairs(onlyRaid and {onlyRaid} or Keys(state.dirty)) do
+        local pending=onlyRaid and {onlyRaid} or Keys(state.dirty)
+        local active=not onlyRaid and db.raidAttendance and db.raidAttendance.syncRaidId
+        if active and state.dirty[active] then
+            for index,id in ipairs(pending) do
+                if id==active then table.remove(pending,index);table.insert(pending,1,id);break end
+            end
+        end
+        for _,id in ipairs(pending) do
             if used>=(limit or 1) then break end
             if CatchingUp(id) then state.dirty[id]=nil;state.deferred[id]=true
             else
             state.dirty[id]=nil;used=used+1
             local affected=state.dirtyNames[id];state.dirtyNames[id]=nil
             local lootNames=affected or {}
-            local incremental=PatchLootProjection(id,lootNames)
+            local incremental,kind=PatchLootProjection(id,lootNames)
             if incremental then
-                if options.onChanged then options.onChanged(id,lootNames,"loot") end
+                if options.onChanged then options.onChanged(id,lootNames,kind) end
             else
             local removed=api.IsSessionDeleted(id)
             if removed then
@@ -1386,7 +1457,7 @@ function Replica.Create(options)
         local syncStatus=(transport.hasError or transport.lastError and not transport.interrupted) and "Sync error! Send log" or (transport.interrupted or waitingForSource) and "Sync interrupted" or (catchingUp or (transport.pending or 0)>0) and "Syncing…"
             or (id and state.receivedRaids and state.receivedRaids[Canonical(id)] or not id and state.receivedSinceLoad) and "New data received. Please reload!" or "Up to date"
         if id and not api.IsRaidSyncEnabled(id) then syncStatus="Sync off" end
-        return {syncStatus=syncStatus,revision=state.revision+(transport.revision or 0),localOnly=transport.localOnly~=false,pending=transport.pending or 0,catchingUp=catchingUp or nil,
+        return {syncStatus=syncStatus,dataRevision=state.revision,revision=state.revision+(transport.revision or 0),localOnly=transport.localOnly~=false,pending=transport.pending or 0,catchingUp=catchingUp or nil,
             conflicts=conflicts,compatible=transport.compatible~=false,peers=type(transport.peers)=="table" and transport.peers or {},
             raidName=metadata and metadata.id,retryAvailable=transport.interrupted or waitingForSource or transport.lastError~=nil,lifecycle=lifecycle,lifecycleRevision=lifecycleRevision,
             endedBy=endedBy,savedAndEnded=savedAndEnded,recordingGap=recordingGap,csrWithheld=blocked and true or false,needsAttention=localFailure and true or false,message=message}

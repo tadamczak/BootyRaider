@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0-dev.4 — 2026-11-11
+
+- Prioritize live raid changes during combat and defer archive synchronization outside raids.
+- Reduce history payloads, repeated inventory checks and SR projection allocations.
+- Preserve other transfers when stopping one raid; scope errors to affected raids.
+- Synchronizing officers must update together; existing saved raids are retained.
+
 ## 1.1.0-dev.3 — 2026-11-11
 
 - Configure CSR points per rank and automatic archive days in settings.

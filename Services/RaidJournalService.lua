@@ -292,6 +292,7 @@ end
 -- The index is transient. Operations are the only durable payload owners;
 -- incremental inserts avoid scanning history for every network request.
 local syncIndexes=setmetatable({}, {__mode="k"})
+local emptyInventory={}
 local function GroupKey(raidId,origin) return raidId.."\031"..origin end
 local function InsertIndex(index,operation)
     local key=GroupKey(operation.raidId,operation.origin)
@@ -299,10 +300,13 @@ local function InsertIndex(index,operation)
     if not group then
         group={raidId=operation.raidId,origin=operation.origin,sequences={},ids={},ranges={},high=0}
         index.groups[key]=group;table.insert(index.order,key);table.sort(index.order)
+        index.raids[operation.raidId]=index.raids[operation.raidId] or {}
+        table.insert(index.raids[operation.raidId],key);table.sort(index.raids[operation.raidId])
     end
     local sequence=operation.sequence
     if group.ids[sequence] then return end
     index.summary=nil
+    index.raidSummaries[operation.raidId]=nil
     group.ids[sequence]=operation.id;group.high=math.max(group.high,sequence)
     local position=table.getn(group.sequences)+1
     while position>1 and group.sequences[position-1]>sequence do position=position-1 end
@@ -318,7 +322,7 @@ end
 local function SyncIndex(state)
     local index=syncIndexes[state]
     if not index then
-        index={groups={},order={}};syncIndexes[state]=index
+        index={groups={},order={},raids={},raidSummaries={}};syncIndexes[state]=index
         for _,operation in pairs(state.operations) do InsertIndex(index,operation) end
     end
     return index
@@ -348,6 +352,42 @@ function Journal.GetSyncSummary(db,offset,limit,priorityRaidId,includeRaid,polic
     for position=offset+1,math.min(result.total,offset+limit) do table.insert(result.entries,Clone(index.summary.entries[position])) end
     if offset+table.getn(result.entries)<result.total then result.nextOffset=offset+table.getn(result.entries) end
     return result
+end
+-- Live invalidations concern one raid. Do not rebuild or replace the global
+-- inventory cache merely to advertise its changed causal frontier.
+function Journal.GetRaidSyncInventory(db,raidId)
+    local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    if not Text(raidId,300) then return nil,"invalid-raid-identity" end
+    local index=SyncIndex(state)
+    if not index.raids[raidId] then return emptyInventory end
+    if index.raidSummaries[raidId] then return index.raidSummaries[raidId] end
+    local entries={}
+    for _,key in ipairs(index.raids[raidId] or {}) do
+        local group=index.groups[key]
+        for _,range in ipairs(group.ranges) do
+            table.insert(entries,{raidId=raidId,origin=group.origin,first=range[1],last=range[2],high=group.high})
+        end
+    end
+    -- Immutable borrowed entries: a later insert replaces only this raid's
+    -- cache pointer; in-flight pagination keeps its original frontier.
+    index.raidSummaries[raidId]=entries
+    return entries
+end
+function Journal.GetRaidSyncSummary(db,raidId,offset,limit)
+    local entries,reason=Journal.GetRaidSyncInventory(db,raidId)
+    if not entries then return nil,reason end
+    offset=PageNumber(offset,0,0);limit=PageNumber(limit,8,1,32)
+    local result={schema=1,entries={},total=table.getn(entries)}
+    for position=offset+1,math.min(result.total,offset+limit) do table.insert(result.entries,Clone(entries[position])) end
+    if offset+table.getn(result.entries)<result.total then result.nextOffset=offset+table.getn(result.entries) end
+    return result
+end
+-- A transport pagination session borrows this immutable array. New commits
+-- invalidate the index pointer, never mutate an already advertised inventory.
+function Journal.GetSyncInventory(db,priorityRaidId,includeRaid,policyRevision)
+    local page,reason=Journal.GetSyncSummary(db,0,1,priorityRaidId,includeRaid,policyRevision)
+    if not page then return nil,reason end
+    return SyncIndex(db.raidJournal).summary.entries
 end
 function Journal.GetMissingRanges(db,summary,limit)
     local state,reason=Journal.Ensure(db);if not state then return nil,reason end
@@ -418,6 +458,127 @@ local function RetainedSize(value)
     local size=40
     for key,entry in pairs(value) do size=size+16+RetainedSize(key)+RetainedSize(entry) end
     return size
+end
+
+local transferProtection=setmetatable({}, {__mode="k"})
+local transferValues=setmetatable({}, {__mode="k"})
+local function ProtectedTransfers(state,raid)
+    local ids=raid.operationIds or {};local count=table.getn(ids)
+    local cached=transferProtection[raid]
+    if cached and cached.count==count and cached.last==ids[count] and cached.logRevision==raid.logRevision
+        and cached.statusRevision==raid.logStatusRevision then return cached.ids end
+    local protected={}
+    for _,heads in pairs(raid.heads or {}) do for id in pairs(heads) do protected[id]=true end end
+    for _,id in ipairs(raid.log or {}) do protected[id]=true end
+    for _,conflict in pairs(raid.conflicts or {}) do for _,id in ipairs(conflict.operationIds or conflict.heads) do protected[id]=true end end
+    local direct={};for id in pairs(protected) do direct[id]=true end
+    for id in pairs(direct) do
+        local operation=state.operations[id]
+        for _,change in ipairs(operation and operation.changes or {}) do
+            for _,base in ipairs(change.bases or (change.base and {change.base} or {})) do protected[base]=true end
+        end
+    end
+    transferProtection[raid]={ids=protected,count=count,last=ids[count],logRevision=raid.logRevision,statusRevision=raid.logStatusRevision}
+    return protected
+end
+local function WireValue(state,operation)
+    local cached=transferValues[operation]
+    if cached and cached.wire~=nil then return cached.wire or operation end
+    local wire
+    for position,change in ipairs(operation.changes) do
+        if type(change.before)=="table" and change.base then
+            local base=state.operations[change.base]
+            if base and not base.compacted then
+                if not wire then
+                    wire={};for field,value in pairs(operation) do if field~="changes" then wire[field]=value end end
+                    wire.changes={};for index,item in ipairs(operation.changes) do wire.changes[index]=item end
+                end
+                local compact={}
+                for field,value in pairs(change) do if field~="before" then compact[field]=value end end
+                compact.beforeReference=true;wire.changes[position]=compact
+            end
+        end
+    end
+    cached=cached or {};cached.wire=wire or false;transferValues[operation]=cached
+    return wire or operation
+end
+-- Internal transport borrows immutable operation data; it must never mutate
+-- the returned value. Durable/public GetOperation and GetOperationRange keep
+-- their defensive-copy contract. Restore requests always receive full values.
+function Journal.GetTransferOperation(db,id,restore)
+    local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    local operation=state.operations[id];if not operation then return nil end
+    if operation.compacted then return operation,true end
+    if restore then return operation,Journal.IsCheckpointOperation(db,operation) end
+    local conflicts=Raider.Services.RaidConflict
+    if conflicts then conflicts.Ensure(state) end
+    local raid=state.raids[operation.raidId]
+    if conflicts and raid and not operation.audit and not operation.resolution and not ProtectedTransfers(state,raid)[id] then
+        local cached=transferValues[operation] or {};transferValues[operation]=cached
+        if cached.marker==nil then
+            local marker=MakeMarker(operation)
+            cached.marker=RetainedSize(marker)<RetainedSize(operation) and marker or false
+        end
+        if cached.marker then return cached.marker,true end
+    end
+    -- A parent sent as a marker no longer owns the value needed to expand a
+    -- reference. Keep full before values in its first retained descendant.
+    local protected=conflicts and raid and ProtectedTransfers(state,raid)
+    for _,change in ipairs(operation.changes) do
+        for _,baseId in ipairs(change.bases or (change.base and {change.base} or {})) do
+            local base=state.operations[baseId]
+            if base and (base.compacted or protected and not base.audit and not base.resolution and not protected[baseId]) then return operation,true end
+        end
+    end
+    return WireValue(state,operation),Journal.IsCheckpointOperation(db,operation)
+end
+function Journal.ExpandTransferOperation(db,wire)
+    if type(wire)~="table" or type(wire.changes)~="table" then return nil,"invalid-operation" end
+    -- A marker has its own strict checkpoint validator and contains no before.
+    if wire.compacted then return wire end
+    local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    local expanded
+    for index,change in pairs(wire.changes) do
+        if type(change)~="table" then return nil,"invalid-change" end
+        if change.beforeReference~=nil then
+            if change.beforeReference~=true or type(change.base)~="string" or change.bases~=nil or change.before~=nil then return nil,"invalid-before-reference" end
+            local previous=state.operations[change.base]
+            if previous and previous.raidId~=wire.raidId then return nil,"invalid-dependency" end
+            local value
+            if previous and previous.raidId==wire.raidId and not previous.compacted then
+                for _,baseChange in ipairs(previous.changes) do if baseChange.key==change.key then value=baseChange;break end end
+            else
+                -- A duplicate may arrive after its obsolete parent was compacted.
+                -- The already validated immutable operation owns the exact before.
+                local known=state.operations[wire.id]
+                if known and not known.compacted and known.raidId==wire.raidId then
+                    for _,knownChange in ipairs(known.changes) do if knownChange.key==change.key and knownChange.base==change.base then value={value=knownChange.before,deleted=knownChange.beforeDeleted};break end end
+                end
+                if not value then return nil,previous and "checkpoint-required" or "missing-dependency" end
+            end
+            if not value or value.deleted~=change.beforeDeleted then return nil,"invalid-before-reference" end
+            if not expanded then expanded={};for key,entry in pairs(wire) do if key~="changes" then expanded[key]=entry end end;expanded.changes={};for key,entry in pairs(wire.changes) do expanded.changes[key]=entry end end
+            local entry={};for field,item in pairs(change) do if field~="beforeReference" then entry[field]=item end end
+            entry.before=value.value;expanded.changes[index]=entry
+        end
+    end
+    return expanded or wire
+end
+function Journal.GetTransferRange(db,raidId,origin,first,limit,last)
+    local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    if not Text(raidId,300) or not Text(origin,256) or not Integer(first) or first<1 then return nil,"invalid-range" end
+    local group=SyncIndex(state).groups[GroupKey(raidId,origin)]
+    if not group then return {},nil,0 end
+    limit=PageNumber(limit,16,1,16);last=tonumber(last) or group.high
+    if not Integer(last) or last<first then return nil,"invalid-range" end
+    local lo,hi=1,table.getn(group.sequences)+1
+    while lo<hi do local middle=math.floor((lo+hi)/2);if group.sequences[middle] and group.sequences[middle]<first then lo=middle+1 else hi=middle end end
+    local result={};local nextSequence
+    while group.sequences[lo] and group.sequences[lo]<=last and table.getn(result)<limit do
+        local sequence=group.sequences[lo];local operation,checkpoint=Journal.GetTransferOperation(db,group.ids[sequence])
+        table.insert(result,{operation=operation,checkpoint=checkpoint and true or nil});nextSequence=sequence+1;lo=lo+1
+    end
+    return result,nextSequence,group.high
 end
 
 function Journal.ApplyCheckpointEntry(db,entry)

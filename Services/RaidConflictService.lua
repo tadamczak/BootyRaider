@@ -5,6 +5,7 @@ Raider.Services.RaidConflict=C
 local compactBases=setmetatable({}, {__mode="k"})
 local initialized=setmetatable({}, {__mode="k"})
 local auditIndexes=setmetatable({}, {__mode="k"})
+local liveRaids=setmetatable({}, {__mode="k"})
 function C.RememberBase(state,id,key,value,deleted)
     local cache=compactBases[state] or {};compactBases[state]=cache
     cache[id]=cache[id] or {};cache[id][key]={revision=id,value=value,deleted=deleted}
@@ -161,7 +162,8 @@ local function LiveRaid(state,raid)
     return value and value.value=="active" and not value.deleted
 end
 local function Rebuild(state,raid)
-    if LiveRaid(state,raid) then
+    liveRaids[raid]=LiveRaid(state,raid) and true or false
+    if liveRaids[raid] then
         raid.conflicts={};raid.records={}
         for key,heads in pairs(raid.heads) do
             local id=Latest(state,heads);local value=id and Record(state,key,id)
@@ -294,18 +296,33 @@ function C.PublishMarker(state,operation)
 end
 function C.Publish(state,operation)
     local raid=state.raids[operation.raidId]
+    local live=liveRaids[raid]
+    if live==nil then live=LiveRaid(state,raid);liveRaids[raid]=live and true or false end
     local needsRebuild=raid.conflicts and next(raid.conflicts)~=nil
+    local structural=false
     for _,change in ipairs(operation.changes) do
-        if change.key=="raid:lifecycle" or string.find(change.key,"^raid:session%-deleted:") then needsRebuild=true end
+        if change.key=="raid:lifecycle" or string.find(change.key,"^raid:session%-deleted:") then needsRebuild=true;structural=true end
         local heads=raid.heads and raid.heads[change.key]
         local parents={};for _,id in ipairs(Parents(change)) do parents[id]=true end
         for id in pairs(heads or {}) do if not parents[id] then needsRebuild=true end end
     end
-    if needsRebuild and not auditIndexes[raid] then auditIndexes[raid]=AuditIndex(state,raid) end
+    -- Live concurrent edits only change their own records. Keep unrelated
+    -- loot indexes intact; ending/deleting still reconciles the whole history.
+    local livePatch=live and not structural and not (raid.conflicts and next(raid.conflicts))
+    if needsRebuild and not livePatch and not auditIndexes[raid] then auditIndexes[raid]=AuditIndex(state,raid) end
     AddHeads(raid,operation)
-    if needsRebuild then Rebuild(state,raid)
+    if needsRebuild and not livePatch then Rebuild(state,raid)
     else
-        for _,change in ipairs(operation.changes) do raid.records[change.key]={revision=operation.id,value=change.value,deleted=change.deleted,heads={operation.id}} end
+        for _,change in ipairs(operation.changes) do
+            local heads=raid.heads[change.key]
+            if not needsRebuild then
+                raid.records[change.key]={revision=operation.id,value=change.value,deleted=change.deleted,heads={operation.id}}
+            else
+                local revision=Latest(state,heads)
+                local value=revision==operation.id and change or Record(state,change.key,revision)
+                if value then raid.records[change.key]={revision=revision,value=value.value,deleted=value.deleted,pendingCheckpoint=value.pendingCheckpoint,heads=Sorted(heads)} end
+            end
+        end
         if operation.resolution then RefreshAuditIndex(state,raid) end
     end
 end

@@ -242,6 +242,7 @@ function SyncRuntime.RefreshAuthority()
                 return record and record.value and record.value.csrEnabled and 2 or 3
             end,
             inCombat=Combat,
+            backgroundAllowed=function() return type(GetNumRaidMembers)~="function" or GetNumRaidMembers()==0 end,
             validateOperation=Raider.Services.RaidReplica.ValidateOperation,
             validateCheckpoint=Raider.Services.RaidReplica.ValidateCheckpoint,
             onApply=function(operation,reason,source) runtime.replica.OnOperation(operation,reason,false,source) end,
@@ -249,7 +250,7 @@ function SyncRuntime.RefreshAuthority()
             onDisconnected=function(name,reason,reported)
                 if not reported then runtime.replica.LogSync("Lost connection to "..name.." ("..tostring(reason or "offline")..").") end
             end,
-            onFailure=function(message) runtime.replica.LogSync(message) end,
+            onFailure=function(message) runtime.replica.LogSync(message);statusChanged=true;SyncRuntime.Wake() end,
             onRaidDelivered=function(name,id,count,lastOperationId)
                 ArmMaintenance()
                 local operation=count==1 and lastOperationId and Raider.Services.RaidJournal.GetOperation(BootyRaiderDB,lastOperationId)
@@ -262,7 +263,7 @@ function SyncRuntime.RefreshAuthority()
                 end
             end,
             onStatus=function(status)
-                runtime.replica._state.revision=runtime.replica._state.revision+1;statusChanged=true;SyncRuntime.Wake() end})
+                statusChanged=true;SyncRuntime.Wake() end})
         runtime.replica.SetTransport(runtime.raidSync)
     end
     local ok,reason=runtime.raidSync:Start()
@@ -280,10 +281,12 @@ function SyncRuntime.RefreshAuthority()
     SyncRuntime.Wake();return ok,reason
 end
 function SyncRuntime.Receive(prefix,text,channel,sender)
+    if prefix~=Raider.Services.RaidSync.PREFIX then return end
     if runtime and runtime.raidSync then
         local accepted=runtime.raidSync:Receive(prefix,text,channel,sender)
-        if accepted then statusChanged=true end
-        SyncRuntime.Wake()
+        -- Rejected input reports errors through onFailure/onStatus; unrelated input must
+        -- not erase a waiting retry deadline or wake an otherwise idle worker.
+        if accepted then statusChanged=true;SyncRuntime.Wake() end
     end
 end
 function SyncRuntime.Stop()

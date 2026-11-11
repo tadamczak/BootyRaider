@@ -509,7 +509,28 @@ function Sync.Create(parent,api)
         if conflict then conflict:Hide() end;if comparison then comparison:Hide() end
         self:Refresh()
     end
-    function controller:Refresh(status)
+    function controller:StatusChanged(status)
+        local previous=self.renderedStatus
+        if not previous or (status.dataRevision or status.revision)~=(previous.dataRevision or previous.revision)
+            or status.syncStatus~=previous.syncStatus or status.retryAvailable~=previous.retryAvailable or status.raidName~=previous.raidName then return true end
+        local peers,before=status.peers or {},previous.peers or {}
+        if table.getn(peers)~=table.getn(before) then return true end
+        for index,peer in ipairs(peers) do
+            local old=before[index]
+            if peer.name~=old.name or peer.available~=old.available or peer.syncState~=old.syncState or peer.status~=old.status then return true end
+        end
+        local statuses={}
+        if self.raidId then statuses[self.raidId]=status end
+        for _,row in ipairs(self.rows) do
+            local entry=row.entry
+            if entry and not entry.log and not entry.conflict then
+                local value=statuses[entry.id] or self.api.GetStatus(entry.id);statuses[entry.id]=value
+                if value.syncStatus~=row.syncState:GetText() then return true,statuses end
+            end
+        end
+        return false,statuses
+    end
+    function controller:Refresh(status,statuses)
         if not self:IsVisible() then return end
         self.refreshing=true
         self.private=self.raidId and self.api.IsRaidSyncEnabled and not self.api.IsRaidSyncEnabled(self.raidId)
@@ -525,6 +546,7 @@ function Sync.Create(parent,api)
         end
         self.startSync:Hide();self.message:Show()
         status=status or self.api.GetStatus(self.raidId);self.revision=status.revision;self.raidName=status.raidName or self.raidName
+        statuses=statuses or {};if self.raidId then statuses[self.raidId]=status end
         if status.retryAvailable then self.retry:Show() else self.retry:Hide() end
         local gold=UI.Theme.colors.goldText
         local prefix=string.format("|cff%02x%02x%02xSync status:|r |cffffffff",math.floor(gold[1]*255),math.floor(gold[2]*255),math.floor(gold[3]*255))
@@ -551,7 +573,7 @@ function Sync.Create(parent,api)
         else all,total=self.api.ListRaids(self.offset,visiblePageSize) end
         self.total=total
         local maximum=math.max(0,math.floor(math.max(0,total-1)/visiblePageSize)*visiblePageSize)
-        if self.offset>maximum then self.offset=maximum;return self:Refresh(status) end
+        if self.offset>maximum then self.offset=maximum;return self:Refresh(status,statuses) end
         if self.expanded and self.tab~="log" then self.inspect:Show() else self.inspect:Hide() end
         for index,row in ipairs(self.rows) do
             local entry=all[index];row.entry=entry
@@ -560,7 +582,9 @@ function Sync.Create(parent,api)
             row.typeLabel:SetText(entry and not entry.log and not entry.conflict and Raider.Services.RaidRes.ShortRaidName(entry.raidType) or "")
             row.number:SetText(entry and tostring(self.offset+index) or "")
             row.lifecycle:SetText(entry and (entry.state=="ended" and "Ended" or "Active") or "")
-            row.syncState:SetText(entry and not entry.log and not entry.conflict and self.api.GetStatus(entry.id).syncStatus or "")
+            local entryStatus
+            if entry and not entry.log and not entry.conflict then entryStatus=statuses[entry.id] or self.api.GetStatus(entry.id);statuses[entry.id]=entryStatus end
+            row.syncState:SetText(entryStatus and entryStatus.syncStatus or "")
             row.stateLabel:SetText(entry and not entry.log and not entry.conflict and ((entry.conflicts or 0)>0 and tostring(entry.conflicts) or "None") or "")
             for kind,button in pairs(row.actions) do
                 local show=entry and not entry.log and ((entry.conflict and kind=="resolve") or (not entry.conflict and (kind=="stop" and self.raidId==entry.id and (not self.api.IsRaidSyncEnabled or self.api.IsRaidSyncEnabled(entry.id)) or kind=="conflicts" and (entry.conflicts or 0)>0 or kind=="compare" and self.raidId and self.raidId~=entry.id)))
@@ -574,7 +598,8 @@ function Sync.Create(parent,api)
         UI.SetButtonEnabled(self.previous,self.offset>0);UI.SetButtonEnabled(self.next,self.offset+visiblePageSize<total)
         for key,button in pairs(self.tabs) do UI.SetClassicButtonSelected(button,key==self.tab) end
         self:UpdateSelection();frame:LayoutContent(frame:GetWidth(),frame:GetHeight());self.refreshing=false
-        if self.visiblePageSize<visiblePageSize then return self:Refresh(status) end
+        self.renderedStatus=status
+        if self.visiblePageSize<visiblePageSize then return self:Refresh(status,statuses) end
     end
     function frame:LayoutContent(w,h)
         if controller.private then return end
@@ -652,7 +677,7 @@ function Sync.Create(parent,api)
         if conflict then conflict:Hide() end
         if comparison then comparison:Hide() end
         for _,row in ipairs(controller.rows) do row.entry=nil;row.fullText=nil;row.label:SetText("") end
-        controller.selected=nil;controller.raidId=nil;controller.raidName=nil;controller.revision=nil
+        controller.selected=nil;controller.raidId=nil;controller.raidName=nil;controller.revision=nil;controller.renderedStatus=nil
     end)
     return controller
 end
@@ -668,6 +693,10 @@ end
 function Sync.RefreshVisible()
     if not current or not current:IsVisible() then return end
     local status=current.api.GetStatus(current.raidId)
-    if status.revision~=current.revision then current:Refresh(status) end
+    if status.revision~=current.revision then
+        local changed,statuses=current:StatusChanged(status)
+        current.revision=status.revision
+        if changed then current:Refresh(status,statuses) end
+    end
 end
 function Sync.Close() if current then current:Close();current.api=nil end end
