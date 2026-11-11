@@ -6,6 +6,7 @@ local statusRefreshAt
 local lootRefresh,lootRefreshAt={},nil
 local onlineOfficers
 local maintenance,waitingConfirmation,compactedAt,maintenanceArmed={},{},{},false
+local maintenanceJob,maintenanceSeed,maintenanceCursor
 local function Now() return type(GetTime)=="function" and GetTime() or time() end
 local function RecordLog(id,kind,database) return Raider.Services.RaidAudit.IsLogRecording(id,database) end
 local function Combat() return type(UnitAffectingCombat)=="function" and UnitAffectingCombat("player") and true or false end
@@ -59,9 +60,10 @@ function SyncRuntime.CanJoinRaid(id)
     return true
 end
 local function MaintenanceReady()
-    return maintenanceArmed and next(maintenance)~=nil and not Combat()
+    return maintenanceArmed and (maintenanceJob or maintenanceSeed or next(maintenance)~=nil) and not Combat()
         and not Raider.Services.Raid.IsInRaid()
-        and runtime and runtime.raidSync and not runtime.raidSync:HasWork()
+        and runtime and runtime.replica and not runtime.replica.HasWork()
+        and (not runtime.raidSync or not runtime.raidSync:HasWork())
 end
 local function HasWork()
     return changed or statusChanged or lootRefreshAt or rosterAt or MaintenanceReady() or runtime and runtime.replica and runtime.replica.HasWork()
@@ -77,19 +79,32 @@ local function ArmMaintenance()
 end
 local function CompactOne()
     if not MaintenanceReady() then return end
-    local id=next(maintenance);maintenance[id]=nil
-    local journal=BootyRaiderDB.raidJournal;local raid=journal and journal.raids[id]
-    local confirmed=runtime.raidSync:GetConfirmedFrontiers(id)
-    local report,reason=Raider.Services.RaidJournal.Compact(BootyRaiderDB,id,confirmed)
-    if not report then runtime.Print("Raid checkpoint: "..tostring(reason));return end
-    -- Count the attempted batch too: an unconfirmed history must not be scanned
-    -- again after each subsequent loot event.
-    compactedAt[id]=table.getn(raid.operationIds or {})
-    if (report.pendingConfirmation or 0)>0 then
-        -- Retry on a later receipt; one waiting raid must not starve maintenance
-        -- for other raids, nor keep an idle frame handler installed.
-        waitingConfirmation[id]=true
+    if maintenanceSeed then
+        local id=next(maintenanceSeed,maintenanceCursor);maintenanceCursor=id
+        if id then QueueMaintenance(id) else maintenanceSeed=nil;maintenanceCursor=nil end
+        return
     end
+    local id=maintenanceJob and maintenanceJob.raidId or next(maintenance)
+    if not id then return end
+    local journal=Raider.Services.RaidJournal
+    if not maintenanceJob then
+        local reason
+        maintenanceJob,reason=journal.BeginCompaction(BootyRaiderDB,id,runtime.raidSync and runtime.raidSync:GetConfirmedFrontiers(id))
+        if not maintenanceJob then
+            maintenance[id]=nil
+            if reason~="compaction-catchup-pending" and reason~="compaction-reconciliation-pending" then runtime.Print("Raid checkpoint: "..tostring(reason)) end
+            return
+        end
+    end
+    local done,report,reason=journal.StepCompaction(maintenanceJob,8)
+    if not done then return end
+    maintenanceJob=nil
+    if reason=="compaction-source-changed" then return end -- retry current state after a live mutation
+    maintenance[id]=nil
+    if reason then runtime.Print("Raid checkpoint: "..tostring(reason));return end
+    local state=BootyRaiderDB.raidJournal;local raid=state and state.raids[id]
+    compactedAt[id]=raid and table.getn(raid.operationIds or {}) or 0
+    if (report.pendingConfirmation or 0)>0 then waitingConfirmation[id]=true end
 end
 local function HiddenRecording()
     if not runtime or not runtime.replica or not LocalAuthority() then return false end
@@ -169,6 +184,7 @@ end
 function SyncRuntime.Initialize(owner)
     runtime=owner
     local database=Raider.Database.Ensure()
+    maintenanceSeed=database.raidJournal and database.raidJournal.raids;maintenanceCursor=nil;maintenanceArmed=true
     Raider.Services.RaidJournal.SetAuditPolicy(database,RecordLog)
     Raider.Services.RaidJournal.SetReferenceDependencies(database,Raider.Services.RaidAudit.GetSavedReferenceDependencies)
     if not runtime.replica then
@@ -301,5 +317,7 @@ function SyncRuntime.Stop()
     end
     onlineOfficers=nil;registered=nil;nextWake=nil;rosterAt=nil;changed=nil;statusChanged=nil;statusRefreshAt=nil;maintenanceArmed=false;lastRosterFailure=nil
     lootRefresh={};lootRefreshAt=nil
+    maintenanceJob=nil;maintenanceSeed=nil;maintenanceCursor=nil
+    maintenance={};waitingConfirmation={};compactedAt={}
     if Raider.Modules.RaidSync then Raider.Modules.RaidSync.Close() end
 end

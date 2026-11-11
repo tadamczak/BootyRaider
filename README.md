@@ -20,6 +20,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - New raids retain their rules; **Apply current rules to existing CSR** temporarily recalculates history.
 - CSR includes archived and awarded history by default; awarded entries have no expiry countdown.
 - Automatic officer synchronization, session recovery and Raid Log.
+- Old automatic loot updates are compacted outside raids and combat; saved history and CSR remain available.
 - Recover current raid data first; earlier actions download in the background outside raids.
 - Live changes take priority and are shared with connected officers without a separate payload copy per recipient.
 

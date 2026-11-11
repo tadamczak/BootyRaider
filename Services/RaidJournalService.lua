@@ -498,6 +498,14 @@ end
 
 local transferProtection=setmetatable({}, {__mode="k"})
 local transferValues=setmetatable({}, {__mode="k"})
+local function SmallerMarker(operation)
+    local cached=transferValues[operation] or {};transferValues[operation]=cached
+    if cached.marker==nil then
+        local marker=MakeMarker(operation)
+        cached.marker=RetainedSize(marker)<RetainedSize(operation) and marker or false
+    end
+    return cached.marker
+end
 local function ProtectedTransfers(state,raid)
     local ids=raid.operationIds or {};local count=table.getn(ids)
     local resolver=referenceResolvers[state]
@@ -565,12 +573,8 @@ function Journal.GetTransferOperation(db,id,restore)
     if conflicts then conflicts.Ensure(state) end
     local raid=state.raids[operation.raidId]
     if conflicts and raid and not operation.audit and not operation.resolution and not ProtectedTransfers(state,raid)[id] then
-        local cached=transferValues[operation] or {};transferValues[operation]=cached
-        if cached.marker==nil then
-            local marker=MakeMarker(operation)
-            cached.marker=RetainedSize(marker)<RetainedSize(operation) and marker or false
-        end
-        if cached.marker then return cached.marker,true end
+        local marker=SmallerMarker(operation)
+        if marker then return marker,true end
     end
     -- A parent sent as a marker no longer owns the value needed to expand a
     -- reference. Keep full before values in its first retained descendant.
@@ -699,28 +703,107 @@ function Journal.ApplyCheckpointEntry(db,entry)
     return true,historical and "history-hydrated" or "checkpoint-marker"
 end
 
-function Journal.Compact(db,raidId,confirmed)
+-- Silent superseded loot observations can travel as causal markers even when no
+-- second recorder was online. Current values, audit and reference dependencies
+-- remain full; checkpoint replay retains identity and late-fork validation.
+local function CompactionPending(db,id)
+    return db.raidSyncProjectionPending and db.raidSyncProjectionPending[id]
+        or db.raidSyncPendingFrontiers and next(db.raidSyncPendingFrontiers[id] or {})~=nil
+end
+local function ProtectCompaction(job,id)
+    if id and not job.protected[id] then
+        job.protected[id]=true;table.insert(job.pending,id)
+    end
+end
+function Journal.BeginCompaction(db,raidId,confirmed)
     local state,reason=Journal.Ensure(db);if not state then return nil,reason end
     local conflicts=Raider.Services.RaidConflict
     if not conflicts then return nil,"checkpoint-engine-unavailable" end
     conflicts.Ensure(state)
-    local raid=state.raids[raidId];if not raid then return {compacted=0,retained=0,pendingConfirmation=0} end
-    local protected=ProtectedTransfers(state,raid)
-    local report={compacted=0,retained=0,pendingConfirmation=0}
-    for _,id in ipairs(raid.operationIds) do
-        local operation=state.operations[id]
-        local acknowledged=operation.origin~=state.replicaId or type(confirmed)=="table" and (tonumber(confirmed[operation.origin]) or 0)>=operation.sequence
-        if not protected[id] and not operation.compacted and not operation.audit and not acknowledged then report.pendingConfirmation=report.pendingConfirmation+1 end
-        if not protected[id] and not operation.compacted and not operation.audit and acknowledged then
-            local marker=MakeMarker(operation)
-            -- Small scalar observations can cost less than a causal marker.
-            -- This estimate decides whether to compact, never claims native RAM.
-            if RetainedSize(marker)<RetainedSize(operation) then
-                state.operations[id]=marker;report.compacted=report.compacted+1
-            else report.retained=report.retained+1 end
-        else report.retained=report.retained+1 end
+    local raid=state.raids[raidId]
+    if CompactionPending(db,raidId) then return nil,"compaction-catchup-pending" end
+    if conflicts.IsReconciling(state,raidId) then return nil,"compaction-reconciliation-pending" end
+    return {db=db,state=state,raidId=raidId,raid=raid,count=raid and table.getn(raid.operationIds or {}) or 0,
+        revision=raid and raid.stateRevision,logRevision=raid and raid.logRevision,statusRevision=raid and raid.logStatusRevision,
+        resolver=referenceResolvers[state],confirmed=confirmed,phase="roots",root=1,key=nil,
+        protected={},pending={},parent=1,resolve=1,cursor=1,
+        report={compacted=0,retained=0,pendingConfirmation=0,scanned=0}}
+end
+function Journal.StepCompaction(job,budget)
+    if job.done then return true,job.report,job.failure end
+    local raid=job.raid
+    if CompactionPending(job.db,job.raidId) or job.db.raidJournal~=job.state or job.state.raids[job.raidId]~=raid
+        or raid and (table.getn(raid.operationIds or {})~=job.count or raid.stateRevision~=job.revision
+        or raid.logRevision~=job.logRevision or raid.logStatusRevision~=job.statusRevision)
+        or referenceResolvers[job.state]~=job.resolver then
+        job.done=true;job.failure="compaction-source-changed";return true,job.report,job.failure
     end
-    return report
+    if not raid then job.done=true;return true,job.report end
+    budget=PageNumber(budget,8,1,32)
+    for unit=1,budget do
+        if job.phase=="roots" then
+            if job.inner then
+                local key,value=next(job.inner,job.innerKey);job.innerKey=key
+                if key then ProtectCompaction(job,job.innerMap and key or value) else job.inner=nil;job.innerKey=nil end
+            else
+                local source=job.root==1 and raid.heads or job.root==2 and raid.records or job.root==3 and raid.log or raid.conflicts
+                local key,value=next(source or {},job.key);job.key=key
+                if not key then
+                    job.root=job.root+1;job.key=nil
+                    if job.root>4 then job.phase="parents";job.directCount=table.getn(job.pending) end
+                elseif job.root==1 then job.inner=value;job.innerMap=true
+                elseif job.root==2 then ProtectCompaction(job,value.revision)
+                elseif job.root==3 then ProtectCompaction(job,value)
+                else job.inner=value.operationIds or value.heads;job.innerMap=false end
+            end
+        elseif job.phase=="parents" then
+            local id=job.parent<=job.directCount and job.pending[job.parent]
+            if id then
+                local operation=Operation(job.state,id)
+                for _,change in ipairs(operation and operation.changes or {}) do
+                    for _,base in ipairs(change.bases or (change.base and {change.base} or {})) do ProtectCompaction(job,base) end
+                end
+                job.parent=job.parent+1
+            else job.phase="references" end
+        elseif job.phase=="references" then
+            local id=job.pending[job.resolve]
+            if id and job.resolver then
+                local operation=Operation(job.state,id)
+                if operation and not operation.compacted then for _,dependency in ipairs(job.resolver(operation) or {}) do ProtectCompaction(job,dependency) end end
+                job.resolve=job.resolve+1
+            else
+                transferProtection[raid]={resolver=job.resolver,ids=job.protected,count=job.count,last=raid.operationIds[job.count],logRevision=raid.logRevision,statusRevision=raid.logStatusRevision}
+                job.phase="scan";job.pending=nil
+            end
+        else
+            local id=raid.operationIds[job.cursor]
+            if not id then job.done=true;return true,job.report end
+            local operation=job.state.operations[id];job.cursor=job.cursor+1;job.report.scanned=job.report.scanned+1
+            local acknowledged=operation.origin~=job.state.replicaId or operation.kind=="loot.observe"
+                or type(job.confirmed)=="table" and (tonumber(job.confirmed[operation.origin]) or 0)>=operation.sequence
+            if not job.protected[id] and not operation.compacted and not operation.audit and acknowledged then
+                local marker=SmallerMarker(operation)
+                if marker then
+                    job.state.operations[id]=marker;job.report.compacted=job.report.compacted+1
+                else job.report.retained=job.report.retained+1 end
+                -- Hash/copy at most one payload per slice, even with a larger unit budget.
+                return false,job.report
+            else
+                job.report.retained=job.report.retained+1
+                if not job.protected[id] and not operation.compacted and not operation.audit and not acknowledged then
+                    job.report.pendingConfirmation=job.report.pendingConfirmation+1
+                end
+            end
+        end
+    end
+    return false,job.report
+end
+function Journal.Compact(db,raidId,confirmed)
+    local job,reason=Journal.BeginCompaction(db,raidId,confirmed);if not job then return nil,reason end
+    while true do
+        local done,report,failure=Journal.StepCompaction(job,32)
+        if done then if failure then return nil,failure end;return report end
+    end
 end
 function Journal.GetCheckpointPage(db,raidId,offset,limit)
     local state,reason=Journal.Ensure(db);if not state then return nil,reason end

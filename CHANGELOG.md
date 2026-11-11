@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0-dev.9 — 2026-11-11
+
+- Compact superseded automatic loot updates without waiting for another officer.
+- Process old history in small idle batches while preserving raid logs, saved references and synchronization.
+
+
 ## 1.1.0-dev.8 — 2026-11-11
 
 - Remove unused settings-panel flags while retaining raid history, CSR and synchronization state.
