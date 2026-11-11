@@ -149,6 +149,7 @@ function SyncRuntime.QueueLootRefresh(id,names)
     SyncRuntime.Wake()
 end
 function SyncRuntime.OnRosterUpdate()
+    if runtime and runtime.raidSync then runtime.raidSync:RefreshSchedulingPolicy() end
     if HiddenRecording() then rosterAt=Now()+0.25 else rosterAt=nil end
     SyncRuntime.Wake()
 end
@@ -169,8 +170,9 @@ function SyncRuntime.Initialize(owner)
     runtime=owner
     local database=Raider.Database.Ensure()
     Raider.Services.RaidJournal.SetAuditPolicy(database,RecordLog)
+    Raider.Services.RaidJournal.SetReferenceDependencies(database,Raider.Services.RaidAudit.GetSavedReferenceDependencies)
     if not runtime.replica then
-        runtime.replica=Raider.Services.RaidReplica.Create({db=Raider.Database.Ensure(),authorize=LocalAuthority,wake=SyncRuntime.Wake,
+        runtime.replica=Raider.Services.RaidReplica.Create({deferReconciliation=true,db=Raider.Database.Ensure(),authorize=LocalAuthority,wake=SyncRuntime.Wake,
             recorderAvailable=function(name,id,peers)
                 if string.lower(name)==string.lower(UnitName("player") or "") then
                     local active=Raider.Database.GetRaidAttendance()
@@ -186,7 +188,7 @@ function SyncRuntime.Initialize(owner)
                 return false
             end,
             restore=Restore,onChanged=function(id,names,kind)
-                if kind=="loot" then SyncRuntime.QueueLootRefresh(id,names) else changed=true end
+                if kind=="loot" then SyncRuntime.QueueLootRefresh(id,names) elseif kind~="recorder" then changed=true end
                 QueueMaintenance(id)
             end,
             onSessionDeleted=function(previous,id) runtime.OnSessionDeleted(previous,id) end,
@@ -245,6 +247,8 @@ function SyncRuntime.RefreshAuthority()
             backgroundAllowed=function() return type(GetNumRaidMembers)~="function" or GetNumRaidMembers()==0 end,
             validateOperation=Raider.Services.RaidReplica.ValidateOperation,
             validateCheckpoint=Raider.Services.RaidReplica.ValidateCheckpoint,
+            stateDependencies=Raider.Services.RaidAudit.GetSavedReferenceDependencies,
+            onStateAvailable=function(id,token,source) runtime.replica.OnStateSnapshotApplied(id,source);SyncRuntime.Wake() end,
             onApply=function(operation,reason,source) runtime.replica.OnOperation(operation,reason,false,source) end,
             onConnected=function(name) runtime.replica.LogSync("Connected to "..name..". Checking raid updates.") end,
             onDisconnected=function(name,reason,reported)

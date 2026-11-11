@@ -86,6 +86,11 @@ local function DetailsFields(change)
         if table.getn(fields)>=24 then fields.omitted=true;return end
         table.insert(fields,{leftLabel=label,rightLabel=rightLabel or label,before=old,after=new,field=field})
     end
+    if change.beforeReadError or change.valueReadError then
+        Add("Saved data",change.beforeReadError and "History is still downloading." or "Available",
+            change.valueReadError and "History is still downloading." or "Available","message")
+        return fields
+    end
     if string.find(key,"^sr:") then
         local name=Field(after,"name") or Field(before,"name") or string.sub(key,4)
         Add("Player",Field(before,"name") or name,Field(after,"name") or name,"name")
@@ -126,6 +131,7 @@ local function ItemValues(value,field)
     return value
 end
 function Log.FormatChange(change)
+    if change.beforeReadError or change.valueReadError then return Gold("Saved data:").." History is still downloading." end
     local key=change.key or "";local before=change.before;local after=change.value
     if string.sub(key,1,8)=="archive:" then key=string.sub(key,9) end
     if change.beforeDeleted then before=nil end
@@ -402,6 +408,9 @@ function Log.Create(parent)
             return
         end
         self.startRecording:Hide()
+        local journal=Raider.Services.RaidJournal
+        local state=journal and journal.GetStateStatus and journal.GetStateStatus(BootyRaiderDB,self.raidId)
+        self.hint:SetText(state and state.ready and not state.historyComplete and "Raid data is ready. Earlier actions are still downloading." or "Click an action for before/after details.")
         local entries,total=self.provider(self.raidId,self.offset,pageSize)
         if type(entries)~="table" or type(total)~="number" then error("Raid Log provider must return entries and total") end
         local offset=math.max(0,math.floor(math.max(0,total-1)/pageSize)*pageSize)

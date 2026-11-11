@@ -69,7 +69,20 @@ local function Field(text)
     local c=UI.Theme.colors.goldText
     return string.format("|cff%02x%02x%02x",math.floor(c[1]*255),math.floor(c[2]*255),math.floor(c[3]*255))..text.."|r "
 end
-function Sync.FormatRecord(key,value,deleted)
+local function ReadSavedMember(key,value,deleted,raidId,revision)
+    if deleted or type(value)~="table" or value.contentVersion~=2 or not string.find(key or "","saved:member:") then return value end
+    local audit=Raider.Services.RaidAudit
+    if not audit or not audit.ResolveSavedMember then return nil,"missing-saved-reference" end
+    return audit.ResolveSavedMember(Raider.Database.Ensure(),raidId,value,revision)
+end
+local function ReadFailure(reason)
+    if reason=="missing-saved-reference" or reason=="checkpoint-required" then return "History is still downloading." end
+    return "Saved data is unavailable. Please send the Sync log."
+end
+function Sync.FormatRecord(key,value,deleted,raidId,revision)
+    local resolved,reason=ReadSavedMember(key,value,deleted,raidId,revision)
+    if reason then return Field("Saved data:")..ReadFailure(reason) end
+    value=resolved
     if string.sub(key or "",1,8)=="archive:" then key=string.sub(key,9) end
     if deleted or type(value)~="table" then return Sync.FormatValue(value,deleted) end
     if string.sub(key or "",1,3)=="sr:" then
@@ -102,6 +115,18 @@ function Sync.FormatRecord(key,value,deleted)
     Fields(value,"",0)
     return table.getn(lines)>0 and table.concat(lines,"\n\n") or "No values."
 
+end
+local function PaneRecord(pane,key,value,deleted,raidId,revision)
+    pane.key=key;pane.value=value;pane.deleted=deleted;pane.raidId=raidId;pane.revision=revision
+    local resolved,reason=ReadSavedMember(key,value,deleted,raidId,revision)
+    pane.readFailure=reason
+    local item=type(resolved)=="table" and (resolved.item or resolved.items and resolved.items[1]
+        or resolved.srItems and resolved.srItems[1] and (resolved.srItems[1].itemId or resolved.srItems[1].name))
+    pane.host.itemId=Raider.Services.ItemReference.Id(item)
+    pane:SetText(reason and Field("Saved data:")..ReadFailure(reason) or Sync.FormatRecord(key,resolved,deleted))
+end
+local function ClearPane(pane)
+    pane.value=nil;pane.key=nil;pane.deleted=nil;pane.raidId=nil;pane.revision=nil;pane.readFailure=nil;pane.host.itemId=nil;pane:SetText("")
 end
 local function RecordName(record)
     local key=record.key or "Raid data"
@@ -211,17 +236,47 @@ function Sync.Create(parent,api)
         if kind=="stop" then
             local ok,reason=controller.api.SetRaidSyncEnabled(entry.id,false);if not ok then Message(controller,reason) end
         elseif kind=="join" then
-            local ok,reason=controller.api.Recover(entry.id)
-            Message(controller,ok and "Joined raid session. Updates synchronize automatically." or reason)
-            if ok then controller.raidId=entry.id end
+            local recover=controller.api.BeginRecover or function(id,viewEnded,complete) local ok,reason=controller.api.Recover(id,viewEnded);complete(ok,reason);return ok,reason end
+            local ok,reason=recover(entry.id,false,function(joined,failure)
+                if joined then controller.raidId=entry.id end
+                Message(controller,joined and "Joined raid session. Updates synchronize automatically." or failure);controller:Refresh()
+            end)
+            if not ok then Message(controller,reason) elseif reason=="pending" then Message(controller,"Preparing raid session…") end
         elseif kind=="reopen" then
             if not controller.reopenDialog then
                 local confirm=Dialog(frame,"Reopen raid",420,150);controller.reopenDialog=confirm
                 confirm.label=Label(confirm,"",12,-40,396,52)
                 confirm.yes=Button(confirm,"Reopen",292,-116,108,function()
-                    local ok,reason=controller.api.Reopen(confirm.raidId,confirm.revision)
-                    if ok then ok,reason=controller.api.Recover(confirm.raidId);if ok then controller.raidId=confirm.raidId;confirm:Hide() end end
-                    Message(controller,ok and "Raid reopened and joined. Updates synchronize automatically." or reason);controller:Refresh()
+                    if confirm.preparing then return end
+                    local raidId,revision=confirm.raidId,confirm.revision
+                    local finished=false;confirm.preparing=true
+                    UI.SetButtonEnabled(confirm.yes,false);UI.SetButtonEnabled(confirm.no,false)
+                    local function Finish(joined,failure)
+                        if finished then return end;finished=true;confirm.preparing=nil
+                        UI.SetButtonEnabled(confirm.yes,true);UI.SetButtonEnabled(confirm.no,true)
+                        if joined then controller.raidId=raidId;if confirm.raidId==raidId then confirm:Hide() end end
+                        Message(controller,joined and "Raid reopened and joined. Updates synchronize automatically." or failure);controller:Refresh()
+                    end
+                    local function Recover(viewEnded,complete)
+                        local called=false
+                        local function CompleteOnce(ok,reason)
+                            if called then return end;called=true;complete(ok,reason)
+                        end
+                        local ok,reason
+                        if controller.api.BeginRecover then ok,reason=controller.api.BeginRecover(raidId,viewEnded,CompleteOnce)
+                        else ok,reason=controller.api.Recover(raidId,viewEnded);CompleteOnce(ok,reason) end
+                        if not ok and not called then CompleteOnce(false,reason) end
+                        return ok,reason
+                    end
+                    local ok,reason=Recover(true,function(prepared,failure)
+                        if not prepared then Finish(false,failure);return end
+                        local status=controller.api.GetStatus and controller.api.GetStatus(raidId)
+                        if status and status.lifecycle=="active" then Finish(true);return end
+                        local opened,error=controller.api.Reopen(raidId,revision)
+                        if not opened then Finish(false,error);return end
+                        Recover(false,Finish)
+                    end)
+                    if ok and not finished then Message(controller,"Preparing raid session…") end
                 end)
                 confirm.no=Button(confirm,"Cancel",176,-116,108,function() confirm:Hide() end)
                 function confirm:LayoutContent(w,h)
@@ -286,8 +341,8 @@ function Sync.Create(parent,api)
         local incoming=remote[conflict.remoteIndex]
         conflict.leftValue=own;conflict.rightValue=incoming;conflict.remoteCount=table.getn(remote)
         for _,pair in ipairs({{conflict.basePane,own},{conflict.pane,incoming}}) do
-            local value=pair[2] and pair[2].value;local item=type(value)=="table" and ((value.items and value.items[1]) or value.item)
-            pair[1].host.itemId=Raider.Services.ItemReference.Id(item)
+            local variant=pair[2]
+            PaneRecord(pair[1],data.record.key,variant and variant.value,variant and variant.deleted,controller.raidId,variant and (variant.ownerRevision or variant.revision or variant.id))
             local itemId=pair[1].host.itemId
             if itemId and not GetItemInfo(itemId) and not conflict.requested[itemId] then
                 conflict.requested[itemId]=true;conflict.loader:SetOwner(conflict,"ANCHOR_NONE");conflict.loader:SetHyperlink("item:"..itemId..":0:0:0");conflict.loader:Hide();conflict.itemWait=2
@@ -295,13 +350,12 @@ function Sync.Create(parent,api)
         end
         conflict.heading:SetText(tostring(controller.conflictPosition or 1).." of "..tostring(controller.conflictTotal or 1).." conflicts — "..RecordName(data.record))
         conflict.left:SetText("Your data");conflict.right:SetText(tostring(incoming and incoming.author or "Officer").." synced data")
-        conflict.basePane:SetText(Sync.FormatRecord(data.record.key,own.value,own.deleted))
-        conflict.pane:SetText(Sync.FormatRecord(data.record.key,incoming and incoming.value,incoming and incoming.deleted))
         conflict.count:SetText(table.getn(remote)>1 and ("Officer version "..conflict.remoteIndex.." of "..table.getn(remote)) or "")
         if table.getn(remote)>1 then conflict.previous:Show();conflict.next:Show() else conflict.previous:Hide();conflict.next:Hide() end
         UI.SetButtonEnabled(conflict.previous,conflict.remoteIndex>1);UI.SetButtonEnabled(conflict.next,conflict.remoteIndex<table.getn(remote))
         UI.SetClassicButtonSelected(conflict.left,conflict.selection=="left");UI.SetClassicButtonSelected(conflict.right,conflict.selection=="right")
-        UI.SetButtonEnabled(conflict.resolve,conflict.selection~=nil)
+        local selected=conflict.selection=="left" and conflict.basePane or conflict.selection=="right" and conflict.pane
+        UI.SetButtonEnabled(conflict.resolve,selected and not selected.readFailure or false)
         conflict.progress:SetText(data.recordCount>1 and ("Change "..conflict.recordIndex.." of "..data.recordCount) or "")
         Message(conflict,"")
         if conflict.itemWait then conflict:SetScript("OnUpdate",function() conflict.itemWait=conflict.itemWait-(arg1 or 0);if conflict.itemWait<=0 then conflict.itemWait=nil;conflict:SetScript("OnUpdate",nil);ConflictRefresh() end end) end
@@ -329,6 +383,8 @@ function Sync.Create(parent,api)
             conflict.message=Label(conflict,"",12,-288,596,32)
             conflict.resolve=Button(conflict,"Accept",510,-264,98,function()
                 if not conflict.data or not conflict.selection then return end
+                local pane=conflict.selection=="left" and conflict.basePane or conflict.pane
+                if pane.readFailure then return end
                 local value=conflict.selection=="left" and conflict.leftValue or conflict.rightValue
                 if not value then return end
                 conflict.choices[conflict.data.record.key]=(conflict.selection=="right" or conflict.leftIsVariant) and value.revision and {revision=value.revision} or {value=Copy(value.value),deleted=value.deleted}
@@ -350,7 +406,10 @@ function Sync.Create(parent,api)
                 self.progress:ClearAllPoints();self.progress:SetPoint("BOTTOMLEFT",self,"BOTTOMLEFT",12,16)
                 self.message:ClearAllPoints();self.message:SetPoint("BOTTOMLEFT",self,"BOTTOMLEFT",12,44);self.message:SetWidth(half)
             end
-            conflict:SetScript("OnHide",function() conflict.data=nil;conflict.choices=nil;conflict.heads=nil;conflict.selection=nil;conflict.itemWait=nil;conflict:SetScript("OnUpdate",nil) end)
+            conflict:SetScript("OnHide",function()
+                conflict.data=nil;conflict.choices=nil;conflict.heads=nil;conflict.selection=nil;conflict.itemWait=nil
+                conflict.leftValue=nil;conflict.rightValue=nil;ClearPane(conflict.basePane);ClearPane(conflict.pane);conflict:SetScript("OnUpdate",nil)
+            end)
         end
         conflict.conflictId=conflictId;conflict.recordIndex=1;conflict.remoteIndex=1;conflict.choices={};conflict.heads=nil;conflict.selection=nil
         conflict:Show();conflict:LayoutContent(conflict:GetWidth(),conflict:GetHeight());ConflictRefresh()
@@ -438,7 +497,7 @@ function Sync.Create(parent,api)
                         details.rightPane=TextPane(details,360,-110,330,228,"BootyRaidCompareRight"..id)
                         for _,pane in ipairs({details.leftPane,details.rightPane}) do
                             pane.host:EnableMouse(true)
-                            pane.host:SetScript("OnEnter",function() UI.ShowItemTooltip(this);pane:SetText(Sync.FormatRecord(pane.key,pane.value,pane.deleted)) end)
+                            pane.host:SetScript("OnEnter",function() PaneRecord(pane,pane.key,pane.value,pane.deleted,pane.raidId,pane.revision);UI.ShowItemTooltip(this) end)
                             pane.host:SetScript("OnLeave",function() GameTooltip:Hide() end)
                             pane.host:SetScript("OnMouseUp",function() UI.HandleItemClick(this) end)
                         end
@@ -449,19 +508,15 @@ function Sync.Create(parent,api)
                             self.rightPane.host:ClearAllPoints();self.rightPane.host:SetPoint("TOPLEFT",self,"TOPLEFT",20+half,-110)
                             self.leftPane:Resize(half,h-122);self.rightPane:Resize(half,h-122)
                         end
-                        details:SetScript("OnHide",function() details.leftPane:SetText("");details.rightPane:SetText("");details.leftPane.value=nil;details.rightPane.value=nil;details.leftPane.host.itemId=nil;details.rightPane.host.itemId=nil end)
+                        details:SetScript("OnHide",function() ClearPane(details.leftPane);ClearPane(details.rightPane) end)
                         comparison.details=details
                     end
                     local details=comparison.details
                     details.heading:SetText(Field(RecordName(row.entry)))
                     details.leftHeading:SetText(Field("Current raid:")..tostring(controller.raidName or controller.raidId))
                     details.rightHeading:SetText(Field("Compared raid:")..tostring(comparison.sourceName or comparison.sourceId))
-                    for _,pair in ipairs({{details.leftPane,row.entry.targetValue,row.entry.targetDeleted},{details.rightPane,row.entry.sourceValue,row.entry.sourceDeleted}}) do
-                        local pane,value=pair[1],pair[2];pane.key=row.entry.key;pane.value=value;pane.deleted=pair[3]
-                        pane.host.itemId=Raider.Services.ItemReference.Id(type(value)=="table" and (value.item or value.items and value.items[1]))
-                    end
-                    details.leftPane:SetText(Sync.FormatRecord(row.entry.key,row.entry.targetValue,row.entry.targetDeleted))
-                    details.rightPane:SetText(Sync.FormatRecord(row.entry.key,row.entry.sourceValue,row.entry.sourceDeleted))
+                    PaneRecord(details.leftPane,row.entry.key,row.entry.targetValue,row.entry.targetDeleted,controller.raidId,row.entry.targetRevision)
+                    PaneRecord(details.rightPane,row.entry.key,row.entry.sourceValue,row.entry.sourceDeleted,comparison.sourceId,row.entry.sourceRevision)
                     details:Show();details:LayoutContent(details:GetWidth(),details:GetHeight())
                     if UI.WindowStack then UI.WindowStack.Raise(details,comparison) end
                 end

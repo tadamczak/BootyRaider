@@ -6,6 +6,9 @@ local function Store()
     local db = Raider.Database.Ensure()
     local journal, reason = Raider.Services.RaidJournal.Ensure(db)
     if not journal then error(reason) end
+    if Raider.Services.RaidJournal.SetReferenceDependencies then
+        Raider.Services.RaidJournal.SetReferenceDependencies(db,Audit.GetSavedReferenceDependencies)
+    end
     return db
 end
 local function IsTest()
@@ -27,9 +30,11 @@ function Audit.EnsureIdentity(record)
     if not record.syncRaidId then record.syncRaidId = Raider.Services.RaidJournal.NewRaidId(Store()) end
     return record.syncRaidId
 end
+function Audit.GetLocalRecordPrefix()
+    return Store().raidJournal.replicaId..":record:"
+end
 function Audit.OwnsRecordId(id)
-    local state=Raider.Services.RaidJournal.Ensure(Store())
-    local prefix=state.replicaId..":record:"
+    local prefix=Audit.GetLocalRecordPrefix()
     return type(id)=="string" and string.sub(id,1,string.len(prefix))==prefix
 end
 function Audit.Commit(record, kind, changes, detail, visible)
@@ -41,9 +46,12 @@ function Audit.Commit(record, kind, changes, detail, visible)
         local archived={}
         for _,change in ipairs(changes) do
             local key=change.key
-            if key=="raid:metadata" or key=="raid:loot-rules" or key=="raid:csr-policy" or string.find(key,"^saved:") or string.find(key,"^csr:") then
+            if key=="raid:metadata" or key=="raid:loot-rules" or key=="raid:csr-policy" or string.find(key,"^saved:") or string.find(key,"^csr:") or string.find(key,"^sr:") or string.find(key,"^loot:") then
                 local entry={key="archive:"..key,value=change.value}
-                if change.deleted then entry.value=false end
+                if change.deleted then
+                    if string.find(key,"^sr:") or string.find(key,"^loot:") then entry.deleted=true;entry.value=nil
+                    else entry.value=false end
+                end
                 table.insert(archived,entry)
             end
         end
@@ -51,6 +59,9 @@ function Audit.Commit(record, kind, changes, detail, visible)
     end
     local id = Audit.EnsureIdentity(record)
     local db,journal=Store(),Raider.Services.RaidJournal
+    local normalized,failure=Audit.NormalizeSavedChanges(record,changes,db,kind)
+    if not normalized then return false,failure end
+    changes=normalized
     local validate=Raider.Services.RaidReplica and Raider.Services.RaidReplica.ValidateOperation
     local newCopy=validate and not db.raidJournal.raids[id] and (kind=="raid.save" or kind=="raid.start")
     local ok,operation
@@ -536,7 +547,24 @@ function Audit.GetLogSummary(record,offset,limit)
     return Raider.Services.RaidJournal.GetLogSummary(Store(),id,offset,limit)
 end
 function Audit.GetChange(operationId,index)
-    return Raider.Services.RaidJournal.GetChange(Store(),operationId,index)
+    local db=Store();local journal=Raider.Services.RaidJournal
+    local change,total=journal.GetChange(db,operationId,index)
+    if not change or not string.find(change.key,"saved:member:") then return change,total end
+    local operation=journal.GetReferenceOperation and journal.GetReferenceOperation(db,operationId) or journal.GetOperation(db,operationId)
+    if not operation then return change,total end
+    if type(change.before)=="table" and change.before.contentVersion==2 then
+        local owner=change.base
+        if not owner and change.bases and Raider.Services.RaidConflict then
+            local common=Raider.Services.RaidConflict.Common(db.raidJournal,change.key,change.bases);owner=common and common.revision
+        end
+        local value,reason=Audit.ResolveSavedMember(db,operation.raidId,change.before,owner)
+        if value then change.before=value else change.beforeReadError=reason end
+    end
+    if not change.deleted and type(change.value)=="table" and change.value.contentVersion==2 then
+        local value,reason=Audit.ResolveSavedMember(db,operation.raidId,change.value,operationId)
+        if value then change.value=value else change.valueReadError=reason end
+    end
+    return change,total
 end
 function Audit.FindRaidId(displayId)
     local db=Store()
@@ -554,4 +582,576 @@ function Audit.LootFailure(loot,reason)
     if attendance then attendance.syncLocalAuditFailure=tostring(reason) end
     local runtime=Raider.Runtime
     if runtime and runtime.Print then runtime.Print("Loot recorded, but Raid Log needs attention: "..tostring(reason)) end
+end
+
+-- Saved members pin immutable facts, rather than copying the complete SR/loot
+-- payload into every save. Old member values remain readable without migration.
+local savedMetadata={"name","class","classFile","guildRank","lootRank","attendance","joinedAt","leftAt"}
+local maxSavedLoot=4096
+local savedOperationCache=setmetatable({}, {__mode="k"})
+local function SavedText(value,maximum)
+    return type(value)=="string" and string.len(value)>0 and string.len(value)<=maximum and not string.find(value,"%c")
+end
+local function RelativeId(value)
+    return type(value)=="string" and string.find(value,"^#[1-9]%d*$") and tonumber(string.sub(value,2))>0
+        and tonumber(string.sub(value,2))<=9007199254740991
+end
+local function ExpandReference(ref,owner)
+    local key,revision=ref.key,ref.revision
+    if RelativeId(revision) then
+        if not owner then return nil,nil,"missing-saved-reference" end
+        revision=owner.origin..":op:"..string.sub(revision,2)
+    end
+    local _,_,prefix,number=string.find(key,"^(.*loot:)#(%d+)$")
+    if prefix then
+        if not owner then return nil,nil,"missing-saved-reference" end
+        key=prefix..owner.origin..":record:"..number
+    end
+    return key,revision
+end
+local function CompactReference(state,ref)
+    if not ref then return end
+    local prefix=state.replicaId..":op:"
+    if string.sub(ref.revision,1,string.len(prefix))==prefix then
+        local short="#"..string.sub(ref.revision,string.len(prefix)+1);if RelativeId(short) then ref.revision=short end
+    end
+    prefix="loot:"..state.replicaId..":record:"
+    local archive=string.sub(ref.key,1,8)=="archive:" and "archive:" or ""
+    local key=string.sub(ref.key,string.len(archive)+1)
+    if string.sub(key,1,string.len(prefix))==prefix then
+        local short="#"..string.sub(key,string.len(prefix)+1);if RelativeId(short) then ref.key=archive.."loot:"..short end
+    end
+end
+local function Dense(values,maximum,check)
+    if type(values)~="table" or getmetatable(values) or table.getn(values)>maximum then return false end
+    local count=0
+    for index,value in pairs(values) do
+        if type(index)~="number" or index~=math.floor(index) or index<1 or index>table.getn(values) or not check(value) then return false end
+        count=count+1
+    end
+    return count==table.getn(values)
+end
+local function SavedItem(value)
+    return type(value)=="table" and (tonumber(value.itemId) and tonumber(value.itemId)>0 or SavedText(value.name,120))
+        and (value.count==nil or type(value.count)=="number" and value.count>=0 and value.count<=1000000 and value.count==math.floor(value.count))
+end
+local function Reference(value,name,kind)
+    if type(value)~="table" or getmetatable(value) or not SavedText(value.key,256)
+        or not (value.revision=="@save" or SavedText(value.revision,300)) then return false end
+    if string.sub(value.revision,1,1)=="#" and not RelativeId(value.revision) then return false end
+    for key in pairs(value) do if key~="key" and key~="revision" and key~="kind" then return false end end
+    if value.kind~=nil and value.kind~="saved" then return false end
+    local key=string.gsub(value.key,"^archive:","")
+    if string.sub(key,1,6)=="loot:#" and not RelativeId(string.sub(key,6)) then return false end
+    if value.kind=="saved" then return key=="saved:member:"..name and value.revision~="@save" end
+    return kind=="sr" and key=="sr:"..name or kind=="loot" and string.find(key,"^loot:")~=nil
+        or kind=="entitlement" and key=="entitlement:"..name
+end
+local function SavedMetadataValid(value)
+    for _,field in ipairs({"class","classFile","guildRank","lootRank"}) do
+        local item=value[field]
+        if item~=nil and (type(item)~="string" or string.len(item)>160 or string.find(item,"%c")) then return false end
+    end
+    for _,field in ipairs({"attendance","joinedAt","leftAt"}) do
+        local item=value[field]
+        if item~=nil and (type(item)~="number" or item~=item or item-item~=0 or item<0) then return false end
+    end
+    return true
+end
+function Audit.ValidateSavedMember(value)
+    if type(value)~="table" or not SavedText(value.name,96) then return false end
+    if value.contentVersion==nil then return true end
+    if value.contentVersion~=2 or value.srItems~=nil or value.lootItems~=nil or not SavedMetadataValid(value) then return false end
+    local allowed={contentVersion=true,srRef=true,lootRef=true,lootRefs=true,entitlementRef=true}
+    for _,key in ipairs(savedMetadata) do allowed[key]=true end
+    for key in pairs(value) do if not allowed[key] then return false end end
+    local name=string.lower(value.name)
+    if value.srRef~=nil and not Reference(value.srRef,name,"sr") then return false end
+    if value.entitlementRef~=nil and (not Reference(value.entitlementRef,name,"entitlement") or value.entitlementRef.kind~=nil) then return false end
+    if value.lootRef~=nil and (not Reference(value.lootRef,name,"loot") or value.lootRef.kind~="saved" or value.lootRefs~=nil) then return false end
+    local used={}
+    return value.lootRefs==nil or Dense(value.lootRefs,maxSavedLoot,function(ref)
+        if not Reference(ref,name,"loot") or ref.kind~=nil or used[ref.key] then return false end
+        used[ref.key]=true;return true
+    end)
+end
+local function Metadata(value)
+    local result={}
+    for _,field in ipairs(savedMetadata) do result[field]=value[field] end
+    return result
+end
+local function ArchivedLoot(value,key)
+    return {itemId=tonumber(value.item),name=value.name or (type(value.item)=="string" and value.item or nil),
+        count=value.count or 1,timestamp=value.timestamp,link=value.link,ordinaryReceipt=value.ordinary or nil,awardHistoryKey=value.historyKey,
+        syncRecordId=string.sub(string.gsub(key,"^archive:",""),6)}
+end
+local function ArchivedCopy(value)
+    return {itemId=value.itemId,name=value.name,count=value.count or 1,timestamp=value.timestamp,link=value.link,syncRecordId=value.syncRecordId}
+end
+function Audit.BeginResolveSavedMember(db,raidId,value,ownerId)
+    local state=db and db.raidJournal
+    if not state or type(value)~="table" or not SavedText(value.name,96) then return nil,"invalid-saved-member" end
+    if value.contentVersion~=nil then
+        if value.contentVersion~=2 or value.srItems~=nil or value.lootItems~=nil or not SavedMetadataValid(value) then return nil,"invalid-saved-member" end
+        local name=string.lower(value.name)
+        if value.srRef and not Reference(value.srRef,name,"sr") or value.lootRef and (not Reference(value.lootRef,name,"loot")
+            or value.lootRef.kind~="saved" or value.lootRefs~=nil) then return nil,"invalid-saved-member" end
+        if value.entitlementRef and (not Reference(value.entitlementRef,name,"entitlement") or value.entitlementRef.kind~=nil) then return nil,"invalid-saved-member" end
+        if value.lootRefs~=nil and (type(value.lootRefs)~="table" or getmetatable(value.lootRefs) or table.getn(value.lootRefs)>maxSavedLoot) then return nil,"invalid-saved-member" end
+    end
+    local function Operation(id)
+        local journal=Raider.Services.RaidJournal
+        return journal.GetReferenceOperation and journal.GetReferenceOperation(db,id) or state.operations[id]
+    end
+    local owner=ownerId and Operation(ownerId)
+    local result=Metadata(value);result.srItems={};result.lootItems={}
+    local job={phase=value.contentVersion==2 and "validate-refs" or "sr",index=1,result=result,usedRefs={},refCount=0}
+    local function Array(values,maximum,after,canonical)
+        if type(values)~="table" or getmetatable(values) or table.getn(values)>maximum then return false end
+        job.validationArray=values;job.validationAfter=after;job.validationCanonical=canonical
+        job.validationKey=nil;job.validationCount=0;job.phase="validate-array";return true
+    end
+    local function Find(ref)
+        if not job.lookup then
+            local key,revision,reason=ExpandReference(ref,owner)
+            if not key then return nil,reason end
+            local id=revision=="@save" and ownerId or revision
+            job.lookup={id=id,key=key,seed=revision=="@save",seen={}}
+        end
+        local lookup=job.lookup
+        local operation=lookup.id and Operation(lookup.id)
+        if not operation then return nil,"missing-saved-reference" end
+        if operation.compacted then return nil,"checkpoint-required" end
+        if operation.raidId~=(owner and owner.raidId or raidId) then return nil,"invalid-saved-reference" end
+        local cache=savedOperationCache[operation]
+        if not cache then cache={changes={},position=1};savedOperationCache[operation]=cache end
+        local change=cache.changes[lookup.key]
+        if change then job.lookup=nil;return change.deleted and false or change.value end
+        if not cache.complete then
+            local entry=operation.changes[cache.position]
+            if entry then
+                cache.changes[entry.key]=entry
+                if entry.key=="raid:seed" then cache.seed=entry.base end
+                cache.position=cache.position+1
+                if entry.key==lookup.key then job.lookup=nil;return entry.deleted and false or entry.value end
+                return nil,"pending"
+            end
+            cache.complete=true
+        end
+        if lookup.seed and cache.seed and not lookup.seen[cache.seed] then
+            lookup.seen[lookup.id]=true;lookup.id=cache.seed;return nil,"pending"
+        end
+        return nil,"invalid-saved-reference"
+    end
+    function job:Step(budget)
+        if self.done then return true,self.result,self.failure,0 end
+        budget=math.max(1,math.min(512,math.floor(tonumber(budget) or 64)))
+        local used=0
+        while used<budget and not self.done do
+            used=used+1
+            if self.phase=="validate-refs" then
+                local key,ref=next(value.lootRefs or {},self.refKey)
+                if key==nil then
+                    if self.refCount~=table.getn(value.lootRefs or {}) then self.failure="invalid-saved-member";self.done=true
+                    else self.phase="sr";self.usedRefs=nil end
+                elseif type(key)~="number" or key<1 or key~=math.floor(key) or key>table.getn(value.lootRefs)
+                    or not Reference(ref,string.lower(value.name),"loot") or ref.kind~=nil or self.usedRefs[ref.key] then
+                    self.failure="invalid-saved-member";self.done=true
+                else self.usedRefs[ref.key]=true;self.refCount=self.refCount+1;self.refKey=key end
+            elseif self.phase=="validate-array" then
+                local key,item=next(self.validationArray,self.validationKey)
+                if key==nil then
+                    if self.validationCount~=table.getn(self.validationArray) then self.failure="invalid-saved-reference";self.done=true
+                    else self.phase=self.validationAfter;self.validationArray=nil end
+                elseif type(key)~="number" or key<1 or key~=math.floor(key) or key>table.getn(self.validationArray)
+                    or (self.validationCanonical and not (type(item)=="number" and item>0 or SavedText(item,120)))
+                    or (not self.validationCanonical and not SavedItem(item)) then self.failure="invalid-saved-reference";self.done=true
+                else self.validationCount=self.validationCount+1;self.validationKey=key end
+            elseif self.phase=="sr" then
+                local items
+                if value.contentVersion==2 and value.srRef then
+                    local source,reason=Find(value.srRef)
+                    if reason and reason~="pending" then self.failure=reason;self.done=true
+                    elseif not reason then
+                        if type(source)~="table" then self.failure="invalid-saved-reference";self.done=true
+                        elseif value.srRef.kind=="saved" then
+                            if source.contentVersion~=nil then self.failure="invalid-saved-reference";self.done=true
+                            else items=source.srItems or {} end
+                        elseif string.lower(source.name or "")~=string.lower(value.name) then self.failure="invalid-saved-reference";self.done=true
+                        else
+                            result.srException=source.exception==true and true or nil
+                            result.srOptOut=source.optOut==true and true or nil
+                            result.srSourceName=source.sourceName
+                            self.srSource=source.items or {};self.srCanonical=true
+                            if not Array(self.srSource,40,"sr-items",true) then self.failure="invalid-saved-reference";self.done=true end
+                        end
+                    end
+                else items=value.contentVersion==2 and {} or value.srItems or {} end
+                if items then
+                    self.srSource=items
+                    if not Array(items,40,"sr-items") then self.failure="invalid-saved-reference";self.done=true end
+                end
+            elseif self.phase=="sr-items" then
+                local item=self.srSource[self.index]
+                if item~=nil then
+                    if self.srCanonical then
+                        if not (type(item)=="number" and item>0 or SavedText(item,120)) then self.failure="invalid-saved-reference";self.done=true
+                        else table.insert(result.srItems,{itemId=type(item)=="number" and item or nil,name=type(item)=="string" and item or nil,count=1}) end
+                    else table.insert(result.srItems,ArchivedCopy(item)) end
+                    self.index=self.index+1
+                else self.phase="entitlement";self.index=1 end
+            elseif self.phase=="entitlement" then
+                if not value.entitlementRef then self.phase="loot"
+                else
+                    local source,reason=Find(value.entitlementRef)
+                    if reason and reason~="pending" then self.failure=reason;self.done=true
+                    elseif not reason then
+                        if type(source)~="table" or string.lower(source.name or "")~=string.lower(value.name)
+                            or source.srConsumedAt~=nil and type(source.srConsumedAt)~="table" then self.failure="invalid-saved-reference";self.done=true
+                        else
+                            result.reyCoinUsedAt=source.reyCoinUsedAt;result.reyCoinItemLink=source.reyCoinItemLink
+                            self.entitlementSource=source.srConsumedAt;self.entitlementKey=nil;self.entitlementCount=0
+                            if source.srConsumedAt then result.srConsumedAt={};self.phase="consumed" else self.phase="loot" end
+                        end
+                    end
+                end
+            elseif self.phase=="consumed" then
+                local key,stamp=next(self.entitlementSource,self.entitlementKey)
+                if key==nil then self.entitlementSource=nil;self.phase="loot"
+                elseif self.entitlementCount>=512 or not (type(key)=="number" and key>0 or SavedText(key,160))
+                    or type(stamp)~="number" or stamp<0 or stamp~=stamp then self.failure="invalid-saved-reference";self.done=true
+                else result.srConsumedAt[key]=stamp;self.entitlementKey=key;self.entitlementCount=self.entitlementCount+1 end
+            elseif self.phase=="loot" then
+                if value.contentVersion==2 and not value.lootRef then self.phase="loot-refs"
+                else
+                    local items
+                    if value.contentVersion==2 then
+                        local source,reason=Find(value.lootRef)
+                        if reason and reason~="pending" then self.failure=reason;self.done=true
+                        elseif not reason then
+                            if type(source)~="table" or source.contentVersion~=nil then self.failure="invalid-saved-reference";self.done=true
+                            else items=source.lootItems or {} end
+                        end
+                    else items=value.lootItems or {} end
+                    if items then
+                        self.lootSource=items
+                        if not Array(items,maxSavedLoot,"loot-items") then self.failure="invalid-saved-reference";self.done=true end
+                    end
+                end
+            elseif self.phase=="loot-items" then
+                local item=self.lootSource[self.index]
+                if item then table.insert(result.lootItems,ArchivedCopy(item));self.index=self.index+1 else self.done=true end
+            else
+                local ref=(value.lootRefs or {})[self.index]
+                if not ref then self.done=true
+                else
+                    local source,reason=Find(ref)
+                    if reason and reason~="pending" then self.failure=reason;self.done=true
+                    elseif not reason then
+                        if type(source)~="table" or string.lower(source.recipient or "")~=string.lower(value.name) then self.failure="invalid-saved-reference";self.done=true
+                        else local key=ExpandReference(ref,owner);table.insert(result.lootItems,ArchivedLoot(source,key));self.index=self.index+1 end
+                    end
+                end
+            end
+        end
+        return self.done,self.done and not self.failure and result or nil,self.failure,used
+    end
+    return job
+end
+function Audit.ResolveSavedMember(db,raidId,value,ownerId)
+    local job,reason=Audit.BeginResolveSavedMember(db,raidId,value,ownerId)
+    if not job then return nil,reason end
+    while true do local done,result,failure=job:Step(512);if done then return result,failure end end
+end
+function Audit.GetSavedReferenceDependencies(operation)
+    local ids,used={},{}
+    for _,change in ipairs(operation.changes or {}) do
+        if change.key=="raid:seed" and change.base and not used[change.base] then used[change.base]=true;table.insert(ids,change.base) end
+        local value=not change.deleted and change.value
+        if type(value)=="table" and value.contentVersion==2 and string.find(change.key,"saved:member:") then
+            local function Add(ref)
+                if ref and ref.revision~="@save" then
+                    local _,revision=ExpandReference(ref,operation)
+                    if revision and not used[revision] then used[revision]=true;table.insert(ids,revision) end
+                end
+            end
+            Add(value.srRef);Add(value.lootRef);Add(value.entitlementRef);for _,ref in ipairs(value.lootRefs or {}) do Add(ref) end
+        end
+    end
+    return ids
+end
+
+local function SavedSource(db,state,ownerId,key)
+    local seen={}
+    while ownerId and not seen[ownerId] do
+        seen[ownerId]=true
+        local journal=Raider.Services.RaidJournal
+        local operation=journal.GetReferenceOperation and journal.GetReferenceOperation(db,ownerId) or state.operations[ownerId]
+        if not operation or operation.compacted then return nil,"missing-saved-reference" end
+        local cache=savedOperationCache[operation]
+        if cache and cache.changes[key] then return ownerId end
+        local base
+        if cache and cache.complete then base=cache.seed
+        else
+            for _,change in ipairs(operation.changes) do
+                if change.key==key then return ownerId end
+                if change.key=="raid:seed" then base=change.base end
+            end
+        end
+        ownerId=base
+    end
+    return nil,"invalid-saved-reference"
+end
+local function PinReference(db,state,ref,ownerId)
+    if not ref then return nil end
+    local journal=Raider.Services.RaidJournal
+    local owner=journal.GetReferenceOperation and journal.GetReferenceOperation(db,ownerId) or state.operations[ownerId]
+    local key,revision,reason=ExpandReference(ref,owner)
+    if not key then return nil,reason end
+    local result={key=key,revision=revision,kind=ref.kind}
+    if result.revision=="@save" then
+        local id,reason=SavedSource(db,state,ownerId,result.key)
+        if not id then return nil,reason end
+        result.revision=id
+    end
+    return result
+end
+-- A copied value has a different immutable owner. Resolve relative references
+-- before committing it. Cross-raid merges own their chosen frozen facts in the
+-- target, rather than depending on unrelated source-raid operation payloads.
+function Audit.PinSavedMember(db,value,ownerId,targetRaidId,changes)
+    if type(value)~="table" or value.contentVersion~=2 then return Copy(value) end
+    if not Audit.ValidateSavedMember(value) then return nil,"invalid-saved-member" end
+    local state=db and db.raidJournal
+    local journal=Raider.Services.RaidJournal
+    local owner=state and (journal.GetReferenceOperation and journal.GetReferenceOperation(db,ownerId) or state.operations[ownerId])
+    if not owner or owner.compacted then return nil,"missing-saved-reference" end
+    local result=Metadata(value);result.contentVersion=2
+    if not targetRaidId or targetRaidId==owner.raidId then
+        local reason
+        result.srRef,reason=PinReference(db,state,value.srRef,ownerId);if reason then return nil,reason end
+        result.lootRef,reason=PinReference(db,state,value.lootRef,ownerId);if reason then return nil,reason end
+        result.entitlementRef,reason=PinReference(db,state,value.entitlementRef,ownerId);if reason then return nil,reason end
+        if value.lootRefs then
+            result.lootRefs={}
+            for _,ref in ipairs(value.lootRefs) do local pinned;pinned,reason=PinReference(db,state,ref,ownerId);if not pinned then return nil,reason end;table.insert(result.lootRefs,pinned) end
+        end
+    else
+        if type(changes)~="table" then return nil,"missing-save-changes" end
+        local frozen,reason=Audit.ResolveSavedMember(db,owner.raidId,value,ownerId);if not frozen then return nil,reason end
+        local target=state.raids[targetRaidId]
+        local pending={};for _,change in ipairs(changes) do pending[change.key]=change end
+        local function Ref(key,fact)
+            local change=pending[key]
+            if change and not change.deleted and journal.Equal(change.value,fact) then return {key=key,revision="@save"} end
+            if change then return end
+            local current=target and target.records[key]
+            if current and not current.deleted and current.revision and journal.Equal(current.value,fact) then return {key=key,revision=current.revision} end
+        end
+        local function Own(key,fact)
+            key=string.gsub(key,"^archive:","")
+            local ref=Ref(key,fact);if ref then return ref end
+            key="archive:"..key;ref=Ref(key,fact);if ref then return ref end
+            if pending[key] then return nil,"inconsistent-saved-content" end
+            local change={key=key,value=Copy(fact)};pending[key]=change;table.insert(changes,change)
+            return {key=key,revision="@save"}
+        end
+        local function Fact(ref)
+            local pinned,failure=PinReference(db,state,ref,ownerId);if not pinned then return nil,failure end
+            local operation=journal.GetReferenceOperation and journal.GetReferenceOperation(db,pinned.revision) or state.operations[pinned.revision]
+            if not operation or operation.compacted or operation.raidId~=owner.raidId then return nil,"missing-saved-reference" end
+            local cache=savedOperationCache[operation]
+            local known=cache and cache.changes[pinned.key]
+            if known then if known.deleted then return nil,"invalid-saved-reference" end;return known.value end
+            for _,change in ipairs(operation.changes) do if change.key==pinned.key and not change.deleted then return change.value end end
+            return nil,"invalid-saved-reference"
+        end
+        if value.srRef then
+            local reserve
+            if value.srRef.kind=="saved" then
+                reserve={name=value.name,items={},exception=frozen.srException==true,optOut=frozen.srOptOut,sourceName=frozen.srSourceName}
+                for _,item in ipairs(frozen.srItems) do table.insert(reserve.items,Item(item)) end
+            else reserve,reason=Fact(value.srRef);if not reserve then return nil,reason end end
+            result.srRef,reason=Own("sr:"..string.lower(value.name),reserve);if not result.srRef then return nil,reason end
+        end
+        if value.entitlementRef then
+            local entitlement;entitlement,reason=Fact(value.entitlementRef);if not entitlement then return nil,reason end
+            result.entitlementRef,reason=Own("entitlement:"..string.lower(value.name),entitlement);if not result.entitlementRef then return nil,reason end
+        end
+        result.lootRefs={}
+        for index,loot in ipairs(frozen.lootItems) do
+            local allocation,key
+            if value.lootRef then
+                allocation={recipient=value.name,item=Item(loot),name=loot.name,count=loot.count or 1,timestamp=loot.timestamp,link=loot.link,
+                    ordinary=loot.ordinaryReceipt,historyKey=loot.awardHistoryKey}
+                key="loot:"..(loot.syncRecordId or journal.NewRecordId(db))
+            else
+                local ref=value.lootRefs[index];allocation,reason=Fact(ref);if not allocation then return nil,reason end
+                key=ExpandReference(ref,owner)
+            end
+            local ref;ref,reason=Own(key,allocation);if not ref then return nil,reason end;table.insert(result.lootRefs,ref)
+        end
+    end
+    CompactReference(state,result.srRef);CompactReference(state,result.lootRef);CompactReference(state,result.entitlementRef)
+    for _,ref in ipairs(result.lootRefs or {}) do CompactReference(state,ref) end
+    return result
+end
+local function SameSavedItems(left,right,loot)
+    if table.getn(left or {})~=table.getn(right or {}) then return false end
+    for index,item in ipairs(left or {}) do
+        local other=right[index]
+        if not other or not SameItem(Item(item),Item(other)) or (item.count or 1)~=(other.count or 1)
+            or loot and (item.timestamp~=other.timestamp or item.syncRecordId and other.syncRecordId and item.syncRecordId~=other.syncRecordId) then return false end
+    end
+    return true
+end
+-- All producers (session saves and saved-history editors) enter here once.
+-- Canonical reconciliations and references commit together, so a failed save
+-- never publishes half a new frozen snapshot.
+function Audit.NormalizeSavedChanges(record,changes,db,kind)
+    local state=db and db.raidJournal
+    local raid=state and record.syncRaidId and state.raids[record.syncRaidId]
+    if not state then return nil,"invalid-database" end
+    local journal=Raider.Services.RaidJournal
+    local result,proposed={},{}
+    for _,change in ipairs(changes) do result[table.getn(result)+1]=change;proposed[change.key]=change end
+    local function Current(key) return raid and raid.records[key] end
+    local function Source(key)
+        local change=proposed[key]
+        if change then return not change.deleted and change.value or nil end
+        local current=Current(key);return current and not current.deleted and current.value
+    end
+    local function Ref(key)
+        local change,current=proposed[key],Current(key)
+        if change and (not current or current.deleted~=change.deleted or not journal.Equal(current.value,change.value)) then return {key=key,revision="@save"} end
+        if not current or current.deleted or not current.revision then return nil,"missing-saved-reference" end
+        return {key=key,revision=current.revision}
+    end
+    local function Add(key,value)
+        if proposed[key] then return false,"inconsistent-saved-content" end
+        local change={key=key,value=value};proposed[key]=change;table.insert(result,change)
+        return true
+    end
+    for index,change in ipairs(changes) do
+        local value=not change.deleted and change.value
+        local _,_,name=string.find(change.key,"^saved:member:(.+)$")
+        local archived=false
+        if not name then _,_,name=string.find(change.key,"^archive:saved:member:(.+)$");archived=name~=nil end
+        if name and type(value)=="table" and value.contentVersion==nil and (value.srItems~=nil or value.lootItems~=nil) then
+            if not Dense(value.srItems or {},40,SavedItem) or not Dense(value.lootItems or {},maxSavedLoot,SavedItem) then return nil,"invalid-saved-member-items" end
+            local previousKey=change.key
+            local previous=Current(previousKey)
+            if (not previous or previous.deleted) and archived then previousKey="saved:member:"..name;previous=Current(previousKey) end
+            local old,reason
+            if previous and not previous.deleted then
+                old,reason=Audit.ResolveSavedMember(db,record.syncRaidId,previous.value,previous.revision)
+                if not old then return nil,reason end
+            end
+            local sameSR=old and SameSavedItems(old.srItems,value.srItems,false)
+            local sameLoot=old and SameSavedItems(old.lootItems,value.lootItems,true)
+            local entitlementRef
+            if previous and previous.value.contentVersion==2 then
+                entitlementRef,reason=PinReference(db,state,previous.value.entitlementRef,previous.revision);if reason then return nil,reason end
+            end
+            local sameEntitlement=true
+            if kind=="raid.save" then
+                local current=Ref((archived and "archive:" or "").."entitlement:"..name)
+                sameEntitlement=journal.Equal(entitlementRef,current);entitlementRef=current
+            end
+            if kind=="raid.save" and previous and previous.value.contentVersion==2 then
+                if sameSR then
+                    local pinned=PinReference(db,state,previous.value.srRef,previous.revision)
+                    local current=Ref((archived and "archive:" or "").."sr:"..name)
+                    sameSR=journal.Equal(pinned,current)
+                end
+                if sameLoot then
+                    if previous.value.lootRef then sameLoot=false
+                    else for _,ref in ipairs(previous.value.lootRefs or {}) do
+                        local pinned=PinReference(db,state,ref,previous.revision)
+                        local current=pinned and Ref(pinned.key)
+                        if not journal.Equal(pinned,current) then sameLoot=false;break end
+                    end end
+                end
+            end
+            local normalized=Metadata(value);normalized.contentVersion=2
+            if previous and previous.value.contentVersion==2 and sameSR and sameLoot and sameEntitlement and journal.Equal(Metadata(previous.value),Metadata(value)) then
+                normalized=previous.value
+            else
+                if sameSR and previous then
+                    if previous.value.contentVersion==2 then normalized.srRef,reason=PinReference(db,state,previous.value.srRef,previous.revision)
+                    else normalized.srRef={kind="saved",key=previousKey,revision=previous.revision} end
+                    if reason then return nil,reason end
+                else
+                    local key=(archived and "archive:" or "").."sr:"..name
+                    local source=Source(key)
+                    if not source and archived then key="sr:"..name;source=Source(key) end
+                    local items={};for _,item in ipairs(value.srItems or {}) do table.insert(items,Item(item)) end
+                    local matches=source and type(source.items)=="table" and table.getn(source.items)==table.getn(items)
+                    if matches then for position,item in ipairs(items) do if not SameItem(item,source.items[position]) then matches=false;break end end end
+                    if not matches then
+                        key=(archived and "archive:" or "").."sr:"..name
+                        local reserve=Copy(source or {});reserve.name=value.name;reserve.items=items;reserve.exception=reserve.exception==true
+                        reserve.optOut=nil;reserve.custom=nil;reserve.sourceName=table.getn(items)>0 and (reserve.sourceName or value.name) or nil
+                        local added,failure=Add(key,reserve);if not added then return nil,failure end
+                    end
+                    normalized.srRef,reason=Ref(key);if not normalized.srRef then return nil,reason end
+                end
+                if sameLoot and previous then
+                    if previous.value.contentVersion==2 then
+                        if previous.value.lootRef then normalized.lootRef,reason=PinReference(db,state,previous.value.lootRef,previous.revision)
+                        else
+                            normalized.lootRefs={}
+                            for _,ref in ipairs(previous.value.lootRefs or {}) do
+                                local pinned;pinned,reason=PinReference(db,state,ref,previous.revision)
+                                if not pinned then return nil,reason end;table.insert(normalized.lootRefs,pinned)
+                            end
+                        end
+                        if reason then return nil,reason end
+                    else normalized.lootRef={kind="saved",key=previousKey,revision=previous.revision} end
+                else
+                    normalized.lootRefs={}
+                    for _,loot in ipairs(value.lootItems or {}) do
+                        local id=loot.syncRecordId or journal.NewRecordId(db)
+                        local key=(archived and "archive:" or "").."loot:"..id
+                        local source=Source(key)
+                        if not source and archived then key="loot:"..id;source=Source(key) end
+                        local matches=source and string.lower(source.recipient or "")==name and SameItem(source.item,Item(loot))
+                            and (source.count or 1)==(loot.count or 1) and source.timestamp==loot.timestamp
+                        if not matches then
+                            key=(archived and "archive:" or "").."loot:"..id
+                            local allocation=Copy(source or {});allocation.recipient=value.name;allocation.item=Item(loot);allocation.name=loot.name
+                            allocation.count=loot.count or 1;allocation.timestamp=loot.timestamp;allocation.link=loot.link or allocation.link
+                            local added,failure=Add(key,allocation);if not added then return nil,failure end
+                        end
+                        local ref;ref,reason=Ref(key);if not ref then return nil,reason end
+                        table.insert(normalized.lootRefs,ref)
+                    end
+                end
+            end
+            if not previous or normalized~=previous.value then normalized.entitlementRef=entitlementRef end
+            if not previous or normalized~=previous.value then
+                CompactReference(state,normalized.srRef);CompactReference(state,normalized.lootRef);CompactReference(state,normalized.entitlementRef)
+                for _,ref in ipairs(normalized.lootRefs or {}) do CompactReference(state,ref) end
+            end
+            result[index]={key=change.key,value=normalized}
+        end
+    end
+    for _,prefix in ipairs({"","archive:"}) do
+        local key=prefix.."saved:flags"
+        local planned=proposed[key]
+        local previous=Current(key) or prefix~="" and planned and Current("saved:flags")
+        local checkpoint=(kind=="raid.save" or kind=="raid.start") and prefix==""
+            and (Source("saved:snapshot")==true or Source("saved:statistic")==true)
+        local preserve=planned and previous and not previous.deleted and type(previous.value)=="table" and previous.value.contentVersion==2
+        if (checkpoint or preserve) and (not planned or not planned.deleted and type(planned.value)=="table") then
+            local value=planned and planned.value or previous and not previous.deleted and previous.value or {}
+            if type(value)~="table" then return nil,"invalid-save-options" end
+            local flags=Copy(value)
+            flags.contentVersion=2
+            if planned then
+                for index,entry in ipairs(result) do if entry.key==key then result[index]={key=key,value=flags};break end end
+            else Add(key,flags) end
+        end
+    end
+    return result
 end

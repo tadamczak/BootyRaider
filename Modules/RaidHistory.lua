@@ -64,7 +64,9 @@ local function ActiveSessions(page,controls,width,y)
             UI.AttachTooltip(row.join,"Join session","Continue this shared raid session.")
             row.join:SetScript("OnClick",function()
                 local allowed,reason=Raider.Modules.RaidSyncRuntime.CanJoinRaid(row.raidId)
-                if allowed then allowed,reason=Raider.Runtime.replica.Recover(row.raidId) end
+                if allowed then allowed,reason=Raider.Runtime.replica.BeginRecover(row.raidId,false,function(ok,failure)
+                    if not ok then Raider.Runtime.Print(failure) end;Raider.Runtime.RefreshViews()
+                end) end
                 if not allowed then Raider.Runtime.Print(reason) end
                 Raider.Runtime.RefreshViews()
             end)

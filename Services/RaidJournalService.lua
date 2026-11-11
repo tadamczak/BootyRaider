@@ -7,11 +7,31 @@ Raider.Services.RaidJournal = Journal
 -- No frame, transport, timer, presentation text or game action belongs here.
 Journal.limits = {changes = 512, nodes = 32768, depth = 12, bytes = 262144, string = 4096, page = 50}
 local contexts = setmetatable({}, {__mode = "k"})
+local referenceResolvers=setmetatable({}, {__mode="k"})
 local nextIdentity = 0
 local maxCounter = 9007199254740991
 local operationKeys = {schema=true,id=true,origin=true,sequence=true,raidId=true,author=true,timestamp=true,kind=true,changes=true,detail=true,audit=true,resolution=true}
 local changeKeys = {key=true,base=true,bases=true,before=true,beforeDeleted=true,value=true,deleted=true}
 local MakeMarker
+local coverageIndexes=setmetatable({}, {__mode="k"})
+local function Operation(state,id)
+    local actual=state.operations[id]
+    return actual and not actual.compacted and actual or state.bootstrapAnchors and state.bootstrapAnchors[id] or actual
+end
+local function Covered(raid,operation)
+    local bootstrap=raid and raid.stateBootstrap;if not bootstrap then return false end
+    local index=coverageIndexes[bootstrap]
+    if not index then
+        index={};coverageIndexes[bootstrap]=index
+        for _,entry in ipairs(bootstrap.frontiers or {}) do index[entry.origin]=index[entry.origin] or {};table.insert(index[entry.origin],entry) end
+    end
+    local ranges=index[operation.origin] or {};local low,high=1,table.getn(ranges)
+    while low<=high do
+        local middle=math.floor((low+high)/2);local range=ranges[middle]
+        if operation.sequence<range.first then high=middle-1 elseif operation.sequence>range.last then low=middle+1 else return true end
+    end
+    return false
+end
 
 local function Finite(value)
     return type(value) == "number" and value == value and value - value == 0
@@ -49,7 +69,7 @@ end
 
 local function CopyBounded(value, budget, seen, depth)
     budget.nodes = budget.nodes + 1
-    if budget.nodes > Journal.limits.nodes then return nil, "operation-node-limit" end
+    if budget.nodes > (budget.maxNodes or Journal.limits.nodes) then return nil, "operation-node-limit" end
     local kind = type(value)
     if kind == "nil" or kind == "boolean" then return value end
     if kind == "number" then
@@ -59,11 +79,11 @@ local function CopyBounded(value, budget, seen, depth)
     if kind == "string" then
         local length = string.len(value)
         budget.bytes = budget.bytes + length
-        if length > Journal.limits.string or budget.bytes > Journal.limits.bytes then return nil, "operation-byte-limit" end
+        if length > Journal.limits.string or budget.bytes > (budget.maxBytes or Journal.limits.bytes) then return nil, "operation-byte-limit" end
         return value
     end
     if kind ~= "table" or getmetatable(value) then return nil, "non-plain-data" end
-    if depth >= Journal.limits.depth then return nil, "operation-depth-limit" end
+    if depth >= (budget.maxDepth or Journal.limits.depth) then return nil, "operation-depth-limit" end
     if seen[value] then return nil, "cyclic-data" end
     seen[value] = true
     local copy = {}
@@ -80,8 +100,8 @@ local function CopyBounded(value, budget, seen, depth)
     return copy
 end
 
-local function Bounded(value)
-    return CopyBounded(value, {nodes=0,bytes=0}, {}, 0)
+local function Bounded(value,extra)
+    return CopyBounded(value, {nodes=0,bytes=0,maxNodes=extra and Journal.limits.nodes+extra.nodes,maxBytes=extra and Journal.limits.bytes+extra.bytes,maxDepth=extra and Journal.limits.depth+extra.depth}, {}, 0)
 end
 
 -- Deterministic integrity fingerprint, not authentication or a signature.
@@ -218,7 +238,7 @@ local function Validate(operation)
 end
 
 local function BaseChange(state, id, raidId, key, checkpoint)
-    local operation = state.operations[id]
+    local operation = Operation(state,id)
     if not operation then return nil, "missing-dependency" end
     if operation.raidId ~= raidId then return nil, "invalid-dependency" end
     if operation.compacted and not checkpoint then return nil,"checkpoint-required" end
@@ -239,6 +259,8 @@ function Journal.Apply(db, operation, checkpoint)
         if existing.compacted then
             if incoming.audit or not Equal(existing,MakeMarker(incoming)) then return false,"operation-id-collision" end
             state.operations[incoming.id]=incoming
+            if state.bootstrapAnchors and state.bootstrapAnchors[incoming.id] then state.bootstrapAnchors[incoming.id]=nil;state.bootstrapAnchorRevision=(state.bootstrapAnchorRevision or 0)+1 end
+            if Covered(state.raids[incoming.raidId],incoming) then return true,"history-hydrated" end
             if conflicts then conflicts.Refresh(state,state.raids[incoming.raidId]) end
             return true,"restored"
         end
@@ -247,10 +269,18 @@ function Journal.Apply(db, operation, checkpoint)
     end
     local raid = state.raids[incoming.raidId]
     if raid and (type(raid.records) ~= "table" or type(raid.log) ~= "table" or not Integer(raid.logRevision)) then return false, "invalid-raid-state" end
+    local anchor=state.bootstrapAnchors and state.bootstrapAnchors[incoming.id]
+    if anchor and not Equal(anchor.compacted and MakeMarker(incoming) or incoming,anchor) then return false,"operation-id-collision" end
+    local historical=Covered(raid,incoming)
+    if conflicts and not historical then
+        local missing=conflicts.MissingContext(state,raid,incoming)
+        if missing.pendingReconcile then return false,"reconciliation-pending" end
+        if missing[1] then return false,"missing-dependency" end
+    end
     local remembered={}
     for _, change in ipairs(incoming.changes) do
         local current = raid and raid.records[change.key]
-        if change.base then
+        if change.base and not anchor then
             local base
             base, failure = BaseChange(state, change.base, incoming.raidId, change.key, checkpoint)
             if not base then return false, failure end
@@ -259,13 +289,14 @@ function Journal.Apply(db, operation, checkpoint)
                 if conflicts then table.insert(remembered,{id=change.base,key=change.key,value=change.before,deleted=change.beforeDeleted}) end
             elseif not Equal(base.value, change.before) or base.deleted ~= change.beforeDeleted then return false, "invalid-before-value" end
         end
-        if change.bases then
+        if change.bases and not anchor then
             if not conflicts then return false,"unsupported-causal-bases" end
             for _,id in ipairs(change.bases) do
                 local base; base,failure=BaseChange(state,id,incoming.raidId,change.key,checkpoint)
                 if not base then return false,failure end
             end
             local base=conflicts.Common(state,change.key,change.bases)
+            if base and base.pendingReconcile then return false,"reconciliation-pending" end
             if base and base.pendingCheckpoint then return false,"checkpoint-required" end
             if not Equal(base and base.value,change.before) or (base and base.deleted)~=change.beforeDeleted then return false,"invalid-before-value" end
         end
@@ -278,15 +309,19 @@ function Journal.Apply(db, operation, checkpoint)
     for _,base in ipairs(remembered) do conflicts.RememberBase(state,base.id,base.key,base.value,base.deleted) end
     if not raid then raid = {records={},log={},logRevision=0}; state.raids[incoming.raidId] = raid end
     state.operations[incoming.id] = incoming
-    if conflicts then conflicts.Publish(state,incoming)
+    if anchor then state.bootstrapAnchors[incoming.id]=nil;state.bootstrapAnchorRevision=(state.bootstrapAnchorRevision or 0)+1 end
+    if historical and raid.bootstrapMissingOperations then raid.bootstrapMissingOperations=math.max(0,raid.bootstrapMissingOperations-1) end
+    if conflicts and historical then conflicts.PublishHistorical(state,incoming)
+    elseif conflicts then conflicts.Publish(state,incoming)
     else for _, change in ipairs(incoming.changes) do raid.records[change.key] = {revision=incoming.id,value=change.value,deleted=change.deleted} end end
+    if incoming.audit and raid.stateBootstrap and not historical then raid.bootstrapExtraAudit=(raid.bootstrapExtraAudit or 0)+1 end
     if incoming.audit then
         raid.logRevision = raid.logRevision + 1
         raid.log[raid.logRevision] = incoming.id
     end
     if incoming.origin == state.replicaId and incoming.sequence > state.sequence then state.sequence = incoming.sequence end
     if Journal.IndexOperation then Journal.IndexOperation(state,incoming) end
-    return true, raid.conflicts and next(raid.conflicts) and "conflict" or "applied"
+    return true, historical and "history-hydrated" or raid.conflicts and next(raid.conflicts) and "conflict" or "applied"
 end
 
 -- The index is transient. Operations are the only durable payload owners;
@@ -436,7 +471,8 @@ function Journal.IsCheckpointOperation(db,operation)
     local state=Journal.Ensure(db);if not state then return false end
     for _,change in ipairs(operation.changes or {}) do
         for _,id in ipairs(change.bases or (change.base and {change.base} or {})) do
-            if state.operations[id] and state.operations[id].compacted then return true end
+            local parent=Operation(state,id)
+            if parent and parent.compacted then return true end
         end
     end
     return false
@@ -464,21 +500,36 @@ local transferProtection=setmetatable({}, {__mode="k"})
 local transferValues=setmetatable({}, {__mode="k"})
 local function ProtectedTransfers(state,raid)
     local ids=raid.operationIds or {};local count=table.getn(ids)
+    local resolver=referenceResolvers[state]
     local cached=transferProtection[raid]
-    if cached and cached.count==count and cached.last==ids[count] and cached.logRevision==raid.logRevision
+    if cached and cached.resolver==resolver and cached.count==count and cached.last==ids[count] and cached.logRevision==raid.logRevision
         and cached.statusRevision==raid.logStatusRevision then return cached.ids end
     local protected={}
     for _,heads in pairs(raid.heads or {}) do for id in pairs(heads) do protected[id]=true end end
+    for _,record in pairs(raid.records or {}) do if record.revision then protected[record.revision]=true end end
     for _,id in ipairs(raid.log or {}) do protected[id]=true end
     for _,conflict in pairs(raid.conflicts or {}) do for _,id in ipairs(conflict.operationIds or conflict.heads) do protected[id]=true end end
     local direct={};for id in pairs(protected) do direct[id]=true end
     for id in pairs(direct) do
-        local operation=state.operations[id]
+        local operation=Operation(state,id)
         for _,change in ipairs(operation and operation.changes or {}) do
             for _,base in ipairs(change.bases or (change.base and {change.base} or {})) do protected[base]=true end
         end
     end
-    transferProtection[raid]={ids=protected,count=count,last=ids[count],logRevision=raid.logRevision,statusRevision=raid.logStatusRevision}
+    if resolver then
+        local pending={};for id in pairs(protected) do table.insert(pending,id) end
+        local visited={}
+        while table.getn(pending)>0 do
+            local id=table.remove(pending)
+            if not visited[id] then
+                visited[id]=true;local operation=Operation(state,id)
+                if operation and not operation.compacted then
+                    for _,dependency in ipairs(resolver(operation) or {}) do if not protected[dependency] then protected[dependency]=true;table.insert(pending,dependency) end end
+                end
+            end
+        end
+    end
+    transferProtection[raid]={resolver=resolver,ids=protected,count=count,last=ids[count],logRevision=raid.logRevision,statusRevision=raid.logStatusRevision}
     return protected
 end
 local function WireValue(state,operation)
@@ -487,7 +538,7 @@ local function WireValue(state,operation)
     local wire
     for position,change in ipairs(operation.changes) do
         if type(change.before)=="table" and change.base then
-            local base=state.operations[change.base]
+            local base=Operation(state,change.base)
             if base and not base.compacted then
                 if not wire then
                     wire={};for field,value in pairs(operation) do if field~="changes" then wire[field]=value end end
@@ -507,7 +558,7 @@ end
 -- their defensive-copy contract. Restore requests always receive full values.
 function Journal.GetTransferOperation(db,id,restore)
     local state,reason=Journal.Ensure(db);if not state then return nil,reason end
-    local operation=state.operations[id];if not operation then return nil end
+    local operation=Operation(state,id);if not operation then return nil end
     if operation.compacted then return operation,true end
     if restore then return operation,Journal.IsCheckpointOperation(db,operation) end
     local conflicts=Raider.Services.RaidConflict
@@ -526,7 +577,7 @@ function Journal.GetTransferOperation(db,id,restore)
     local protected=conflicts and raid and ProtectedTransfers(state,raid)
     for _,change in ipairs(operation.changes) do
         for _,baseId in ipairs(change.bases or (change.base and {change.base} or {})) do
-            local base=state.operations[baseId]
+            local base=Operation(state,baseId)
             if base and (base.compacted or protected and not base.audit and not base.resolution and not protected[baseId]) then return operation,true end
         end
     end
@@ -542,7 +593,7 @@ function Journal.ExpandTransferOperation(db,wire)
         if type(change)~="table" then return nil,"invalid-change" end
         if change.beforeReference~=nil then
             if change.beforeReference~=true or type(change.base)~="string" or change.bases~=nil or change.before~=nil then return nil,"invalid-before-reference" end
-            local previous=state.operations[change.base]
+            local previous=Operation(state,change.base)
             if previous and previous.raidId~=wire.raidId then return nil,"invalid-dependency" end
             local value
             if previous and previous.raidId==wire.raidId and not previous.compacted then
@@ -550,7 +601,7 @@ function Journal.ExpandTransferOperation(db,wire)
             else
                 -- A duplicate may arrive after its obsolete parent was compacted.
                 -- The already validated immutable operation owns the exact before.
-                local known=state.operations[wire.id]
+                local known=Operation(state,wire.id)
                 if known and not known.compacted and known.raidId==wire.raidId then
                     for _,knownChange in ipairs(known.changes) do if knownChange.key==change.key and knownChange.base==change.base then value={value=knownChange.before,deleted=knownChange.beforeDeleted};break end end
                 end
@@ -596,6 +647,12 @@ function Journal.ApplyCheckpointEntry(db,entry)
     local changeCount=table.getn(marker.changes)
     for key in pairs(marker.changes) do if not Integer(key) or key<1 or key>changeCount then return false,"invalid-checkpoint-marker" end end
     local state;state,reason=Journal.Ensure(db);if not state then return false,reason end
+    local anchor=state.bootstrapAnchors and state.bootstrapAnchors[marker.id]
+    if anchor and not anchor.compacted then
+        if anchor.audit or not Equal(MakeMarker(anchor),marker) then return false,"operation-id-collision" end
+        return Journal.Apply(db,anchor,true)
+    elseif anchor and not Equal(anchor,marker) then return false,"operation-id-collision"
+    end
     local existing=state.operations[marker.id]
     if existing then
         local expected=existing.compacted and existing or (not existing.audit and MakeMarker(existing))
@@ -617,7 +674,7 @@ function Journal.ApplyCheckpointEntry(db,entry)
         local previous
         for _,id in ipairs(parents) do
             if not Text(id,300) or previous and previous>=id then return false,"invalid-checkpoint-marker" end
-            local parent=state.operations[id]
+            local parent=Operation(state,id)
             if not parent then return false,"missing-dependency" end
             if parent.raidId~=marker.raidId then return false,"invalid-dependency" end
             local touchesKey=false
@@ -631,10 +688,15 @@ function Journal.ApplyCheckpointEntry(db,entry)
     conflicts.Ensure(state)
     if not state.raids[marker.raidId] then state.raids[marker.raidId]={records={},log={},logRevision=0} end
     state.operations[marker.id]=marker
-    conflicts.PublishMarker(state,marker)
+    local raid=state.raids[marker.raidId]
+    local historical=Covered(raid,marker)
+    if historical then
+        conflicts.PublishHistorical(state,marker)
+        if raid.bootstrapMissingOperations then raid.bootstrapMissingOperations=math.max(0,raid.bootstrapMissingOperations-1) end
+    else conflicts.PublishMarker(state,marker) end
     if marker.origin==state.replicaId and marker.sequence>state.sequence then state.sequence=marker.sequence end
     Journal.IndexOperation(state,marker)
-    return true,"checkpoint-marker"
+    return true,historical and "history-hydrated" or "checkpoint-marker"
 end
 
 function Journal.Compact(db,raidId,confirmed)
@@ -643,16 +705,7 @@ function Journal.Compact(db,raidId,confirmed)
     if not conflicts then return nil,"checkpoint-engine-unavailable" end
     conflicts.Ensure(state)
     local raid=state.raids[raidId];if not raid then return {compacted=0,retained=0,pendingConfirmation=0} end
-    local protected={}
-    for _,heads in pairs(raid.heads or {}) do for id in pairs(heads) do protected[id]=true end end
-    for _,id in ipairs(raid.log) do protected[id]=true end
-    for _,conflict in pairs(raid.conflicts or {}) do for _,id in ipairs(conflict.operationIds or conflict.heads) do protected[id]=true end end
-    local direct={};for id in pairs(protected) do direct[id]=true end
-    for id in pairs(direct) do
-        for _,change in ipairs(state.operations[id].changes) do
-            for _,base in ipairs(change.bases or (change.base and {change.base} or {})) do protected[base]=true end
-        end
-    end
+    local protected=ProtectedTransfers(state,raid)
     local report={compacted=0,retained=0,pendingConfirmation=0}
     for _,id in ipairs(raid.operationIds) do
         local operation=state.operations[id]
@@ -695,6 +748,7 @@ function Journal.Commit(db, raidId, kind, changes, detail, audit, resolving)
     local conflicts=Raider.Services.RaidConflict
     if conflicts then conflicts.Ensure(state) end
     local raid, keys, batch = state.raids[raidId], {}, {}
+    local reconciling=conflicts and conflicts.IsReconciling(state,raid)
     for index = 1, count do
         local change = supplied[index]
         if type(change) ~= "table" or not Text(change.key, 256) or keys[change.key]
@@ -703,6 +757,16 @@ function Journal.Commit(db, raidId, kind, changes, detail, audit, resolving)
         for key in pairs(change) do if key ~= "key" and key ~= "value" and key ~= "deleted" then return false, "unknown-commit-field" end end
         keys[change.key] = true
         local current = raid and raid.records[change.key]
+        if reconciling then
+            local heads=raid.heads and raid.heads[change.key];local id=heads and next(heads)
+            if id and not next(heads,id) then current=conflicts.HeadRecord(state,change.key,id)
+            elseif id then
+                if not resolving then return false,"reconciliation-pending" end
+                local ids={};for revision in pairs(heads) do table.insert(ids,revision) end;table.sort(ids)
+                current=conflicts.Common(state,change.key,ids)
+                if current and current.pendingReconcile then return false,"reconciliation-pending" end
+            else current=nil end
+        end
         if current and current.conflicted and not resolving then return false,"conflict-requires-resolution" end
         local unchanged = current and current.deleted == change.deleted and Equal(current.value, change.value)
         if not current and change.deleted then unchanged = true end
@@ -711,6 +775,7 @@ function Journal.Commit(db, raidId, kind, changes, detail, audit, resolving)
             local bases={};for id in pairs(heads or {}) do table.insert(bases,id) end;table.sort(bases)
             local baseValue=current
             if table.getn(bases)>0 then baseValue=conflicts.Common(state,change.key,bases) end
+            if baseValue and baseValue.pendingReconcile then return false,"reconciliation-pending" end
             local entry={key=change.key,base=table.getn(bases)==1 and bases[1] or (not heads and current and current.revision or nil),
                 before=baseValue and baseValue.value,beforeDeleted=baseValue and baseValue.deleted,
                 value=change.value,deleted=change.deleted}
@@ -813,7 +878,7 @@ end
 function Journal.GetOperation(db, id)
     local state, failure = Journal.Ensure(db)
     if not state then return nil, failure end
-    return Clone(state.operations[id])
+    return Clone(Operation(state,id))
 end
 
 -- Allocation duplicate detection only needs provenance, not a copy of every
@@ -821,7 +886,7 @@ end
 function Journal.GetOperationOrigin(db, id)
     local state, failure = Journal.Ensure(db)
     if not state then return nil, failure end
-    local operation=state.operations[id]
+    local operation=Operation(state,id)
     return operation and operation.origin
 end
 
@@ -896,4 +961,502 @@ function Journal.GetLog(db, raidId, offset, limit)
         table.insert(page, Clone(state.operations[raid.log[index]]))
     end
     return page, total
+end
+
+function Journal.GetLatestOperation(db,raidId)
+    local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    local raid=state.raids[raidId];local ids=raid and raid.operationIds or {}
+    return state.operations[ids[table.getn(ids)]] or raid and raid.bootstrapLatest and Operation(state,raid.bootstrapLatest)
+end
+function Journal.GetMissingDependencies(db,operation)
+    local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    local ids={}
+    for _,change in ipairs(operation.changes or {}) do
+        for _,id in ipairs(change.bases or (change.base and {change.base} or {})) do if not Operation(state,id) then ids[id]=true end end
+    end
+    local conflicts=Raider.Services.RaidConflict
+    if conflicts then for _,id in ipairs(conflicts.MissingContext(state,state.raids[operation.raidId],operation)) do ids[id]=true end end
+    local result={};for id in pairs(ids) do table.insert(result,id) end;table.sort(result);return result
+end
+
+-- Physical history and current-state coverage are distinct. A state-only relay
+-- can recover another officer without claiming it owns the audit payloads.
+local HistoryRaidInventory=Journal.GetRaidSyncInventory
+local HistorySummary=Journal.GetSyncSummary
+local HistoryMissing=Journal.GetMissingRanges
+function Journal.GetHistorySyncInventory(db,priorityRaidId,includeRaid,policyRevision)
+    local page,reason=HistorySummary(db,0,1,priorityRaidId,includeRaid,policyRevision)
+    if not page then return nil,reason end
+    return SyncIndex(db.raidJournal).summary.entries
+end
+Journal.GetHistoryMissingRanges=HistoryMissing
+local function MergeCoverage(raidId,left,right,ready,complete)
+    local groups,order={},{}
+    for pass=1,2 do for _,entry in ipairs(pass==1 and left or right) do
+        local group=groups[entry.origin]
+        if not group then group={ranges={},high=0};groups[entry.origin]=group;table.insert(order,entry.origin) end
+        group.high=math.max(group.high,entry.high or entry.last)
+        table.insert(group.ranges,{entry.first,entry.last})
+    end end
+    table.sort(order);local result={}
+    for _,origin in ipairs(order) do
+        local group=groups[origin];table.sort(group.ranges,function(a,b)return a[1]<b[1]end)
+        local merged={}
+        for _,range in ipairs(group.ranges) do
+            local previous=merged[table.getn(merged)]
+            if previous and range[1]<=previous[2]+1 then previous[2]=math.max(previous[2],range[2]) else table.insert(merged,{range[1],range[2]}) end
+        end
+        for _,range in ipairs(merged) do table.insert(result,{raidId=raidId,origin=origin,first=range[1],last=range[2],high=group.high,state=ready or nil,historyComplete=complete}) end
+    end
+    return result
+end
+function Journal.GetStateStatus(db,raidId)
+    local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    local raid=state.raids[raidId];local bootstrap=raid and raid.stateBootstrap
+    return {ready=bootstrap~=nil,historyComplete=not bootstrap or (raid.bootstrapMissingOperations or 0)==0,
+        frontiers=bootstrap and bootstrap.frontiers or nil,token=bootstrap and bootstrap.token or nil,
+        auditCount=bootstrap and (bootstrap.auditCount+(raid.bootstrapExtraAudit or 0)) or raid and raid.logRevision or 0,
+        revision=raid and (raid.stateRevision or tostring(table.getn(raid.operationIds or {}))..":"..tostring(raid.logRevision or 0)..":"..tostring(raid.logStatusRevision or 0)) or 0}
+end
+function Journal.ShouldRequestState(db,raidId,remoteRange)
+    local state=Journal.Ensure(db);if not state or not Text(raidId,300) then return false end
+    local raid=state.raids[raidId]
+    if remoteRange and remoteRange.state==false then return false end
+    if not raid or not raid.records or not raid.records["raid:metadata"] then return true end
+    if not remoteRange or not remoteRange.first then return raid.stateBootstrap~=nil end
+    local missing=Journal.GetMissingRanges(db,{schema=Journal.schema,entries={remoteRange}},64)
+    local count=0
+    for _,entry in ipairs(missing or {}) do count=count+entry.last-entry.first+1;if count>=32 then return true end end
+    return false
+end
+function Journal.GetRaidSyncInventory(db,raidId)
+    local actual,reason=HistoryRaidInventory(db,raidId);if not actual then return nil,reason end
+    local state=Journal.Ensure(db);local raid=state.raids[raidId];local bootstrap=raid and raid.stateBootstrap
+    if not bootstrap then return actual end
+    local index=SyncIndex(state);index.logicalSummaries=index.logicalSummaries or {}
+    local cached=index.logicalSummaries[raidId]
+    if cached and cached.actual==actual and cached.bootstrap==bootstrap then return cached.entries end
+    local entries=MergeCoverage(raidId,actual,bootstrap.frontiers,true,(raid.bootstrapMissingOperations or 0)==0)
+    index.logicalSummaries[raidId]={actual=actual,bootstrap=bootstrap,entries=entries}
+    return entries
+end
+function Journal.GetSyncInventory(db,priorityRaidId,includeRaid,policyRevision)
+    local actual,reason=Journal.GetHistorySyncInventory(db,priorityRaidId,includeRaid,policyRevision);if not actual then return nil,reason end
+    local state=Journal.Ensure(db);local hasBootstrap=false
+    for _,raid in pairs(state.raids) do if raid.stateBootstrap then hasBootstrap=true;break end end
+    if not hasBootstrap then return actual end
+    local index=SyncIndex(state);local cached=index.logicalInventory
+    if cached and cached.actual==actual and cached.priority==priorityRaidId and cached.filter==includeRaid and cached.policy==policyRevision then return cached.entries end
+    local ids={};for id in pairs(state.raids) do table.insert(ids,id) end;table.sort(ids)
+    local entries={}
+    for pass=1,2 do for _,id in ipairs(ids) do
+        if (not includeRaid or includeRaid(id)) and ((pass==1 and id==priorityRaidId) or (pass==2 and id~=priorityRaidId)) then
+            for _,entry in ipairs(Journal.GetRaidSyncInventory(db,id)) do table.insert(entries,entry) end
+        end
+    end end
+    index.logicalInventory={actual=actual,priority=priorityRaidId,filter=includeRaid,policy=policyRevision,entries=entries}
+    return entries
+end
+function Journal.GetSyncSummary(db,offset,limit,priorityRaidId,includeRaid,policyRevision)
+    local entries,reason=Journal.GetSyncInventory(db,priorityRaidId,includeRaid,policyRevision);if not entries then return nil,reason end
+    offset=PageNumber(offset,0,0);limit=PageNumber(limit,8,1,32)
+    local result={schema=Journal.schema,entries={},total=table.getn(entries)}
+    for index=offset+1,math.min(result.total,offset+limit) do table.insert(result.entries,Clone(entries[index])) end
+    if offset+table.getn(result.entries)<result.total then result.nextOffset=offset+table.getn(result.entries) end
+    return result
+end
+function Journal.GetMissingRanges(db,summary,limit)
+    local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    if type(summary)~="table" or summary.schema~=Journal.schema or type(summary.entries)~="table" or table.getn(summary.entries)>32 then return nil,"invalid-summary" end
+    for position in pairs(summary.entries) do if not Integer(position) or position<1 or position>table.getn(summary.entries) then return nil,"invalid-summary" end end
+    local result={};limit=PageNumber(limit,16,1,64)
+    for _,entry in ipairs(summary.entries) do
+        if type(entry)~="table" or not Text(entry.raidId,300) or not Text(entry.origin,256) or not Integer(entry.first) or entry.first<1 or not Integer(entry.last) or entry.last<entry.first then return nil,"invalid-summary" end
+        local known=Journal.GetRaidSyncInventory(db,entry.raidId);local cursor=entry.first
+        for _,range in ipairs(known) do if range.origin==entry.origin then
+            if range.first>cursor then
+                table.insert(result,{raidId=entry.raidId,origin=entry.origin,first=cursor,last=math.min(entry.last,range.first-1)})
+                if table.getn(result)>=limit then return result end
+            end
+            cursor=math.max(cursor,range.last+1);if cursor>entry.last then break end
+        end end
+        if cursor<=entry.last then
+            table.insert(result,{raidId=entry.raidId,origin=entry.origin,first=cursor,last=entry.last})
+            if table.getn(result)>=limit then return result end
+        end
+    end
+    return result
+end
+
+function Journal.GetReferenceOperation(db,id)
+    local state=Journal.Ensure(db);return state and Operation(state,id)
+end
+Journal.stateLimits={entries=131072,frontiers=2048,bytes=16777216,heads=64}
+local nextStateToken=0
+local function StateVersion(raid)
+    if raid and raid.stateRevision then return tostring(raid.stateRevision) end
+    return tostring(raid and table.getn(raid.operationIds or {}) or 0)..":"..tostring(raid and raid.logRevision or 0)..":"..tostring(raid and raid.logStatusRevision or 0)
+end
+local function MutationVersion(raid)
+    return StateVersion(raid)..":"..tostring(raid and table.getn(raid.operationIds or {}) or 0)..":"..tostring(raid and raid.logRevision or 0)
+end
+local function StateRecord(operation,key)
+    for _,change in ipairs(operation and operation.changes or {}) do if change.key==key then return change end end
+end
+local function StateSorted(set)
+    local result={};for key in pairs(set or {}) do table.insert(result,key) end;table.sort(result);return result
+end
+local function StateMarker(marker)
+    local allowed={schema=true,id=true,origin=true,sequence=true,raidId=true,author=true,timestamp=true,kind=true,audit=true,compacted=true,fingerprint=true,changes=true}
+    if type(marker)~="table" then return false end
+    for key in pairs(marker) do if not allowed[key] then return false end end
+    if marker.schema~=1 or marker.compacted~=true or marker.audit~=false or not Text(marker.fingerprint,100)
+        or not Text(marker.origin,256) or not Integer(marker.sequence) or marker.sequence<1 or marker.id~=marker.origin..":op:"..marker.sequence
+        or not Text(marker.raidId,300) or not Text(marker.author,96) or not Integer(marker.timestamp) or not Text(marker.kind,64)
+        or type(marker.changes)~="table" or table.getn(marker.changes)<1 or table.getn(marker.changes)>Journal.limits.changes then return false end
+    local keys={}
+    for key in pairs(marker.changes) do if not Integer(key) or key<1 or key>table.getn(marker.changes) then return false end end
+    for _,change in ipairs(marker.changes) do
+        if type(change)~="table" or not Text(change.key,256) or keys[change.key] or not Text(change.valueFingerprint,100)
+            or change.deleted~=nil and change.deleted~=true or change.base and change.bases then return false end
+        keys[change.key]=true
+        for key in pairs(change) do if key~="key" and key~="base" and key~="bases" and key~="deleted" and key~="valueFingerprint" then return false end end
+        local parents=change.bases or (change.base and {change.base} or {})
+        if type(parents)~="table" or table.getn(parents)>64 or change.bases and table.getn(parents)<1 then return false end
+        for key in pairs(parents) do if not Integer(key) or key<1 or key>table.getn(parents) then return false end end
+        local previous
+        for _,id in ipairs(parents) do if not Text(id,300) or previous and id<=previous then return false end;previous=id end
+    end
+    return true
+end
+local function SourceReady(db,raidId,raid)
+    local conflicts=Raider.Services.RaidConflict
+    return raid and not (conflicts and conflicts.IsReconciling(db.raidJournal,raid)) and (raid.stateBootstrap or not (db.raidSyncPendingFrontiers and next(db.raidSyncPendingFrontiers[raidId] or {})))
+end
+local ValidateStateManifest
+function Journal.BeginStateExport(db,raidId,options)
+    options=options or {};local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    options.dependencies=options.dependencies or referenceResolvers[state]
+    local conflicts=Raider.Services.RaidConflict;if conflicts then conflicts.Ensure(state) end
+    local raid=state.raids[raidId]
+    if not SourceReady(db,raidId,raid) then return nil,"state-source-incomplete" end
+    nextStateToken=nextStateToken+1
+    local entries,required,selected={}, {},{}
+    local token=state.replicaId..":state:"..nextStateToken
+    local version=StateVersion(raid)
+    local job={phase="records",key=nil,operationIndex=1,conflictKey=nil}
+    local frontierSource=Journal.GetRaidSyncInventory(db,raidId)
+    local manifest={schema=1,raidId=raidId,token=token,frontiers={},auditCount=math.max(raid.logRevision or 0,raid.stateBootstrap and (raid.stateBootstrap.auditCount+(raid.bootstrapExtraAudit or 0)) or 0),entries=0}
+    local function Require(id)
+        if id and not required[id] then required[id]=true;table.insert(selected,id) end
+    end
+    function job:Step(limit)
+        if self.result then return true,self.result end
+        if state.raids[raidId]~=raid or StateVersion(raid)~=version then return true,nil,"state-source-changed" end
+        limit=PageNumber(limit,32,1,128)
+        while limit>0 do
+            limit=limit-1
+            if self.phase=="records" then
+                local key,record=next(raid.records,self.key);self.key=key
+                if not key then self.phase="conflicts"
+                else
+                    if record.pendingCheckpoint then return true,nil,"state-source-incomplete" end
+                    local heads=StateSorted(raid.heads[key]);local payload={kind="record",key=key,heads=heads,record={revision=record.revision,deleted=record.deleted,conflicted=record.conflicted}}
+                    for _,id in ipairs(heads) do Require(id) end
+                    local owner=record.revision and Operation(state,record.revision)
+                    if owner and StateRecord(owner,key) then
+                        Require(record.revision)
+                        if owner.compacted then payload.record.value=record.value else payload.valueRef=record.revision end
+                    elseif record.revision then return true,nil,"state-reference-unavailable"
+                    else payload.record.value=record.value end
+                    table.insert(entries,payload)
+                end
+            elseif self.phase=="conflicts" then
+                if self.conflict then
+                    local id=(self.conflict.operationIds or {})[self.conflictOperation];self.conflictOperation=self.conflictOperation+1
+                    if id then Require(id) else self.conflict=nil end
+                else
+                    local id,conflict=next(raid.conflicts or {},self.conflictKey);self.conflictKey=id
+                    if not id then self.phase="operations"
+                    else self.conflict=conflict;self.conflictOperation=1;table.insert(entries,{kind="conflict",id=id,conflict=conflict}) end
+                end
+            elseif self.phase=="frontiers" then
+                local entry=frontierSource[self.frontierIndex];self.frontierIndex=self.frontierIndex+1
+                if entry then table.insert(manifest.frontiers,{raidId=raidId,origin=entry.origin,first=entry.first,last=entry.last,high=entry.high})
+                else
+                    manifest.entries=table.getn(entries)
+                    local valid,failure=ValidateStateManifest(manifest);if not valid then return true,nil,failure end
+                    self.result={manifest=manifest,entries=entries};return true,self.result
+                end
+            else
+                local id=selected[self.operationIndex]
+                if not id then
+                    self.phase="frontiers";self.frontierIndex=1
+                else
+                    self.operationIndex=self.operationIndex+1
+                    local operation=Operation(state,id)
+                    if not operation or operation.raidId~=raidId then return true,nil,"state-reference-unavailable" end
+                    table.insert(entries,{kind=operation.compacted and "checkpoint" or "operation",operation=operation})
+                    if options.dependencies and not operation.compacted then for _,dependency in ipairs(options.dependencies(operation) or {}) do Require(dependency) end end
+                end
+            end
+            if table.getn(entries)+table.getn(selected)>Journal.stateLimits.entries then return true,nil,"state-entry-limit" end
+        end
+        return false
+    end
+    return job
+end
+ValidateStateManifest=function(manifest)
+    local copy,reason=Bounded(manifest);if not copy then return nil,reason end
+    if type(copy)~="table" or copy.schema~=1 or not Text(copy.raidId,300) or not Text(copy.token,300)
+        or not Integer(copy.entries) or copy.entries<1 or copy.entries>Journal.stateLimits.entries
+        or not Integer(copy.auditCount) or type(copy.frontiers)~="table" or table.getn(copy.frontiers)>Journal.stateLimits.frontiers then return nil,"invalid-state-manifest" end
+    local allowed={schema=true,raidId=true,token=true,entries=true,auditCount=true}
+    allowed.frontiers=true
+    for key in pairs(copy) do if not allowed[key] then return nil,"invalid-state-manifest" end end
+    for key in pairs(copy.frontiers) do if not Integer(key) or key<1 or key>table.getn(copy.frontiers) then return nil,"invalid-state-frontier" end end
+    local previous={}
+    for _,entry in ipairs(copy.frontiers) do
+        if type(entry)~="table" or entry.raidId~=copy.raidId or not Text(entry.origin,256) or not Integer(entry.first) or entry.first<1
+            or not Integer(entry.last) or entry.last<entry.first or not Integer(entry.high) or entry.high<entry.last then return nil,"invalid-state-frontier" end
+        if previous[entry.origin] and entry.first<=previous[entry.origin] then return nil,"invalid-state-frontier" end
+        for key in pairs(entry) do if key~="raidId" and key~="origin" and key~="first" and key~="last" and key~="high" and key~="state" and key~="historyComplete" then return nil,"invalid-state-frontier" end end
+        if entry.state~=nil and type(entry.state)~="boolean" or entry.historyComplete~=nil and type(entry.historyComplete)~="boolean" then return nil,"invalid-state-frontier" end
+        previous[entry.origin]=entry.last
+    end
+    return copy
+end
+local function InFrontier(frontiers,operation)
+    for _,entry in ipairs(frontiers) do if entry.origin==operation.origin and operation.sequence>=entry.first and operation.sequence<=entry.last then return true end end
+    return false
+end
+local function StateFrontiersCover(required,available)
+    -- Both metadata sets are bounded independently of the operation history.
+    -- Highly fragmented local frontiers retain the ordinary delta path.
+    if table.getn(required)>Journal.stateLimits.frontiers then return false end
+    local origins={}
+    for _,entry in ipairs(available) do
+        local group=origins[entry.origin]
+        if not group then group={ranges={},position=1};origins[entry.origin]=group end
+        table.insert(group.ranges,entry)
+    end
+    for _,entry in ipairs(required) do
+        local group=origins[entry.origin];if not group then return false end
+        local cursor=entry.first;local range=group.ranges[group.position]
+        while range and range.last<cursor do group.position=group.position+1;range=group.ranges[group.position] end
+        while cursor<=entry.last do
+            if not range or range.first>cursor then return false end
+            cursor=range.last+1
+            if cursor<=entry.last then group.position=group.position+1;range=group.ranges[group.position] end
+        end
+    end
+    return true
+end
+function Journal.BeginStateImport(db,manifest,options)
+    options=options or {};local header,reason=ValidateStateManifest(manifest);if not header then return nil,reason end
+    local state;state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    local conflicts=Raider.Services.RaidConflict;if conflicts then conflicts.Ensure(state) end
+    local previous=state.raids[header.raidId];local version=MutationVersion(previous)
+    local anchorRevision=state.bootstrapAnchorRevision or 0
+    local oldFrontiers=Journal.GetRaidSyncInventory(db,header.raidId)
+    if not StateFrontiersCover(oldFrontiers,header.frontiers) then return nil,"state-frontier-stale" end
+    local staged={records={},heads={},conflicts={},log=previous and previous.log or {},logRevision=previous and previous.logRevision or 0,
+        logStatusRevision=previous and previous.logStatusRevision or 0,operationIds=previous and previous.operationIds or {},stateRevision=(previous and previous.stateRevision or 0)+1,
+        stateBootstrap={token=header.token,frontiers=header.frontiers,auditCount=header.auditCount},bootstrapBases={}}
+    local anchors,recordEntries,allAnchors,headIds={},{},{},{}
+    local latest,missingCount=nil,0
+    local policy={deleted=false,multi=0}
+    local job={received=0,expected=header.entries,bytes=0,phase="coverage",position=1}
+    function job:IsCurrent()
+        return state.raids[header.raidId]==previous and MutationVersion(previous)==version and (state.bootstrapAnchorRevision or 0)==anchorRevision
+    end
+    function job:Push(entry)
+        if self.phase~="coverage" or self.received>=header.entries then return false,"state-entry-limit" end
+        if type(entry)~="table" or getmetatable(entry) then return false,"invalid-state-entry" end
+        local copied,failure
+        if entry.kind=="operation" or entry.kind=="checkpoint" then
+            for key in pairs(entry) do if key~="kind" and key~="operation" then return false,"invalid-state-entry" end end
+            local operation
+            if entry.kind=="operation" then operation,failure=Validate(entry.operation) else operation,failure=Bounded(entry.operation) end
+            if not operation then return false,failure end
+            copied={kind=entry.kind,operation=operation}
+        else copied,failure=Bounded(entry,{nodes=2048,bytes=32768,depth=1});if not copied then return false,failure end end
+        self.bytes=self.bytes+RetainedSize(copied);if self.bytes>Journal.stateLimits.bytes then return false,"state-byte-limit" end
+        if type(copied)~="table" then return false,"invalid-state-entry" end
+        if copied.kind=="operation" or copied.kind=="checkpoint" then
+            local operation=copied.operation
+            if copied.kind=="checkpoint" and not StateMarker(operation) then return false,"invalid-checkpoint-marker" end
+            if not operation or operation.raidId~=header.raidId or not InFrontier(header.frontiers,operation) then return false,failure or "invalid-state-operation" end
+            if anchors[operation.id] then return false,"duplicate-state-operation" end
+            local existing=Operation(state,operation.id)
+            if existing then
+                local expected=existing.compacted and existing or operation.compacted and MakeMarker(existing) or existing
+                local supplied=operation.compacted and operation or existing.compacted and MakeMarker(operation) or operation
+                if not Equal(expected,supplied) then return false,"operation-id-collision" end
+            end
+            local validator
+            if operation.compacted then validator=options.validateCheckpoint else validator=options.validateOperation end
+            if validator then local ok,why=validator(operation);if not ok then return false,why or "invalid-domain-operation" end end
+            anchors[operation.id]=operation
+        elseif copied.kind=="record" then
+            if not Text(copied.key,256) or recordEntries[copied.key] or type(copied.heads)~="table" or table.getn(copied.heads)<1
+                or table.getn(copied.heads)>Journal.stateLimits.heads or type(copied.record)~="table" then return false,"invalid-state-record" end
+            local previousId
+            for key in pairs(copied) do if key~="kind" and key~="key" and key~="heads" and key~="record" and key~="valueRef" then return false,"invalid-state-record" end end
+            for key in pairs(copied.heads) do if not Integer(key) or key<1 or key>table.getn(copied.heads) then return false,"invalid-state-heads" end end
+            for _,id in ipairs(copied.heads) do if not Text(id,300) or previousId and id<=previousId then return false,"invalid-state-heads" end;previousId=id end
+            for key in pairs(copied.record) do if key~="revision" and key~="value" and key~="deleted" and key~="conflicted" then return false,"invalid-state-record" end end
+            if copied.record.revision~=nil and not Text(copied.record.revision,300) or copied.record.deleted~=nil and copied.record.deleted~=true
+                or copied.record.conflicted~=nil and copied.record.conflicted~=true or copied.valueRef~=nil and not Text(copied.valueRef,300) then return false,"invalid-state-record" end
+            recordEntries[copied.key]=copied
+        elseif copied.kind=="conflict" then
+            local conflict=copied.conflict
+            if not Text(copied.id,300) or staged.conflicts[copied.id] or type(conflict)~="table" or conflict.id~=copied.id
+                or type(conflict.keys)~="table" or type(conflict.heads)~="table" or type(conflict.operationIds)~="table" then return false,"invalid-state-conflict" end
+            for key in pairs(copied) do if key~="kind" and key~="id" and key~="conflict" then return false,"invalid-state-conflict" end end
+            for key in pairs(conflict) do if key~="id" and key~="keys" and key~="heads" and key~="operationIds" then return false,"invalid-state-conflict" end end
+            for _,list in ipairs({conflict.keys,conflict.heads,conflict.operationIds}) do
+                if table.getn(list)<1 or table.getn(list)>Journal.stateLimits.entries then return false,"invalid-state-conflict" end
+                for key in pairs(list) do if not Integer(key) or key<1 or key>table.getn(list) then return false,"invalid-state-conflict" end end
+                local prior;for _,id in ipairs(list) do if not Text(id,300) or prior and id<=prior then return false,"invalid-state-conflict" end;prior=id end
+            end
+            staged.conflicts[copied.id]=conflict
+        else return false,"invalid-state-entry" end
+        self.received=self.received+1;return true
+    end
+    function job:Step(limit)
+        if self.result then return true,self.result end
+        if self.received~=header.entries then return false end
+        if state.raids[header.raidId]~=previous or MutationVersion(previous)~=version or (state.bootstrapAnchorRevision or 0)~=anchorRevision then return true,nil,"state-local-changed" end
+        limit=PageNumber(limit,32,1,128)
+        while limit>0 do
+            limit=limit-1
+            if self.phase=="coverage" then
+                self.phase="records";self.key=nil
+            elseif self.phase=="records" then
+                local key,entry=next(recordEntries,self.key);self.key=key
+                if not key then self.phase="anchors";self.key=nil
+                else
+                    local heads={}
+                    for _,id in ipairs(entry.heads) do
+                        local owner=anchors[id] or Operation(state,id)
+                        if not owner or owner.raidId~=header.raidId or not StateRecord(owner,key) then return true,nil,"invalid-state-head" end;heads[id]=true;headIds[id]=true
+                    end
+                    local record=entry.record
+                    if entry.valueRef then
+                        local change=StateRecord(anchors[entry.valueRef] or Operation(state,entry.valueRef),key)
+                        if entry.valueRef~=record.revision or not change or change.valueFingerprint or change.deleted~=record.deleted or record.value~=nil then return true,nil,"invalid-state-reference" end
+                        record.value=change.value
+                    end
+                    if record.deleted and record.value~=nil or not record.deleted and record.value==nil then return true,nil,"invalid-state-record" end
+                    local owner=record.revision and (anchors[record.revision] or Operation(state,record.revision))
+                    local change=StateRecord(owner,key)
+                    if record.revision then
+                        if not owner or owner.raidId~=header.raidId or not change or change.deleted~=record.deleted then return true,nil,"invalid-state-reference" end
+                        if change.valueFingerprint then
+                            if change.valueFingerprint~=Journal.Fingerprint(record.value) then return true,nil,"invalid-state-reference" end
+                            staged.bootstrapBases[record.revision]=staged.bootstrapBases[record.revision] or {};staged.bootstrapBases[record.revision][key]=record
+                        elseif not Equal(change.value,record.value) then return true,nil,"invalid-state-reference" end
+                        if not record.conflicted and not heads[record.revision] then return true,nil,"invalid-state-record" end
+                    elseif not record.conflicted or not record.deleted then return true,nil,"invalid-state-record" end
+                    record.heads=entry.heads;staged.records[key]=record;staged.heads[key]=heads
+                    if table.getn(entry.heads)>1 then policy.multi=policy.multi+1 end
+                    if string.find(key,"^raid:session%-deleted:") then policy.deleted=true end
+                end
+            elseif self.phase=="anchors" then
+                local id,operation=next(anchors,self.key);self.key=id
+                if not id then self.phase="conflicts";self.key=nil
+                else
+                    if not latest or operation.timestamp>latest.timestamp or operation.timestamp==latest.timestamp and id>latest.id then latest=operation end
+                    if options.dependencies then
+                        for _,dependency in ipairs(options.dependencies(operation) or {}) do if not anchors[dependency] and not Operation(state,dependency) then return true,nil,"state-reference-unavailable" end end
+                    end
+                end
+            elseif self.phase=="conflicts" then
+                local id,conflict=next(staged.conflicts,self.key);self.key=id
+                if not id then self.phase="missing";self.position=1
+                else self.conflict=conflict;self.conflictPosition=1;self.phase="conflict-keys" end
+            elseif self.phase=="conflict-keys" then
+                local key=self.conflict.keys[self.conflictPosition];self.conflictPosition=self.conflictPosition+1
+                if not key then self.phase="conflict-operations";self.conflictPosition=1
+                elseif not staged.records[key] then return true,nil,"invalid-state-conflict" end
+            elseif self.phase=="conflict-operations" then
+                local id=self.conflict.operationIds[self.conflictPosition];self.conflictPosition=self.conflictPosition+1
+                if not id then self.phase="conflict-heads";self.conflictPosition=1
+                else local operation=anchors[id] or Operation(state,id);if not operation or operation.raidId~=header.raidId then return true,nil,"invalid-state-conflict" end end
+            elseif self.phase=="conflict-heads" then
+                local id=self.conflict.heads[self.conflictPosition];self.conflictPosition=self.conflictPosition+1
+                if not id then self.phase="conflicts"
+                elseif not headIds[id] then return true,nil,"invalid-state-conflict" end
+            elseif self.phase=="missing" then
+                local counting=self.counting
+                if counting then
+                    local range=counting.ranges[counting.position];counting.position=counting.position+1
+                    if range then
+                        if range[1]>counting.cursor then missingCount=missingCount+math.max(0,math.min(counting.entry.last+1,range[1])-counting.cursor) end
+                        counting.cursor=math.max(counting.cursor,range[2]+1)
+                        if counting.cursor>counting.entry.last then self.counting=nil end
+                    else
+                        if counting.cursor<=counting.entry.last then missingCount=missingCount+counting.entry.last-counting.cursor+1 end
+                        self.counting=nil
+                    end
+                else
+                    local entry=header.frontiers[self.position];self.position=self.position+1
+                    if not entry then self.phase="copy-anchors";self.key=nil
+                    else
+                        local group=SyncIndex(state).groups[GroupKey(entry.raidId,entry.origin)];local ranges=group and group.ranges or {}
+                        local low,high=1,table.getn(ranges)+1
+                        while low<high do local middle=math.floor((low+high)/2);if ranges[middle] and ranges[middle][2]<entry.first then low=middle+1 else high=middle end end
+                        self.counting={entry=entry,cursor=entry.first,ranges=ranges,position=low}
+                    end
+                end
+                if not Integer(missingCount) then return true,nil,"invalid-state-frontier" end
+            elseif self.phase=="copy-anchors" then
+                local id,operation=next(state.bootstrapAnchors or {},self.key);self.key=id
+                if not id then self.phase="install-anchors";self.key=nil
+                elseif operation.raidId~=header.raidId then allAnchors[id]=operation end
+            elseif self.phase=="install-anchors" then
+                local id,operation=next(anchors,self.key);self.key=id
+                if not id then self.phase="commit"
+                elseif not state.operations[id] or state.operations[id].compacted then allAnchors[id]=operation end
+            else
+                staged.bootstrapMissingOperations=missingCount;staged.bootstrapLatest=latest and latest.id
+                state.bootstrapAnchors=allAnchors;state.bootstrapAnchorRevision=anchorRevision+1
+                state.raids[header.raidId]=staged
+                syncIndexes[state]=nil
+                if conflicts then conflicts.InstallState(state,staged,policy) end
+                self.result={raidId=header.raidId,token=header.token,historyComplete=missingCount==0}
+                return true,self.result
+            end
+        end
+        return false
+    end
+    function job:Finish() return self:Step(128) end
+    return job
+end
+
+function Journal.SetReferenceDependencies(db,resolver)
+    if resolver~=nil and type(resolver)~="function" then return false,"invalid-reference-resolver" end
+    local state,reason=Journal.Ensure(db);if not state then return false,reason end
+    referenceResolvers[state]=resolver;return true
+end
+function Journal.SetDeferredReconciliation(db,enabled)
+    local state,reason=Journal.Ensure(db);if not state then return false,reason end
+    local conflicts=Raider.Services.RaidConflict
+    if conflicts and conflicts.SetDeferred then return conflicts.SetDeferred(state,enabled) end
+    return false,"conflict-engine-unavailable"
+end
+function Journal.HasReconcileWork(db)
+    local state=Journal.Ensure(db);local conflicts=Raider.Services.RaidConflict
+    return state and conflicts and conflicts.HasPending(state) or false
+end
+function Journal.IsReconciling(db,raidId)
+    local state=Journal.Ensure(db);local conflicts=Raider.Services.RaidConflict
+    return state and conflicts and conflicts.IsReconciling(state,raidId) or false
+end
+function Journal.StepReconcile(db,budget,preferredRaidId)
+    local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    local conflicts=Raider.Services.RaidConflict
+    if conflicts then return conflicts.StepPending(state,budget,preferredRaidId) end
+    return 0,{}
 end

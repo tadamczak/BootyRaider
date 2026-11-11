@@ -4291,7 +4291,8 @@ function RaidManagement.AttachActionHandlers(options)
     local function LoadSelectedRaid()
         if not options.page.selectedRaidHistoryId then return false end
         local resumeTracking = Raider.Database.GetSetting("raidLiveTrackingEnabled")
-        if options.loadRaidSnapshot(options.page.selectedRaidHistoryId) then
+        local function Loaded(attendance,reason)
+            if not attendance then if reason and Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print(reason) end;options.refresh();return end
             if resumeTracking then Raider.Database.SetSetting("raidLiveTrackingEnabled", false); options.setLiveTracking(false) end
             RaidManagement.ResetIssueAttention(options.page)
             options.beginRaidSession()
@@ -4303,8 +4304,14 @@ function RaidManagement.AttachActionHandlers(options)
                     options.saveRaidRoster(); options.setHistoricalLoaded(false); Raider.Database.SetSetting("raidLiveTrackingEnabled", true); options.setLiveTracking(true); options.refresh()
                 end, StopLoadedTracking)
             end
-            return true
         end
+        if options.beginLoadRaidSnapshot then
+            local started,reason=options.beginLoadRaidSnapshot(options.page.selectedRaidHistoryId,Loaded)
+            if not started then Loaded(nil,reason) end
+            return started
+        end
+        local attendance=options.loadRaidSnapshot(options.page.selectedRaidHistoryId)
+        if attendance then Loaded(attendance);return true end
         return false
     end
     controls.loadRaid:SetScript("OnClick", LoadSelectedRaid)

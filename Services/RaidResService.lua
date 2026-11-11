@@ -927,95 +927,133 @@ function RaidResService.BuildSnapshot(attendance)
     return snapshot
 end
 
-function RaidResService.RestoreSnapshot(snapshot,prepareOnly)
-    if not snapshot or not snapshot.id then return nil end
-    local members, index, itemIndex = {}, 0, 0
-    local hasLootHistory = (tonumber(snapshot.version) or 0) >= 4
-    local nextLootRecordId = hasLootHistory and (tonumber(snapshot.nextLootRecordId) or 0) or 0
-    if snapshot.members and table.getn(snapshot.members) > 0 then
-        for index = 1, table.getn(snapshot.members) do
-            local source, member = snapshot.members[index], {}
-            local key, value
-            if hasLootHistory then
-                local fieldIndex
-                for fieldIndex = 1, table.getn(memberScalarFields) do
-                    key = memberScalarFields[fieldIndex]; value = source[key]
-                    if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then member[key] = value end
-                end
+-- Snapshot restoration shares the runtime's explicit work budget. No member or
+-- loot array is copied as one step, including roll history and reserve usage.
+function RaidResService.BeginRestoreSnapshot(snapshot,prepareOnly)
+    if not snapshot or not snapshot.id then return nil,"Saved snapshot is not available." end
+    local hasLoot=(tonumber(snapshot.version) or 0)>=4
+    local createdAt,modifiedAt,duration=RaidResService.GetSnapshotTimes(snapshot)
+    local attendance={addonVersion=Raider.version,scannedAt=snapshot.updatedAt,scannedAtText=snapshot.updatedAt and date("%Y-%m-%d %H:%M:%S",snapshot.updatedAt) or "",
+        sessionStartedAt=snapshot.startedAt or snapshot.createdAt or snapshot.updatedAt,lastSavedAt=snapshot.savedAt or snapshot.updatedAt,
+        raidName=snapshot.raidName,snapshotId=snapshot.id,updatedBy=UnitName("player"),members={},nextLootRecordId=hasLoot and (tonumber(snapshot.nextLootRecordId) or 0) or 0,
+        csrPolicy=assert(Raider.Services.CSR.CopyPolicy(snapshot.csrPolicy)),saveOptions=CopySaveOptions(snapshot.saveOptions),createdAt=createdAt,modifiedAt=modifiedAt,duration=duration,
+        endedAt=snapshot.endedAt,displayName=snapshot.displayName,syncRaidId=snapshot.syncRaidId,_loadedSnapshotId=snapshot.id,_sessionDraft=true,
+        softReserveImport={id=snapshot.raidResId or snapshot.id,origin=snapshot.source,url=snapshot.srUrl or "",rollForExport=snapshot.rollForExport or "",importedAt=snapshot.updatedAt,
+            unmatchedNames={},unmatchedReservations={},missingNames={}}}
+    local job={phase="members",collection=1,index=1,names={},result=attendance,used=0,copies={}}
+    local function CopyLater(value,target,key)
+        if type(value)~="table" then target[key]=value;return end
+        local copy={};target[key]=copy;table.insert(job.copies,{source=value,target=copy})
+    end
+    CopyLater(snapshot.lootRules or Raider.Database.GetDefaultLootRules(),attendance,"lootRules")
+    local function CopyUnit()
+        local frame=job.copies[table.getn(job.copies)];if not frame then return false end
+        local key,value=next(frame.source,frame.cursor);frame.cursor=key
+        if not key then table.remove(job.copies)
+        elseif type(value)=="table" then CopyLater(value,frame.target,key) else frame.target[key]=value end
+        return true
+    end
+    local function MemberDone()
+        local member=job.member
+        if not next(member.srConsumedAt or {}) then member.srConsumedAt=nil end
+        if job.collection==1 then table.insert(attendance.members,member)
+        else attendance.departedMembers=attendance.departedMembers or {};table.insert(attendance.departedMembers,member) end
+        job.member=nil;job.source=nil;job.index=job.index+1;job.phase="members"
+    end
+    local function Unit()
+        if CopyUnit() then return end
+        if job.phase=="members" then
+            local source;if job.collection==1 then source=(snapshot.members or {})[job.index] else source=(snapshot.departedMembers or {})[job.index] end
+            if not source then
+                if job.collection==1 and table.getn(snapshot.members or {})==0 then job.index=1;job.phase="legacy-reserves"
+                elseif job.collection==1 and hasLoot then job.collection=2;job.index=1
+                else job.index=1;job.phase="unmatched" end
+                return
+            end
+            local key=string.lower(source.name or "")
+            if key=="" or job.names[key] then job.index=job.index+1;return end
+            job.names[key]=true;job.source=source;job.member={loot={}};job.itemIndex=1
+            if hasLoot then
+                for _,field in ipairs(memberScalarFields) do local value=source[field];if type(value)=="string" or type(value)=="number" or type(value)=="boolean" then job.member[field]=value end end
+                job.member.reyCoinUsedAt=tonumber(source.reyCoinUsedAt);job.member.reyCoinItemLink=type(source.reyCoinItemLink)=="string" and source.reyCoinItemLink or nil
+            else for field,value in pairs(source) do if field~="srItemIds" and field~="loot" and field~="srConsumedAt" and field~="reyCoinUsedAt" and field~="reyCoinItemLink" then job.member[field]=value end end end
+            if source.srItemIds and (job.collection==1 or table.getn(source.srItemIds)>0) then job.member.srItemIds={} end
+            job.phase="reserves"
+        elseif job.phase=="reserves" then
+            local item=(job.source.srItemIds or {})[job.itemIndex]
+            if item then table.insert(job.member.srItemIds,item);job.itemIndex=job.itemIndex+1
+            else job.itemIndex=1;job.phase=hasLoot and "loot" or "member-done" end
+        elseif job.phase=="loot" then
+            local source=(job.source.loot or {})[job.itemIndex]
+            if not source then job.cursor=nil;job.member.srConsumedAt={};job.phase="consumed";return end
+            local record={};for _,field in ipairs(lootScalarFields) do local value=source[field];if type(value)=="string" or type(value)=="number" or type(value)=="boolean" then record[field]=value end end
+            record.timestamp=tonumber(source.timestamp or source.time);table.insert(job.member.loot,record)
+            attendance.nextLootRecordId=math.max(attendance.nextLootRecordId,tonumber(record.recordId) or 0)
+            if source.rollHistory and table.getn(source.rollHistory)>0 then record.rollHistory={};job.rollSource=source.rollHistory;job.rollTarget=record.rollHistory;job.rollIndex=1;job.phase="roll-history"
+            else job.itemIndex=job.itemIndex+1 end
+        elseif job.phase=="roll-history" then
+            local value=job.rollSource[job.rollIndex]
+            if value~=nil then if type(value)=="string" then table.insert(job.rollTarget,value) end;job.rollIndex=job.rollIndex+1
+            else job.itemIndex=job.itemIndex+1;job.phase="loot" end
+        elseif job.phase=="consumed" then
+            local key,value=next(job.source.srConsumedAt or {},job.cursor);job.cursor=key
+            if not key then job.phase="member-done"
+            elseif (tonumber(key) or type(key)=="string" and string.find(key,"^name:")) and type(value)=="number" then job.member.srConsumedAt[key]=value end
+        elseif job.phase=="member-done" then MemberDone()
+        elseif job.phase=="legacy-reserves" then
+            local reserve=(snapshot.softReserves or {})[job.index]
+            if not reserve then job.index=1;job.phase="legacy-missing";return end
+            local key=string.lower(reserve.name or "");job.index=job.index+1
+            if key~="" and not job.names[key] then
+                job.names[key]=true;local ids,labels={},{}
+                for _,item in ipairs(reserve.itemIds or {}) do table.insert(ids,item);table.insert(labels,tostring(item)) end
+                table.insert(attendance.members,{name=reserve.name,subgroup=0,level=0,class="",classFile="",zone="",online=false,guildRank="",srItemIds=ids,sr=table.concat(labels,", "),loot={}})
+            end
+        elseif job.phase=="legacy-missing" then
+            local name=(snapshot.missingNames or {})[job.index];job.index=job.index+1
+            if not name then job.index=1
+                if hasLoot then job.collection=2;job.phase="members" else job.phase="unmatched" end;return
+            end
+            local key=string.lower(name);if key~="" and not job.names[key] then job.names[key]=true;table.insert(attendance.members,{name=name,subgroup=0,level=0,class="",classFile="",zone="",online=false,guildRank="",sr="",loot={}}) end
+        elseif job.phase=="unmatched" then
+            local source=(snapshot.unmatched or {})[job.index]
+            if not source then job.index=1;job.phase="missing";return end
+            local copy={name=source.name,itemIds={},manualOnly=source.manualOnly==true and true or nil}
+            table.insert(attendance.softReserveImport.unmatchedNames,source.name);table.insert(attendance.softReserveImport.unmatchedReservations,copy)
+            CopyLater(source.itemIds or {},copy,"itemIds");job.index=job.index+1
+        elseif job.phase=="missing" then
+            local name=(snapshot.missingNames or {})[job.index];job.index=job.index+1
+            if name then table.insert(attendance.softReserveImport.missingNames,name)else job.changeIndex=1;job.cursor=nil;job.phase="changes" end
+        elseif job.phase=="changes" then
+            local source;if job.changeIndex==1 then source=snapshot.srCustomChanges else source=snapshot.srCustomReview end
+            local key,value=next(source or {},job.cursor);job.cursor=key
+            if key then
+                local target
+                if job.changeIndex==1 then attendance.srCustomChanges=attendance.srCustomChanges or {};target=attendance.srCustomChanges
+                else attendance.softReserveImport.customReview=attendance.softReserveImport.customReview or {};target=attendance.softReserveImport.customReview end
+                local change={name=value.name,kind=value.kind,allowed=value.allowed,sourceName=value.sourceName,optOut=value.optOut};target[key]=change
+                CopyLater(value.itemIds,change,"itemIds")
+            elseif job.changeIndex==1 then job.changeIndex=2;job.cursor=nil
             else
-                for key, value in pairs(source) do
-                    if key ~= "srItemIds" and key ~= "loot" and key ~= "srConsumedAt"
-                        and key ~= "reyCoinUsedAt" and key ~= "reyCoinItemLink" then member[key] = value end
-                end
-            end
-            if source.srItemIds then member.srItemIds = {}; for itemIndex = 1, table.getn(source.srItemIds) do member.srItemIds[itemIndex] = source.srItemIds[itemIndex] end end
-            member.loot = hasLootHistory and CopyLootRecords(source.loot) or {}
-            if hasLootHistory then
-                member.reyCoinUsedAt = tonumber(source.reyCoinUsedAt)
-                member.reyCoinItemLink = type(source.reyCoinItemLink) == "string" and source.reyCoinItemLink or nil
-                member.srConsumedAt = CopyConsumedReserves(source.srConsumedAt)
-                local lootIndex
-                for lootIndex = 1, table.getn(member.loot) do
-                    nextLootRecordId = math.max(nextLootRecordId, tonumber(member.loot[lootIndex].recordId) or 0)
-                end
-            end
-            table.insert(members, member)
-        end
-    else
-        for index = 1, table.getn(snapshot.softReserves or {}) do
-            local reserve = snapshot.softReserves[index]; local ids, labels = {}, {}
-            for itemIndex = 1, table.getn(reserve.itemIds or {}) do ids[itemIndex] = reserve.itemIds[itemIndex]; labels[itemIndex] = tostring(reserve.itemIds[itemIndex]) end
-            table.insert(members, { name = reserve.name, subgroup = 0, level = 0, class = "", classFile = "", zone = "", online = false, guildRank = "", srItemIds = ids, sr = table.concat(labels, ", "), loot = {} })
-        end
-        for index = 1, table.getn(snapshot.missingNames or {}) do table.insert(members, { name = snapshot.missingNames[index], subgroup = 0, level = 0, class = "", classFile = "", zone = "", online = false, guildRank = "", sr = "", loot = {} }) end
-    end
-    local uniqueMembers,savedNames={},{}
-    for _,member in ipairs(members) do
-        local key=string.lower(member.name or "")
-        if key~="" and not savedNames[key] then table.insert(uniqueMembers,member);savedNames[key]=true end
-    end
-    members=uniqueMembers
-    local unmatched, unmatchedNames, missingNames = {}, {}, {}
-    for index = 1, table.getn(snapshot.unmatched or {}) do
-        local source, ids = snapshot.unmatched[index], {}
-        for itemIndex = 1, table.getn(source.itemIds or {}) do ids[itemIndex] = source.itemIds[itemIndex] end
-        unmatched[index] = { name = source.name, itemIds = ids, manualOnly = source.manualOnly == true and true or nil }; unmatchedNames[index] = source.name
-    end
-    for index = 1, table.getn(snapshot.missingNames or {}) do missingNames[index] = snapshot.missingNames[index] end
-    local departedMembers
-    if hasLootHistory then
-        for index = 1, table.getn(snapshot.departedMembers or {}) do
-            local source = snapshot.departedMembers[index]
-            local key = string.lower(source.name or "")
-            if key ~= "" and not savedNames[key] then
-                local member = CopySavedMember(source, { nextLootRecordId = nextLootRecordId })
-                member.loot = member.loot or {}
-                local lootIndex
-                for lootIndex = 1, table.getn(member.loot) do nextLootRecordId = math.max(nextLootRecordId, tonumber(member.loot[lootIndex].recordId) or 0) end
-                departedMembers = departedMembers or {}
-                table.insert(departedMembers, member)
-                savedNames[key] = true
+                if snapshot.srCustomChanges and not attendance.srCustomChanges then attendance.srCustomChanges={} end
+                if snapshot.srCustomReview and not attendance.softReserveImport.customReview then attendance.softReserveImport.customReview={} end
+                job.done=true
+                if not prepareOnly then job.result=Raider.Database.StoreRaidAttendance(attendance) end
             end
         end
     end
-    local createdAt, modifiedAt, duration = RaidResService.GetSnapshotTimes(snapshot)
-    local attendance = {
-        addonVersion = Raider.version, scannedAt = snapshot.updatedAt, scannedAtText = snapshot.updatedAt and date("%Y-%m-%d %H:%M:%S", snapshot.updatedAt) or "", sessionStartedAt = snapshot.startedAt or snapshot.createdAt or snapshot.updatedAt, lastSavedAt = snapshot.savedAt or snapshot.updatedAt,
-        raidName = snapshot.raidName, snapshotId = snapshot.id, updatedBy = UnitName("player"), members = members, departedMembers = departedMembers, nextLootRecordId = nextLootRecordId,
-        lootRules = Raider.Database.CopyLootRules(snapshot.lootRules or Raider.Database.GetDefaultLootRules()),
-        csrPolicy = assert(Raider.Services.CSR.CopyPolicy(snapshot.csrPolicy)),
-        saveOptions = CopySaveOptions(snapshot.saveOptions),
-        createdAt = createdAt, modifiedAt = modifiedAt, duration = duration,
-        endedAt = snapshot.endedAt, displayName = snapshot.displayName,
-        syncRaidId = snapshot.syncRaidId,
-        softReserveImport = { id = snapshot.raidResId or snapshot.id, origin = snapshot.source, url = snapshot.srUrl or "", rollForExport = snapshot.rollForExport or "", importedAt = snapshot.updatedAt, unmatchedNames = unmatchedNames, unmatchedReservations = unmatched, missingNames = missingNames },
-        _loadedSnapshotId = snapshot.id,
-        srCustomChanges = CopyChanges(snapshot.srCustomChanges),
-        _sessionDraft = true,
-    }
-    attendance.softReserveImport.customReview = CopyChanges(snapshot.srCustomReview)
-    if prepareOnly then return attendance end
-    return Raider.Database.StoreRaidAttendance(attendance)
+    function job:Step(budget)
+        local used=0;budget=math.max(1,math.floor(tonumber(budget) or 64))
+        while not self.done and used<budget do Unit();used=used+1;self.used=self.used+1 end
+        return self.done,self.done and self.result or nil,nil,used
+    end
+    return job
+end
+function RaidResService.RestoreSnapshot(snapshot,prepareOnly)
+    local job=RaidResService.BeginRestoreSnapshot(snapshot,prepareOnly);if not job then return nil end
+    local done,value
+    repeat done,value=job:Step(1024) until done
+    return value
 end
 
 function RaidResService.SyncHistory(attendance)

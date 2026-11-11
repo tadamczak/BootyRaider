@@ -300,7 +300,7 @@ local function Dispatch()
     if not Raider.active then return end
     Raider.Diagnostics.Count("events")
     if event=="CHAT_MSG_ADDON" then Raider.Modules.RaidSyncRuntime.Receive(arg1,arg2,arg3,arg4);return end
-    if event=="PLAYER_REGEN_ENABLED" then Raider.Modules.RaidSyncRuntime.Wake();return end
+    if event=="PLAYER_REGEN_ENABLED" then if Runtime.raidSync then Runtime.raidSync:RefreshSchedulingPolicy() end;Raider.Modules.RaidSyncRuntime.Wake();return end
     if event=="PARTY_MEMBERS_CHANGED" or event=="PARTY_LEADER_CHANGED" then
         local view=Runtime.views.raid
         if view and view.OnGroupChanged then view:OnGroupChanged() end
@@ -364,7 +364,12 @@ function Runtime.Initialize(host)
     end
     Raider.Database.onRaidAttendanceChanged=Raider.Services.Raid.OnRaidAttendanceChanged
     Raider.Database.onRaidAttendanceMetadataChanged=Raider.Services.Raid.PreserveLootSession
-    Runtime.session=Raider.Services.RaidSession.Create({getProjection=function(id) return Runtime.replica.GetProjection(id) end,
+    Runtime.session=Raider.Services.RaidSession.Create({
+        cancelRecovery=function(id) return Runtime.replica.CancelRecovery(id) end,
+        beginRecover=function(id,viewEnded,complete) return Runtime.replica.BeginRecover(id,viewEnded,complete) end,
+        beginSavedSnapshot=function(id,complete) return Runtime.replica.BeginSavedSnapshot(id,complete) end,
+        reopenRaid=function(id) return Runtime.replica.Reopen(id) end,
+        getProjection=function(id) return Runtime.replica.GetProjection(id) end,
         isSessionDeleted=function(id) return Runtime.replica.IsSessionDeleted(id) end,
         canJoinRaid=Raider.Modules.RaidSyncRuntime.CanJoinRaid,
         resumeRaid=function(id)

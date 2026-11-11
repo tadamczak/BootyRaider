@@ -88,21 +88,27 @@ local function IsOrdinaryReceipt(loot)
         and (not loot.rollHistory or table.getn(loot.rollHistory) == 0)
 end
 
+local function IndexOrdinaryLoot(index,loot,prefix,audit)
+    -- Prefix lookup belongs to the batch, never one Database.Ensure per row.
+    local localObservation=not loot.syncRecordId or prefix and string.find(loot.syncRecordId,prefix,1,true)==1
+        or not prefix and (not audit or not audit.OwnsRecordId or audit.OwnsRecordId(loot.syncRecordId))
+    local payload=localObservation and IsOrdinaryReceipt(loot) and ItemPayload(loot.link)
+    if payload and not index[payload] then index[payload]=loot end
+end
+function RaidService.BeginOrdinaryLootIndex(lootList)
+    local index={};ordinaryLootIndexes[lootList]=index;return index
+end
+function RaidService.InstallOrdinaryLootIndex(lootList,index) ordinaryLootIndexes[lootList]=index end
+function RaidService.IndexOrdinaryLootRecord(index,loot,prefix)
+    IndexOrdinaryLoot(index,loot,prefix,Raider.Services.RaidAudit)
+end
 local function OrdinaryLootIndex(lootList)
-    local index = ordinaryLootIndexes[lootList]
+    local index=ordinaryLootIndexes[lootList]
     if index then return index end
-    index = {}
-    local position
-    for position = 1, table.getn(lootList) do
-        local loot = lootList[position]
-        -- A relayed receipt is another officer's observation. Only its creator
-        -- may aggregate later local receipts into that stable allocation ID.
-        local audit=Raider.Services.RaidAudit
-        local localObservation=not loot.syncRecordId or not audit or not audit.OwnsRecordId or audit.OwnsRecordId(loot.syncRecordId)
-        local payload = localObservation and IsOrdinaryReceipt(loot) and ItemPayload(loot.link)
-        if payload and not index[payload] then index[payload] = loot end
-    end
-    ordinaryLootIndexes[lootList] = index
+    index=RaidService.BeginOrdinaryLootIndex(lootList)
+    local audit=Raider.Services.RaidAudit
+    local prefix=audit and audit.GetLocalRecordPrefix and audit.GetLocalRecordPrefix()
+    for position=1,table.getn(lootList) do IndexOrdinaryLoot(index,lootList[position],prefix,audit) end
     return index
 end
 

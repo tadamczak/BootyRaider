@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0-dev.5 — 2026-11-11
+
+- Recover current raid data before downloading earlier actions.
+- Process large recovery and reconciliation in bounded steps.
+- Store saved SR and loot through immutable references; retain existing snapshots.
+- Share live payloads and matching bootstrap pages with multiple officers at once.
+
 ## 1.1.0-dev.4 — 2026-11-11
 
 - Prioritize live raid changes during combat and defer archive synchronization outside raids.

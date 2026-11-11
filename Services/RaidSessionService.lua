@@ -306,6 +306,62 @@ function Session:Complete(saveOptions)
     return true, nil, keepSession
 end
 
+-- Native controllers wait for a bounded projection before publishing the loaded view.
+-- The synchronous entry point below remains available to offline/domain tooling.
+function Session:BeginLoadSnapshot(snapshotId,onComplete)
+    local dependencies=self.dependencies
+    if self.loadingSnapshot then return nil,"A raid is already being prepared." end
+    local _,snapshot=dependencies.database.GetSavedRaidState(snapshotId)
+    if not snapshot then return nil,"The saved raid is no longer available." end
+    if not snapshot.syncRaidId or not dependencies.beginRecover then
+        local attendance,reason=self:LoadSnapshot(snapshotId);onComplete(attendance,reason);return attendance~=nil,reason
+    end
+    if dependencies.isSessionDeleted and dependencies.isSessionDeleted(snapshot.syncRaidId) then
+        -- Restoring a removed session creates a separate raid through the existing
+        -- explicit seed transaction; its history is prepared incrementally first.
+        if not dependencies.beginSavedSnapshot then return nil,"Saved raid recovery is unavailable." end
+        self.loadingSnapshot=snapshotId
+        local started,reason=dependencies.beginSavedSnapshot(snapshot.syncRaidId,function(prepared,failure,id,attendance)
+            self.loadingSnapshot=nil
+            if not prepared or not attendance then onComplete(nil,failure or "Saved raid recovery failed.");return end
+            if dependencies.database.GetRaidAttendance() then onComplete(nil,"Save or end your current session before loading this snapshot.");return end
+            if dependencies.canJoinRaid then local ok,error=dependencies.canJoinRaid();if not ok then onComplete(nil,error);return end end
+            local stem=string.sub(prepared.id,1,100).." (restored)";local name,index=stem,2
+            while dependencies.database.GetSavedRaidState(name) do name=stem.." "..index;index=index+1 end
+            attendance.snapshotId=name;attendance._loadedSnapshotId=nil;attendance.syncRaidId=nil
+            attendance.lastSavedAt=nil;attendance.endedAt=nil;attendance.duration=nil
+            local ok,error=Raider.Services.RaidAudit.StartFromSnapshot(attendance)
+            if not ok then onComplete(nil,error);return end
+            dependencies.database.StoreRaidAttendance(attendance)
+            dependencies.raidRes.Reconcile(attendance,attendance);onComplete(attendance)
+        end)
+        if not started then self.loadingSnapshot=nil end
+        return started,reason
+    end
+    if dependencies.canJoinRaid then local ok,reason=dependencies.canJoinRaid(snapshot.syncRaidId);if not ok then return nil,reason end end
+    self.loadingSnapshot=snapshotId
+    local function Complete(ok,reason)
+        self.loadingSnapshot=nil
+        if not ok then onComplete(nil,reason);return end
+        local attendance=dependencies.database.GetRaidAttendance()
+        if not attendance or attendance.syncRaidId~=snapshot.syncRaidId then onComplete(nil,"The session changed while loading.");return end
+        if attendance.syncEnded and dependencies.reopenRaid then
+            local opened,failure=dependencies.reopenRaid(snapshot.syncRaidId)
+            if not opened then onComplete(nil,failure);return end
+            self.loadingSnapshot=snapshotId
+            local started,message=dependencies.beginRecover(snapshot.syncRaidId,false,Complete)
+            if not started then self.loadingSnapshot=nil;onComplete(nil,message) end
+            return
+        end
+        attendance._loadedSnapshotId=snapshot.id;attendance._sessionDraft=true
+        dependencies.database.StoreRaidAttendance(attendance)
+        onComplete(attendance)
+    end
+    local started,reason=dependencies.beginRecover(snapshot.syncRaidId,true,Complete)
+    if not started then self.loadingSnapshot=nil end
+    return started,reason
+end
+
 function Session:LoadSnapshot(snapshotId)
     local dependencies = self.dependencies
     local _, snapshot = dependencies.database.GetSavedRaidState(snapshotId)
@@ -368,11 +424,15 @@ function Session:BeginDraft()
 end
 
 function Session:ClearAttendance()
+    if self.dependencies.cancelRecovery then self.dependencies.cancelRecovery() end
+    self.loadingSnapshot=nil
     self.preparedSave = nil
     self.dependencies.database.StoreRaidAttendance(nil)
 end
 
 function Session:Quit(leaveOnly)
+    if self.dependencies.cancelRecovery then self.dependencies.cancelRecovery() end
+    self.loadingSnapshot=nil
     local dependencies = self.dependencies
     local wasTestRaid = dependencies.testRaid.IsActive()
     if not wasTestRaid and Raider.Services.RaidAudit then
