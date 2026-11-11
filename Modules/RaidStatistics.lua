@@ -522,7 +522,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         if not self.showSR then nameWidth=width-attendanceWidth-lootWidth;srX=nameWidth+attendanceWidth end
         self.directItemLabel=srWidth>=90
         local starts={0,nameWidth,srX,width-lootWidth};local widths={nameWidth,attendanceWidth,srWidth,lootWidth}
-        for index=table.getn(self.visibleHeaders),1,-1 do self.visibleHeaders[index]=nil end
+        for index=table.getn(self.visibleHeaders),1,-1 do table.remove(self.visibleHeaders,index) end
         for i=1,4 do
             local header=self.headers[i];header:ClearAllPoints();header:SetPoint("TOPLEFT",page,"TOPLEFT",self.playerRect.x+starts[i],-self.playerRect.y+22);header:SetWidth(math.max(1,widths[i]));header:SetHeight(20)
             if widths[i]>0 then header:Show();table.insert(self.visibleHeaders,header) else header:Hide() end
@@ -691,7 +691,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
                 elseif singleRaid and self.directItemLabel and player.srItems and player.srItems[1] and (player.srItems[1].itemId or player.srItems[1].name) and not player.srItems[1].missing then
                     local item = player.srItems[1]; row.sr:Hide(); row.srDirect.itemId = item.itemId; row.srDirect.itemName = item.name
                     row.srDirect.label:SetText((item.itemId and Raider.UI.Components.GetItemLabel(item.itemId) or item.name) .. (table.getn(player.srItems) > 1 and (" +" .. (table.getn(player.srItems) - 1)) or "")); row.srDirect:Show()
-                    local texture = item.itemId and type(GetItemIcon) == "function" and GetItemIcon(item.itemId) or nil; row.srDirect.iconRegion:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
+                    local texture = item.itemId and BootyLib.Core.Compatibility.ItemIcon(item.itemId) or nil; row.srDirect.iconRegion:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
                 elseif singleRaid then row.srDirect.itemId = nil; row.srDirect:Hide(); row.sr:Hide(); row.srMissing:Show()
                 else row.srDirect.itemId = nil; row.srDirect:Hide(); row.sr:SetInactive(table.getn(player.srItems or {}) == 0); row.sr:Show() end
                 row:Show()

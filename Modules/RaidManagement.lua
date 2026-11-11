@@ -2326,8 +2326,7 @@ function RaidManagement.BindListMember(page, row, member, lootMethod, raidLootMa
     row.srHit.labelPrefix = member.srException and "* " or ""
     row.sr:SetText(itemId and (row.srHit.labelPrefix .. (numericId and Raider.UI.Components.GetItemLabel(numericId) or itemId)) or member.srOptOut and "No Soft Reserve" or "")
     row.srHit.itemId, row.srHit.itemName = numericId, itemId and Raider.Services.ItemReference.Name(itemId)
-    local srTexture = numericId and type(GetItemIcon) == "function" and GetItemIcon(numericId) or nil
-    if not srTexture and numericId then local _, _, _, _, _, _, _, _, _, cachedTexture = GetItemInfo(numericId); srTexture = cachedTexture end
+    local srTexture = numericId and BootyLib.Core.Compatibility.ItemIcon(numericId) or nil
     if srTexture then row.srIcon:SetTexture(srTexture); row.srIcon:Show() else row.srIcon:Hide() end
     if itemId and not lootMasterMode then row.srDelete:Show() else row.srDelete:Hide() end
     if not itemId and not lootMasterMode then row.srAdd:Show() else row.srAdd:Hide() end
@@ -2395,7 +2394,8 @@ function RaidManagement.ExpandListRow(row, member, lootMasterMode, requestedHeig
         local lootRow = row.lootRows[lootIndex]
         if item then
             local itemId = tonumber(item.itemId) or tonumber(Match(tostring(item.link or ""), "item:(%d+)"))
-            local realName, realLink, _, _, _, _, _, _, _, refreshedTexture = GetItemInfo(itemId or item.link)
+            local realName, realLink, _, _, _, _, _, _, ninth, tenth = GetItemInfo(itemId or item.link)
+            local refreshedTexture = BootyLib.Core.Compatibility.ItemTexture(ninth, tenth)
             if itemId and type(GetItemIcon) == "function" then refreshedTexture = GetItemIcon(itemId) or refreshedTexture end
             if realName and realName~=item.name then item.name=realName;Raider.Services.Raid.LootDisplayChanged(member.loot,item) end
             if realLink then item.link = realLink end; if refreshedTexture then item.icon = refreshedTexture end

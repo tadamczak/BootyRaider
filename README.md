@@ -27,7 +27,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 
 - Install **[BootyLib](https://github.com/tadamczak/BootyLib)** and **BootyRaider** in `Interface/AddOns`.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
-- SuperWoW and ClassicAPI are optional.
+- SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers should use matching versions.
 
 ## Commands

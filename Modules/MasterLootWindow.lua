@@ -1586,8 +1586,7 @@ local function StartRoll(slot, link, request)
     local icon
     if slot then icon = GetLootSlotInfo(slot)
     elseif Raider.Services.ItemReference.Id(link) then
-        local _, _, _, _, _, _, _, _, _, itemTexture = GetItemInfo(Raider.Services.ItemReference.Id(link))
-        icon = itemTexture
+        icon = BootyLib.Core.Compatibility.ItemIcon(Raider.Services.ItemReference.Id(link))
     end
     activeRoll = { slot = slot, link = link, icon = icon, source = currentLootSession,
         lootSessionToken = lootToken,

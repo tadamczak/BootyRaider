@@ -1040,7 +1040,7 @@ function RaidService.RecordReyCoinTrade(pending, recipient)
     end
     if not loot then
         local itemName = Match(tostring(pending.link or ""), "%[([^%]]+)%]") or "Unknown item"
-        local _, _, _, _, _, _, _, _, _, itemTexture = GetItemInfo(pending.link)
+        local itemTexture = BootyLib.Core.Compatibility.ItemIcon(pending.itemId or pending.link)
         attendance.nextLootRecordId = (tonumber(attendance.nextLootRecordId) or 0) + 1
         loot = { recordId = attendance.nextLootRecordId, itemId = pending.itemId,
             name = itemName, link = pending.link, icon = itemTexture,
@@ -1523,7 +1523,7 @@ function RaidService.RecordLoot(message, confirmedAward,confirmedSoftReserve)
         previous.count = count
         return true,member.name
     end
-    local _, _, _, _, _, _, _, _, _, itemTexture = GetItemInfo(itemLink)
+    local itemTexture = BootyLib.Core.Compatibility.ItemIcon(itemId or itemLink)
     attendance.nextLootRecordId = (tonumber(attendance.nextLootRecordId) or 0) + 1
     local loot = { recordId = attendance.nextLootRecordId, itemId = itemId, name = itemName,
         link = itemLink, icon = itemTexture, count = quantity, timestamp = time(),

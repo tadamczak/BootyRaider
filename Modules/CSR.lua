@@ -375,7 +375,7 @@ local function PairKey(player)
 end
 
 local function ClearArray(values)
-    for index = table.getn(values), 1, -1 do values[index] = nil end
+    for index = table.getn(values), 1, -1 do table.remove(values, index) end
 end
 
 local reportHeaderColor, reportSectionColor = {1, 1, 1}, {0.015, 0.015, 0.015}
@@ -815,7 +815,7 @@ function CSR.Create(host, getEntries, getRules, getRosterData, openRaidStatistic
         row.itemId = itemId; row.iconRegion:ClearAllPoints(); row.iconRegion:SetPoint("TOPLEFT", owner, "TOPLEFT", x, -2)
         row.itemHit.itemId, row.itemHit.iconRegion = tonumber(itemId), row.iconRegion
         row.itemHit.itemName = type(itemId) == "string" and itemId or nil
-        row.iconRegion:SetTexture(tonumber(itemId) and type(GetItemIcon) == "function" and GetItemIcon(itemId) or "Interface\\Icons\\INV_Misc_QuestionMark")
+        row.iconRegion:SetTexture(tonumber(itemId) and BootyLib.Core.Compatibility.ItemIcon(itemId) or "Interface\\Icons\\INV_Misc_QuestionMark")
         row.iconRegion:Show(); row.itemHit:Show()
     end
     local function PlayerColor(label, class)

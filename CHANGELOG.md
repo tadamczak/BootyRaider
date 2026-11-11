@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0-dev.7 — 2026-11-11
+
+- Fix repeated CSR/Stats refresh and cached item icons on clients without extensions.
+
+
 ## 1.1.0-dev.6 — 2026-11-11
 
 - Fix SR import and repeated roster refreshes on stock Lua 5.0 clients.
