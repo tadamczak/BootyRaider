@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.5-dev.1 — 2026-11-11
+
+- Open settings by clicking the Booty logo in the integrated Raid tab; restore normal portrait interaction when the logo or replacement is disabled.
+
 ## 1.0.4 — 2026-11-08
 
 - Fix raid synchronization on clients without the coroutine library while retaining bounded processing.
