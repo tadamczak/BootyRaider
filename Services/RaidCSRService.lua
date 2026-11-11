@@ -1,7 +1,6 @@
 local Raider = BootyRaider
 local Service = {}
 Raider.Services.RaidCSR = Service
-local WINDOW = Raider.Services.CSR.WINDOW_SECONDS
 local known = Raider.Services.CSR.KNOWN_RAIDS
 local changes, sequence, generation = {}, 0, 1
 local stats = {builds=0,recomputedPlayers=0,indexBuilds=0,cacheHits=0,raidIndexes=0}
@@ -51,7 +50,7 @@ local function DirtyMembers(dirty,members)
     for name in pairs(members or {}) do dirty[name]=true end
 end
 local function Inputs(cache,name)
-    local entries={_csrNameIds=cache.nameIds,_csrLabels=cache.labels}
+    local entries={_csrNameIds=cache.nameIds,_csrLabels=cache.labels,_csrSettings=cache.settings}
     for _,entry in ipairs(cache.ordered) do
         local members=cache.raids[entry.syncRaidId].members[name]
         if members then
@@ -71,10 +70,11 @@ local function Order(cache,now,selected,archives,awards)
             if at>now then cache.future=math.min(cache.future or at,at)
             else
                 table.insert(cache.identityEntries,entry)
-                if archives or awards or at>=now-WINDOW then
-                    table.insert(ordered,entry)
-                    if at+WINDOW>=now then cache.expiry=math.min(cache.expiry or at+WINDOW,at+WINDOW) end
-                end
+                local expiresAt=at+Raider.Services.CSR.EffectivePolicy(entry,cache.settings).decayDays*86400
+                -- Expired raids may contain receipts consuming a longer-lived
+                -- earlier reserve. Visibility never removes receipt chronology.
+                table.insert(ordered,entry)
+                if expiresAt>=now then cache.expiry=math.min(cache.expiry or expiresAt,expiresAt) end
             end
         end
     end
@@ -114,7 +114,9 @@ function Service.BuildSummary(entries,rules,currentTime,target,rosterData,select
     local visibility=type(showArchived)=="table" and showArchived or {}
     local archives=showArchived==true or visibility.showArchived==true
     local awards=showArchived==true or visibility.showAwarded==true
-    local all=cache.archives~=archives or cache.awards~=awards or cache.filtered~=(selectedRaids~=nil)
+    local settings=entries and entries._csrSettings
+    local settingsChanged=not baseline.SameSettings(cache.settings,settings)
+    local all=settingsChanged or cache.archives~=archives or cache.awards~=awards or cache.filtered~=(selectedRaids~=nil)
         or not Same(cache.filter,selectedRaids) or cache.now and now<cache.now
         or cache.expiry and now>cache.expiry or cache.future and now>=cache.future
     local dirty,seen={},{}
@@ -144,6 +146,9 @@ function Service.BuildSummary(entries,rules,currentTime,target,rosterData,select
     end
     for id,source in pairs(cache.raids) do
         if not seen[id] then DirtyMembers(dirty,source.members);cache.raids[id]=nil;changed=true end
+    end
+    if settingsChanged or not cache.settings and settings then
+        cache.settings=settings and {policy=assert(baseline.CopyPolicy(settings.policy)),applyToExisting=settings.applyToExisting} or nil
     end
     if changed then
         Order(cache,now,selectedRaids,archives,awards)
@@ -199,7 +204,16 @@ function Service.BuildSummary(entries,rules,currentTime,target,rosterData,select
     end
     table.sort(summary.players,SortPlayers)
     summary.orderedScratch=cache.ordered
-    summary.cutoff=now-WINDOW;summary.now=now;summary.showArchived=archives;summary.showAwarded=awards;summary.pointsPerItem=baseline.POINTS_PER_ITEM
+    summary.now=now;summary.showArchived=archives;summary.showAwarded=awards
+    if changed or recomputed>0 or cache.query~=query then
+        baseline.ApplySummaryPolicy(summary,settings)
+        cache.pointsPerItem,cache.decayDays=summary.pointsPerItem,summary.decayDays
+    else
+        summary.pointsPerItem,summary.decayDays=cache.pointsPerItem,cache.decayDays
+        summary.cutoff=cache.decayDays and now-cache.decayDays*86400 or nil
+        summary.applyCurrentRulesToExisting=settings and settings.applyToExisting==true or false
+    end
+    cache.query=query
     summary.rosterLootRanks=nil
     return summary
 end

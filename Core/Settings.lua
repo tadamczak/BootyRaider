@@ -43,6 +43,48 @@ local function MaskCheckbox(key,label,path,bit,updatePresets)
     end
     field.onChange=nil
 end
+local function CSRRulesFields()
+    local path={"Addon UI","CSR","Rules"}
+    local apply=Field("csrApplyCurrentRulesToExisting","Apply current rules to existing CSR","checkbox",path,nil,nil,nil,nil,
+        "Off: new raids keep these rules and existing raids keep their saved rules. On: recalculate existing CSR using the current points and archive time. Turning it off restores saved rules. Manual archives are retained.")
+    apply.default=false
+    apply.set=function(value,store)
+        assert(type(value)=="boolean","Choose whether current rules apply to existing CSR.")
+        store.csrApplyCurrentRulesToExisting=value
+    end
+    apply.onChange=nil
+    local function Number(key,label,rank,minimum,maximum,default,tooltip)
+        local field=Field(key,label,"number",path,minimum,maximum,nil,nil,tooltip)
+        -- The existing saved numeric text control allows exact values; these
+        -- seven controls share one durable policy and profile rollback owner.
+        field.type="number";field.default=default;field.maxLength=7
+        field.durableKey="csrPolicy";field.csrPolicyField=true;field.onChange=nil
+        field.get=function(store)
+            local policy=store.csrPolicy
+            if policy==nil then return nil end
+            local valid,reason=Raider.Services.CSR.ValidatePolicy(policy)
+            assert(valid,reason)
+            return rank and policy.pointsByRank[rank] or policy.decayDays
+        end
+        field.set=function(value,store)
+            local number=tonumber(value)
+            assert(number and number-number==0 and number==math.floor(number) and number>=minimum and number<=maximum,
+                "Enter a whole number from "..minimum.." to "..maximum..".")
+            local policy,reason=Raider.Services.CSR.CopyPolicy(store.csrPolicy)
+            assert(policy,reason)
+            if rank then policy.pointsByRank[rank]=number else policy.decayDays=number end
+            local valid,failure=Raider.Services.CSR.ValidatePolicy(policy)
+            assert(valid,failure)
+            store.csrPolicy=policy
+        end
+    end
+    Number("csrDecayDays","Auto archive after (days)",nil,1,3650,60,
+        "Automatically archive an unsuccessful reserve after this many days from the raid date. Default: 60 days. Applies to new raids unless the existing-CSR switch is enabled.")
+    for _,rank in ipairs({{"Silverback","silverback"},{"Chimp","chimp"},{"Baboon","baboon"},{"Alt","alt"},{"Guest","guest"},{"Macaque","macaque"}}) do
+        Number("csrPoints"..rank[1],rank[1].." points per unsuccessful SR",rank[2],0,1000000,10,
+            "Points for an unsuccessful reserve when the saved raid grants this rank CSR rights. Default: 10. Officer Wukong and Chimp Banker use Chimp rules. Zero grants no points.")
+    end
+end
 local function PresetEditor(loot,path,kind,title,prefix,definitionKey)
     local definitions=Field(definitionKey,title,"text",path)
     definitions.profileOnly=true;definitions.onChange=nil;definitions.legacyKey="lmAutoLootPresetDefinitions"
@@ -226,6 +268,7 @@ function Settings.Get()
         Field("raidStatsMultiShowLoot","Show Loot","checkbox",multiPath)
         Field("csrHideSectionHeader","Hide section header","checkbox",{"Addon UI","CSR","General"})
         Field("csrUseClassColors","Use class colors","checkbox",{"Addon UI","CSR","General"})
+        CSRRulesFields()
         Field("csrShowClassIcon","Show class icon","checkbox",{"Addon UI","CSR","Layout","General"})
         for _,option in ipairs({{"csrShowRaidFilter","Show Raid filter"},{"csrShowSearchFilter","Show Search"},
             {"csrShowGroupFilter","Show Group By"},{"csrShowArchivedFilter","Show archived CSR filter"},{"csrShowAwardedFilter","Show awarded CSR filter"}}) do
@@ -291,7 +334,9 @@ function Settings.Reset(selected)
     local db,presetsChanged=schema.db,false
     for _,field in ipairs(schema.fields) do
         if field.persist~=false and (not selected or selected[field.key]) then
-            if field.maskBit then
+            if field.csrPolicyField then
+                field.set(field.default,db)
+            elseif field.maskBit then
                 local key,bit=field.durableKey,field.maskBit
                 local mask=tonumber(db[key]) or 0
                 local defaults=key=="lmAutoLootRarities" and 7 or 0

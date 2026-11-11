@@ -1,5 +1,5 @@
 -- Shared, frame-free CSR reader/calculation. dofile returns this table outside WoW.
-local CSR = { readVersion = 1 }
+local CSR = { readVersion = 2 }
 local GetN = table.getn or function(values)
     local n = 0; while values[n + 1] ~= nil do n = n + 1 end; return n
 end
@@ -61,6 +61,88 @@ CSR.WINDOW_SECONDS = WINDOW_SECONDS
 CSR.POINTS_PER_ITEM = POINTS_PER_UNSUCCESSFUL_SR
 CSR.KNOWN_RAIDS = KNOWN_RAIDS
 
+
+local DAY = 24 * 60 * 60
+local POLICY_RANKS = {"silverback", "chimp", "baboon", "alt", "guest", "macaque"}
+local LEGACY_POLICY = {version=1, decayDays=WINDOW_SECONDS / DAY, pointsByRank={}}
+for _, rank in ipairs(POLICY_RANKS) do LEGACY_POLICY.pointsByRank[rank] = POINTS_PER_UNSUCCESSFUL_SR end
+CSR.POLICY_RANKS = POLICY_RANKS
+
+function CSR.ValidatePolicy(value)
+    if type(value) ~= "table" or getmetatable(value) ~= nil or value.version ~= 1 then return false, "Expected CSR policy version 1." end
+    for key in pairs(value) do
+        if key ~= "version" and key ~= "decayDays" and key ~= "pointsByRank" then return false, "Unknown CSR policy field." end
+    end
+    local days = value.decayDays
+    if type(days) ~= "number" or days ~= math.floor(days) or days < 1 or days > 3650 then return false, "Archive time must be 1 to 3650 whole days." end
+    local points = value.pointsByRank
+    if type(points) ~= "table" or getmetatable(points) ~= nil then return false, "Expected points for every loot rank." end
+    for key in pairs(points) do
+        if LEGACY_POLICY.pointsByRank[key] == nil then return false, "Unknown CSR loot rank." end
+    end
+    for _, rank in ipairs(POLICY_RANKS) do
+        local amount = points[rank]
+        if type(amount) ~= "number" or amount ~= math.floor(amount) or amount < 0 or amount > 1000000 then
+            return false, "CSR points must be whole numbers from 0 to 1000000."
+        end
+    end
+    return true
+end
+
+function CSR.CopyPolicy(value)
+    if value == nil then value = LEGACY_POLICY end
+    local valid, failure = CSR.ValidatePolicy(value)
+    if not valid then return nil, failure end
+    local copy = {version=1, decayDays=value.decayDays, pointsByRank={}}
+    for _, rank in ipairs(POLICY_RANKS) do copy.pointsByRank[rank] = value.pointsByRank[rank] end
+    return copy
+end
+
+function CSR.ReadSettings(db)
+    local policy, failure = CSR.CopyPolicy(db and db.csrPolicy)
+    if not policy then return nil, failure end
+    local apply = db and db.csrApplyCurrentRulesToExisting
+    if apply ~= nil and type(apply) ~= "boolean" then return nil, "Expected a boolean history override." end
+    return {policy=policy, applyToExisting=apply == true}
+end
+
+function CSR.EffectivePolicy(raid, settings)
+    if settings and settings.applyToExisting then return settings.policy end
+    return raid.csrPolicy or LEGACY_POLICY
+end
+
+function CSR.SameSettings(left, right)
+    local a, b = left and left.applyToExisting == true or false, right and right.applyToExisting == true or false
+    if a ~= b then return false end
+    if not a then return true end
+    local x, y = left.policy, right.policy
+    if x.decayDays ~= y.decayDays then return false end
+    for _, rank in ipairs(POLICY_RANKS) do if x.pointsByRank[rank] ~= y.pointsByRank[rank] then return false end end
+    return true
+end
+
+function CSR.ApplySummaryPolicy(summary, settings)
+    local rate, days, mixedRate, mixedDays
+    for _, row in ipairs(summary.players) do
+        for _, source in ipairs(row.raids) do
+            if rate == nil then rate = source.pointsPerMiss elseif rate ~= source.pointsPerMiss then mixedRate = true end
+            local sourceDays = (source.expiresAt - source.savedAt) / DAY
+            if days == nil then days = sourceDays elseif days ~= sourceDays then mixedDays = true end
+        end
+    end
+    if days == nil then days = settings and settings.applyToExisting and settings.policy.decayDays or LEGACY_POLICY.decayDays end
+    if rate == nil then
+        local policy = settings and settings.applyToExisting and settings.policy or LEGACY_POLICY
+        for _, rank in ipairs(POLICY_RANKS) do
+            if rate == nil then rate = policy.pointsByRank[rank] elseif rate ~= policy.pointsByRank[rank] then mixedRate = true end
+        end
+    end
+    summary.pointsPerItem = not mixedRate and rate or nil
+    summary.decayDays = not mixedDays and days or nil
+    summary.cutoff = not mixedDays and summary.now - days * DAY or nil
+    summary.applyCurrentRulesToExisting = settings and settings.applyToExisting == true or false
+end
+
 function CSR.IsSavedAndEnded(raid, lifecycle, saved)
     if type(raid)~="table" then return false end
     if lifecycle==nil then lifecycle=raid.syncLifecycle;saved=raid.syncSaved end
@@ -80,9 +162,9 @@ local function HasCsrRights(member, rules)
     key = key or policy.FindLootRank(member.guildRank)
     if not key then return false end
     local rule = rules and rules[key]
-    if rule then return rule.csr and true or false end
+    if rule then return rule.csr and true or false, key end
     -- This mirrors the defaults shown by Set Loot Rules before the user saves.
-    return key == "silverback"
+    return key == "silverback", key
 end
 
 local function ClearTable(target)
@@ -92,7 +174,7 @@ end
 
 local function GetSavedAt(raid)
     if not raid then return 0 end
-    -- Created At owns the sixty-day window. Start/save dates are only legacy
+    -- Created At owns the configured archive window. Start/save dates are only legacy
     -- fallbacks; later metadata edits must never renew eligibility.
     return tonumber(raid.createdAt) or tonumber(raid.startedAt) or tonumber(raid.savedAt) or tonumber(raid.completedAt) or 0
 end
@@ -223,7 +305,7 @@ function CSR.BuildSummary(entries, rules, currentTime, target, rosterData, selec
 
     local now = tonumber(currentTime) or type(time) == "function" and time()
     assert(now and now >= 0 and now - now == 0, "CSR requires a finite current timestamp")
-    local cutoff = now - WINDOW_SECONDS
+    local settings = entries and entries._csrSettings
     -- The eighth argument also accepts reusable visibility options. Keep the
     -- legacy boolean true meaning all nonactive history for existing callers.
     local visibility = type(showArchived) == "table" and showArchived or nil
@@ -241,7 +323,7 @@ function CSR.BuildSummary(entries, rules, currentTime, target, rosterData, selec
         local savedAt = GetSavedAt(entries[index])
         local raidName = tostring(entries[index].raidName or "Other")
         local filterName = KNOWN_RAIDS[raidName] and raidName or "Other"
-        if CSR.IsSavedAndEnded(entries[index]) and entries[index].csrEnabled == true and (archives or awards or savedAt >= cutoff) and savedAt <= now
+        if CSR.IsSavedAndEnded(entries[index]) and entries[index].csrEnabled == true and savedAt <= now
             and (not selectedRaids or selectedRaids[filterName]) then
             orderedCount = orderedCount + 1; ordered[orderedCount] = entries[index]
         end
@@ -262,14 +344,17 @@ function CSR.BuildSummary(entries, rules, currentTime, target, rosterData, selec
     for raidIndex = 1, GetN(ordered) do
         local raid = ordered[raidIndex]
         local savedAt = GetSavedAt(raid)
+        local policy = CSR.EffectivePolicy(raid, settings)
+        local expiresAt = savedAt + policy.decayDays * DAY
         for memberIndex = 1, GetN(raid.members or {}) do
             local member = raid.members[memberIndex]
             local key = Normalize(member.name)
             local lootCount, lootItems = GetLootCount(member)
             local reserveCount, reserveItems, scalarReserves = GetReserveCount(member)
             local hasLoot = lootCount > 0
-            local hasRights = HasCsrRights(member, raid.lootRules)
-            if key ~= "" and (hasLoot or hasRights) then
+            local hasRights, lootRank = HasCsrRights(member, raid.lootRules)
+            local keepReserves = archives or awards or expiresAt >= now
+            if key ~= "" and (hasLoot or hasRights and keepReserves) then
                 local state = states[key]
                 if not state then state = { name = member.name or "Unknown", class = GetClass(member),
                     pending = {}, sources = {}, sourceCounts = {}, awardedThrough = {}, receivedThisRaid = {}, receiptStarts = {} }; states[key] = state end
@@ -278,7 +363,7 @@ function CSR.BuildSummary(entries, rules, currentTime, target, rosterData, selec
                 if provisional then state.provisional = true end
                 state.sources = state.sources or {}
                 ClearTable(state.receivedThisRaid)
-                if hasRights then
+                if hasRights and keepReserves then
                     for itemIndex = 1, reserveCount do
                         local reserve = reserveItems[itemIndex]
                         local originalKey = ItemIdentity(reserve, scalarReserves)
@@ -296,12 +381,13 @@ function CSR.BuildSummary(entries, rules, currentTime, target, rosterData, selec
                             else
                                 local archivedItems = type(raid.csrArchived) == "table" and raid.csrArchived[key]
                                 local manuallyArchived = type(archivedItems) == "table" and archivedItems[originalKey] == true
-                                local expired = savedAt < cutoff
+                                local expired = expiresAt < now
                                 sourceCount = sourceCount + 1; state.sourceCounts[itemId] = sourceCount
                                 sources[sourceCount] = { id = raid.id, raidName = raid.raidName or "Other", savedAt = savedAt,
                                     playerName = state.name, itemId = originalKey, manuallyArchived = manuallyArchived,
                                     raidId = raid.syncRaidId or raid.id, raidSavedAt = raid.savedAt,
-                                    expired = expired, expiresAt = savedAt + WINDOW_SECONDS,
+                                    expired = expired, expiresAt = expiresAt,
+                                    pointsPerMiss = policy.pointsByRank[lootRank], lootRank = lootRank,
                                     provisional = provisional and true or nil,
                                     status = (expired or manuallyArchived) and "ARCHIVED" or "ACTIVE", count = count }
                             end
@@ -328,7 +414,7 @@ function CSR.BuildSummary(entries, rules, currentTime, target, rosterData, selec
         local itemId, missed
         for itemId, missed in pairs(state.pending) do
             if missed > 0 and (query == "" or string.find(Normalize(state.name), query, 1, true)) then
-                local activeCount, archivedCount, kept, totalArchived, totalAwarded = 0, 0, 0, 0, 0
+                local activeCount, archivedCount, kept, totalArchived, totalAwarded, points = 0, 0, 0, 0, 0, 0
                 local sources = state.sources and state.sources[itemId] or {}
                 local sourceCount = GetN(sources)
                 for index = 1, sourceCount do
@@ -337,7 +423,7 @@ function CSR.BuildSummary(entries, rules, currentTime, target, rosterData, selec
                     elseif source.status == "AWARDED" then totalAwarded = totalAwarded + source.count end
                     local visible = source.status == "ACTIVE" or source.status == "ARCHIVED" and archives
                         or source.status == "AWARDED" and awards
-                    if source.status == "ACTIVE" then activeCount = activeCount + source.count
+                    if source.status == "ACTIVE" then activeCount = activeCount + source.count; points = points + source.count * source.pointsPerMiss
                     elseif visible then archivedCount = archivedCount + source.count end
                     if visible then
                         kept = kept + 1; sources[kept] = source
@@ -347,10 +433,10 @@ function CSR.BuildSummary(entries, rules, currentTime, target, rosterData, selec
                 if activeCount + archivedCount > 0 then
                     playerCount = playerCount + 1
                     players[playerCount] = { name = state.name, class = state.class, itemId = itemId, itemName = labels[itemId] or type(itemId) == "string" and itemId or nil, items = activeCount, archivedItems = archivedCount,
-                        csr = activeCount * POINTS_PER_UNSUCCESSFUL_SR, raids = sources, provisional = state.provisional,
+                        csr = points, raids = sources, provisional = state.provisional,
                         playerName = state.name, numericItemId = type(itemId) == "number" and itemId or nil,
                         itemKey = type(itemId) == "number" and ("id:" .. itemId) or ("name:" .. itemId),
-                        points = activeCount * POINTS_PER_UNSUCCESSFUL_SR,
+                        points = points,
                         activeCount = activeCount, archivedCount = totalArchived, awardedCount = totalAwarded, sources = sources }
                     if state.provisional then summary.provisional = true end
                 end
@@ -366,11 +452,10 @@ function CSR.BuildSummary(entries, rules, currentTime, target, rosterData, selec
         end
         return left < right
     end)
-    summary.cutoff = cutoff
     summary.now = now
     summary.showArchived = archives
     summary.showAwarded = awards
-    summary.pointsPerItem = POINTS_PER_UNSUCCESSFUL_SR
+    CSR.ApplySummaryPolicy(summary, settings)
     return summary
 end
 
@@ -438,8 +523,8 @@ local function ValidateItems(items, path)
             end
             if item.count~=nil then
                 local quantity=tonumber(item.count)
-                if not quantity or quantity<=0 or quantity~=math.floor(quantity) or quantity-quantity~=0 then
-                    return ReadFailure("invalid-count",path.."["..index.."].count","Expected a positive integer item count.")
+                if not quantity or quantity<=0 or quantity>1000000 or quantity~=math.floor(quantity) or quantity-quantity~=0 then
+                    return ReadFailure("invalid-count",path.."["..index.."].count","Expected an integer item count from 1 to 1000000.")
                 end
             end
         end
@@ -472,6 +557,10 @@ local function ValidateStatistic(entry,path, skipMembers)
     if entry.csrEnabled == true and entry.createdAt == nil and entry.startedAt == nil
         and entry.savedAt == nil and entry.completedAt == nil then
         return ReadFailure("missing-time", path, "CSR requires the recorded raid creation/start/save date.")
+    end
+    if entry.csrPolicy ~= nil then
+        local valid, reason = CSR.ValidatePolicy(entry.csrPolicy)
+        if not valid then return ReadFailure("invalid-csr-policy", path .. ".csrPolicy", reason) end
     end
     local rulesValid,rulesFailure=ValidateRules(entry.lootRules,path..".lootRules")
     if not rulesValid then return nil,rulesFailure end
@@ -576,6 +665,8 @@ function CSR.ReadDatabase(db, memberCache, revisionFor)
     if db.raidJournalDataVersion~=nil and db.raidJournalDataVersion~=1 then
         return ReadFailure("unsupported-data-version","raidJournalDataVersion","Unsupported raid data version.")
     end
+    local settings, settingsFailure = CSR.ReadSettings(db)
+    if not settings then return ReadFailure("invalid-csr-settings", "csrPolicy", settingsFailure) end
     local journal=db.raidJournal
     if journal~=nil and (not PlainCollection(journal) or journal.schema~=1 or not PlainCollection(journal.raids)
         or journal.operations~=nil and not PlainCollection(journal.operations)) then
@@ -587,7 +678,7 @@ function CSR.ReadDatabase(db, memberCache, revisionFor)
     local rulesValid,rulesFailure=ValidateRules(db.lootRulesByRank,"lootRulesByRank")
     if not rulesValid then return nil,rulesFailure end
     local history=db.raidStatistics
-    if history==nil then return {} end
+    if history==nil then return {_csrSettings=settings} end
     if not PlainCollection(history) or not PlainCollection(history.order) or not PlainCollection(history.raids) then
         return ReadFailure("invalid-history","raidStatistics","Expected saved raid order and records.")
     end
@@ -656,7 +747,7 @@ function CSR.ReadDatabase(db, memberCache, revisionFor)
     for key in pairs(history.raids) do
         if not ordered[key] then return ReadFailure("incomplete-history","raidStatistics.raids["..tostring(key).."]","Saved raid is missing from the raid order.") end
     end
-    local eligible={}
+    local eligible={_csrSettings=settings}
     for _,entry in ipairs(entries) do
         if CSR.IsSavedAndEnded(entry) then eligible[GetN(eligible)+1]=entry end
     end
@@ -699,6 +790,7 @@ function CSR.FromDatabase(db, now, options)
         row.points, row.activeCount, row.sources = row.csr, row.items, row.raids
         for _, source in ipairs(row.sources) do
             source.raidDisplayId, source.raidCreatedAt = source.id, source.savedAt
+            source.decayDays = (source.expiresAt - source.savedAt) / DAY
             source.archiveReason = source.manuallyArchived and "manual" or source.expired and "expired" or nil
             if source.award then
                 local award = source.award

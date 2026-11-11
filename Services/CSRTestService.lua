@@ -35,6 +35,7 @@ local function AddEntry(state, srItemId, lootItemId)
     if lootItemId then member.lootItems[1] = { itemId = lootItemId, count = 1 } end
     table.insert(state.entries, {
         id = "csr-test-" .. state.sequence, raidName = "CSR Test Raid", createdAt = state.now, savedAt = state.now, endedAt = state.now,
+        csrPolicy = assert(Raider.Services.CSR.CopyPolicy(state.getSettings and state.getSettings().policy or nil)),
         csrEnabled = true, lootRules = { silverback = { csr = true }, macaque = { csr = false } },
         members = { member },
     })
@@ -42,9 +43,9 @@ local function AddEntry(state, srItemId, lootItemId)
     return true
 end
 
-function TestLab.Create()
+function TestLab.Create(getSettings)
     local state = { entries = {}, log = {}, logTimes = {}, ranks = {}, players = {}, playerItems = {}, itemSelections = {},
-        now = time(), sequence = 0, playerSequence = 0, itemIndex = 1 }
+        now = time(), sequence = 0, playerSequence = 0, itemIndex = 1, getSettings=getSettings }
     TestLab.Reset(state)
     return state
 end
@@ -269,5 +270,6 @@ function TestLab.SetSourceArchived(state, raidId, playerName, itemId, archived, 
 end
 
 function TestLab.BuildSummary(state, target, selectedRaids, searchText, showArchived)
+    state.entries._csrSettings = state.getSettings and state.getSettings() or nil
     return Raider.Services.CSR.BuildSummary(state.entries, nil, state.now, target, nil, selectedRaids, searchText, showArchived)
 end

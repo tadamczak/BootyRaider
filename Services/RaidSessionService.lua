@@ -143,6 +143,7 @@ function Session:CapturePendingRaid(getPendingId, getPendingName)
         attendance.softReserveImport = { id = getPendingId(), origin = "booty", importedAt = dependencies.now(), unmatchedNames = {}, unmatchedReservations = {}, missingNames = {} }
         attendance._sessionDraft = true
         attendance.lootRules = dependencies.database.CopyLootRules(dependencies.database.GetDefaultLootRules())
+        attendance.csrPolicy = dependencies.database.GetCSRPolicy()
         attendance.saveOptions = {saveRaidStatistics = true, saveAttendance = true, saveCSR = true}
     end
     dependencies.database.StoreRaidAttendance(attendance)

@@ -31,7 +31,7 @@ local function CreateTestLab(owner, onChanged, onExit)
     dialog.host = UI.CreateContainer(nil, dialog)
     dialog.body = UI.CreateResponsiveCanvas(dialog.host, "BootyRaiderCSRTestLabBody")
     local body = dialog.body
-    dialog.state = service.Create(); dialog.summary = { players = {} }
+    dialog.state = service.Create(function() return assert(Raider.Services.CSR.ReadSettings(Raider.Database.Ensure())) end); dialog.summary = { players = {} }
     dialog.help = UI.CreateLabel(body, nil, "OVERLAY", "GameFontHighlightSmall")
     dialog.help:SetText("Temporary simulation. Saved raids are unchanged.")
     dialog.error = UI.CreateLabel(body, nil, "OVERLAY", "GameFontHighlightSmall"); dialog.error:SetTextColor(1, 0.3, 0.3)
@@ -409,7 +409,7 @@ function CSR.Create(host, getEntries, getRules, getRosterData, openRaidStatistic
     controller.title = UI.CreateHeading(page, "CSR", 1, "gold", "csr")
     controller.description = UI.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
     controller.description:SetJustifyH("LEFT")
-    controller.descriptionText = "Unsuccessful Soft Reserves. Each miss grants 10 CSR for 60 days. Archived reserves remain available for reference and grant no CSR."
+    controller.descriptionText = "Unsuccessful Soft Reserves. Points and archive time follow each raid's saved CSR rules. Archived and awarded reserves grant no CSR."
     controller.description:SetText(controller.descriptionText)
     controller.testButton = UI.CreateButton(page, nil, "CSR Test Lab", 96, 22)
     UI.StyleActionButton(controller.testButton)
@@ -992,12 +992,13 @@ function CSR.Create(host, getEntries, getRules, getRosterData, openRaidStatistic
         self.visibility.showArchived, self.visibility.showAwarded = self.showArchived, self.showAwarded
         if self.testMode then
             local state = self.testLab.state
-            Raider.Services.CSR.BuildSummary(state.entries, nil, state.now, self.summary, nil, nil, self.search:GetText(), self.visibility)
+            Raider.Services.CSRTest.BuildSummary(state, self.summary, nil, self.search:GetText(), self.visibility)
         else
             local service = Raider.Services.RaidCSR or Raider.Services.CSR
             service.BuildSummary(getEntries(), nil, time(), self.summary, getRosterData(), self.selectedRaids, self.search:GetText(), self.visibility)
         end
-        self.description:SetText(self.descriptionText .. (self.summary.provisional and "\n* Provisional: unresolved raid changes may affect these points." or "")
+        local description = self.summary.applyCurrentRulesToExisting and "Unsuccessful Soft Reserves. Current CSR settings apply to existing entries. Archived and awarded reserves grant no CSR." or self.descriptionText
+        self.description:SetText(description .. (self.summary.provisional and "\n* Provisional: unresolved raid changes may affect these points." or "")
             .. (self.actionError and ("\n|cffff5555" .. tostring(self.actionError) .. "|r") or ""))
         self:BuildNodes(); self:RefreshLayout()
     end

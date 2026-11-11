@@ -84,6 +84,7 @@ local function ArchivedHistory(value,statistic)
     if value==false then return true end
     if type(value)~="table" or not Text(value.id) or not Text(value.syncRaidId,300) or not Text(value.raidName)
         or not Optional(value.savedAt,"number") or not Optional(value.startedAt,"number") or not Optional(value.endedAt,"number") then return false end
+    if value.csrPolicy~=nil and not Raider.Services.CSR.ValidatePolicy(value.csrPolicy) then return false end
     local function Member(member)
         if type(member)~="table" or not Text(member.name,96) or not MemberTimes(member) then return false end
         if statistic then
@@ -99,10 +100,10 @@ end
 local function KnownKey(key)
     if type(key)=="string" and string.sub(key,1,8)=="archive:" then
         local field=string.sub(key,9)
-        return field=="raid:metadata" or field=="raid:loot-rules" or field=="saved:flags" or field=="saved:snapshot" or field=="saved:statistic"
+        return field=="raid:metadata" or field=="raid:loot-rules" or field=="raid:csr-policy" or field=="saved:flags" or field=="saved:snapshot" or field=="saved:statistic"
             or string.find(field,"^saved:member:") or string.find(field,"^csr:")
     end
-    return type(key)=="string" and (key=="raid:metadata" or key=="raid:seed" or key=="raid:lifecycle" or key=="raid:alias-decision" or key=="raid:save" or key=="raid:loot-rules"
+    return type(key)=="string" and (key=="raid:metadata" or key=="raid:seed" or key=="raid:lifecycle" or key=="raid:alias-decision" or key=="raid:save" or key=="raid:loot-rules" or key=="raid:csr-policy"
         or string.find(key,"^raid:session%-deleted:")
         or key=="saved:snapshot" or key=="saved:statistic" or key=="saved:flags" or key=="import:sr"
         or string.find(key,"^member:") or string.find(key,"^sr:") or string.find(key,"^loot:") or string.find(key,"^entitlement:")
@@ -210,6 +211,8 @@ function Replica.ValidateOperation(operation)
                 if not Fields(value,{attendanceEnabled="boolean",csrEnabled="boolean",statisticsEnabled="boolean"}) then return false,"invalid-save-options" end
             elseif key=="raid:save" then
                 if not Fields(value,{saveRaidStatistics="boolean",saveAttendance="boolean",saveCSR="boolean"}) then return false,"invalid-save-options" end
+            elseif key=="raid:csr-policy" then
+                if not Raider.Services.CSR.ValidatePolicy(value) then return false,"invalid-csr-policy" end
             elseif key=="raid:loot-rules" then
                 if type(value)~="table" then return false,"invalid-loot-rules" end
                 for rank,rule in pairs(value) do
@@ -638,6 +641,7 @@ function Replica.Create(options)
             modifiedAt=metadata.modifiedAt or metadata.savedAt or metadata.startedAt,
             duration=metadata.endedAt and metadata.startedAt and metadata.endedAt-metadata.startedAt or nil,
             members={},departedMembers={},lootRules=Copy(Record(id,"raid:loot-rules") or {}),
+            csrPolicy=assert(Raider.Services.CSR.CopyPolicy(Record(id,"raid:csr-policy"))),
             saveOptions=Copy(Record(id,"raid:save") or {}),_sessionDraft=true,nextLootRecordId=0}
         attendance.syncEnded=Record(id,"raid:lifecycle")=="ended" or nil
         local ambiguous={}
@@ -712,7 +716,7 @@ function Replica.Create(options)
         local statistic={id=metadata.id,syncRaidId=id,displayName=metadata.displayName,raidName=metadata.raidName,
             syncLifecycle=Record(id,"raid:lifecycle") or "active",syncSaved=Record(id,"saved:statistic")==true,
             createdAt=metadata.startedAt,startedAt=metadata.startedAt,endedAt=metadata.endedAt,savedAt=metadata.savedAt or metadata.startedAt,
-            modifiedAt=metadata.modifiedAt or metadata.savedAt or metadata.startedAt,members={},lootRules=Copy(attendance.lootRules),
+            modifiedAt=metadata.modifiedAt or metadata.savedAt or metadata.startedAt,members={},lootRules=Copy(attendance.lootRules),csrPolicy=Copy(attendance.csrPolicy),
             attendanceEnabled=flags.attendanceEnabled~=false,csrEnabled=flags.csrEnabled==true,
             statisticsEnabled=attendance.saveOptions.saveRaidStatistics~=false,csrArchived={},
             syncDisputed=attendance.syncDisputed,syncDisputedMembers=Copy(attendance.syncDisputedMembers)}
@@ -912,6 +916,8 @@ function Replica.Create(options)
                     end end
                 elseif field=="raid:loot-rules" and value then
                     if snapshot then snapshot.lootRules=Copy(value) end;if statistic then statistic.lootRules=Copy(value) end
+                elseif field=="raid:csr-policy" and value then
+                    if snapshot then snapshot.csrPolicy=Copy(value) end;if statistic then statistic.csrPolicy=Copy(value) end
                 elseif field=="saved:flags" and value and statistic then
                     statistic.attendanceEnabled=value.attendanceEnabled;statistic.csrEnabled=value.csrEnabled
                 elseif string.find(field,"^saved:member:") then
@@ -1006,7 +1012,7 @@ function Replica.Create(options)
             startedAt=attendance.sessionStartedAt,createdAt=attendance.createdAt,endedAt=attendance.endedAt,
             modifiedAt=attendance.modifiedAt,duration=attendance.duration,
             savedAt=attendance.lastSavedAt,updatedAt=attendance.lastSavedAt,members=Copy(attendance.members),departedMembers=Copy(attendance.departedMembers),
-            lootRules=Copy(attendance.lootRules),saveOptions=Copy(attendance.saveOptions),raidResId=attendance.softReserveImport.id or attendance.snapshotId,
+            lootRules=Copy(attendance.lootRules),csrPolicy=Copy(attendance.csrPolicy),saveOptions=Copy(attendance.saveOptions),raidResId=attendance.softReserveImport.id or attendance.snapshotId,
             srUrl=attendance.softReserveImport.url,rollForExport=attendance.softReserveImport.rollForExport,
             srCustomChanges=Copy(attendance.srCustomChanges),srCustomReview=Copy(attendance.softReserveImport.customReview),
             unmatched=Copy(attendance.softReserveImport.unmatchedReservations),source=attendance.softReserveImport.origin or "officer-sync"}

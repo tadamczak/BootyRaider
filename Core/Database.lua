@@ -207,6 +207,11 @@ local function InitializeDefaults(store)
     if BootyRaiderDB.csrShowClassIcon == nil then BootyRaiderDB.csrShowClassIcon = true end
     if BootyRaiderDB.csrUseClassColors == nil then BootyRaiderDB.csrUseClassColors = true end
     if BootyRaiderDB.csrHideSectionHeader == nil then BootyRaiderDB.csrHideSectionHeader = false end
+    if BootyRaiderDB.csrPolicy==nil then
+        local policy,failure=Raider.Services.CSR.CopyPolicy(nil)
+        assert(policy,failure);BootyRaiderDB.csrPolicy=policy
+    end
+    if BootyRaiderDB.csrApplyCurrentRulesToExisting==nil then BootyRaiderDB.csrApplyCurrentRulesToExisting=false end
     if BootyRaiderDB.raidStatsHideSectionHeader == nil then BootyRaiderDB.raidStatsHideSectionHeader = false end
     if BootyRaiderDB.raidStatsUseClassColors==nil then
         local previous=BootyRaiderDB.raidStatsSingleUseClassColors
@@ -323,9 +328,22 @@ function Database.SetSetting(key,value)
     end
     if not Database.OwnsField(key) then return nil,"This field belongs to another product." end
     local store=Database.Ensure();if not store then return nil end
+    if key=="csrPolicy" then
+        local policy,failure=Raider.Services.CSR.CopyPolicy(value)
+        if not policy then return nil,failure end
+        value=policy
+    elseif key=="csrApplyCurrentRulesToExisting" and value~=nil and type(value)~="boolean" then
+        return nil,"Choose whether current rules apply to existing CSR."
+    end
     store[key]=value
     if Raider.OnSettingChanged then Raider.OnSettingChanged(key) end
     return value
+end
+function Database.GetCSRPolicy()
+    local store=Database.Ensure()
+    local policy,failure=Raider.Services.CSR.CopyPolicy(store.csrPolicy)
+    if not policy then error(failure) end
+    return policy
 end
 -- Optional enrichment is a read-only shared client cache, never a dependency
 -- on BootyGuild persistence and never a prerequisite to starting a raid.

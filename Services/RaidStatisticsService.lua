@@ -33,6 +33,7 @@ function RaidStatistics.BuildEntry(attendance, saveOptions)
         attendanceEnabled = saveOptions.saveAttendance ~= false,
         csrEnabled = saveOptions.saveCSR == true,
         lootRules = Raider.Database.CopyLootRules(Raider.Database.EnsureRaidLootRules(attendance)),
+        csrPolicy = assert(Raider.Services.CSR.CopyPolicy(attendance.csrPolicy)),
     }
     local memberIndex, lootIndex, itemIndex, collectionIndex
     local includedNames = {}

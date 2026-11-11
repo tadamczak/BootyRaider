@@ -41,7 +41,7 @@ function Audit.Commit(record, kind, changes, detail, visible)
         local archived={}
         for _,change in ipairs(changes) do
             local key=change.key
-            if key=="raid:metadata" or key=="raid:loot-rules" or string.find(key,"^saved:") or string.find(key,"^csr:") then
+            if key=="raid:metadata" or key=="raid:loot-rules" or key=="raid:csr-policy" or string.find(key,"^saved:") or string.find(key,"^csr:") then
                 local entry={key="archive:"..key,value=change.value}
                 if change.deleted then entry.value=false end
                 table.insert(archived,entry)
@@ -213,6 +213,7 @@ function Audit.Start(attendance)
     table.insert(changes,{key="raid:metadata",value=Audit.Metadata(attendance)})
     table.insert(changes,{key="raid:lifecycle",value="active"})
     table.insert(changes,{key="raid:loot-rules",value=Raider.Database.CopyLootRules(Raider.Database.EnsureRaidLootRules(attendance))})
+    table.insert(changes,{key="raid:csr-policy",value=assert(Raider.Services.CSR.CopyPolicy(attendance.csrPolicy))})
     table.insert(changes,Recorder("active"))
     AppendEntitlements(changes,attendance)
     return Audit.Commit(attendance,"raid.start",changes,{subject=attendance.snapshotId or "",raidName=attendance.raidName})
@@ -440,6 +441,10 @@ function Audit.Save(attendance,entry,snapshot,endSession,copySource)
     if copySource or not raid then
         table.insert(changes,{key="raid:loot-rules",value=Copy(attendance.lootRules or {})})
     end
+    -- Settings affect new sessions; later saves/copies retain their captured policy.
+    if copySource or not raid or not raid.records["raid:csr-policy"] then
+        table.insert(changes,{key="raid:csr-policy",value=assert(Raider.Services.CSR.CopyPolicy(attendance.csrPolicy))})
+    end
     if endSession or copySource or not raid or not raid.records["raid:lifecycle"] then
         table.insert(changes,{key="raid:lifecycle",value=(endSession or attendance.syncEnded) and "ended" or "active"})
     end
@@ -497,6 +502,7 @@ function Audit.StartFromSnapshot(attendance)
     table.insert(changes,{key="raid:metadata",value=Audit.Metadata(attendance)})
     table.insert(changes,{key="raid:lifecycle",value="active"})
     table.insert(changes,{key="raid:loot-rules",value=Copy(attendance.lootRules or {})})
+    table.insert(changes,{key="raid:csr-policy",value=assert(Raider.Services.CSR.CopyPolicy(attendance.csrPolicy))})
     table.insert(changes,Recorder("active"))
     local ok,operation=Audit.Commit(attendance,"raid.start",changes,{subject=attendance.snapshotId})
     if ok then PublishLootIds(prepared) end

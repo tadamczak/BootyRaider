@@ -888,6 +888,7 @@ function RaidResService.BuildSnapshot(attendance)
     if not importInfo.id and not attendance.snapshotId then return nil end
     local snapshot = { version = 4, id = attendance.snapshotId or importInfo.id, raidResId = importInfo.id, srUrl = importInfo.url, rollForExport = importInfo.rollForExport, raidName = attendance.raidName, source = importInfo.origin or "raidres", startedAt = attendance.sessionStartedAt or attendance.scannedAt, savedAt = attendance.lastSavedAt, updatedAt = time(), assignedCount = 0, unmatched = {}, missingNames = {}, members = {}, nextLootRecordId = tonumber(attendance.nextLootRecordId) or 0 }
     snapshot.lootRules = Raider.Database.CopyLootRules(Raider.Database.EnsureRaidLootRules(attendance))
+    snapshot.csrPolicy = assert(Raider.Services.CSR.CopyPolicy(attendance.csrPolicy))
     snapshot.syncRaidId = attendance.syncRaidId
     snapshot.saveOptions = CopySaveOptions(attendance.saveOptions)
     snapshot.srCustomChanges = CopyChanges(attendance.srCustomChanges)
@@ -1002,6 +1003,7 @@ function RaidResService.RestoreSnapshot(snapshot,prepareOnly)
         addonVersion = Raider.version, scannedAt = snapshot.updatedAt, scannedAtText = snapshot.updatedAt and date("%Y-%m-%d %H:%M:%S", snapshot.updatedAt) or "", sessionStartedAt = snapshot.startedAt or snapshot.createdAt or snapshot.updatedAt, lastSavedAt = snapshot.savedAt or snapshot.updatedAt,
         raidName = snapshot.raidName, snapshotId = snapshot.id, updatedBy = UnitName("player"), members = members, departedMembers = departedMembers, nextLootRecordId = nextLootRecordId,
         lootRules = Raider.Database.CopyLootRules(snapshot.lootRules or Raider.Database.GetDefaultLootRules()),
+        csrPolicy = assert(Raider.Services.CSR.CopyPolicy(snapshot.csrPolicy)),
         saveOptions = CopySaveOptions(snapshot.saveOptions),
         createdAt = createdAt, modifiedAt = modifiedAt, duration = duration,
         endedAt = snapshot.endedAt, displayName = snapshot.displayName,

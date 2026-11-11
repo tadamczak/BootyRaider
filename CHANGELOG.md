@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0-dev.3 — 2026-11-11
+
+- Configure CSR points per rank and automatic archive days in settings.
+- Freeze rules for new raids, with a reversible option to apply current rules to existing CSR.
+- Share captured rules with officers and expose configured scoring through the standalone reader.
+
 ## 1.1.0-dev.2 — 2026-11-11
 
 - Keep integrated Raid-logo settings access when loading the shared CSR build into the client.

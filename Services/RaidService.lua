@@ -1391,6 +1391,7 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
         softReserveImport = preservePrevious and previousAttendance.softReserveImport or nil,
         srCustomChanges = preservePrevious and previousAttendance.srCustomChanges or nil,
         lootRules = preservePrevious and previousAttendance.lootRules or nil,
+        csrPolicy = preservePrevious and previousAttendance.csrPolicy or nil,
         saveOptions = preservePrevious and previousAttendance.saveOptions or nil,
         createdAt = preservePrevious and previousAttendance.createdAt or nil,
         modifiedAt = preservePrevious and previousAttendance.modifiedAt or nil,

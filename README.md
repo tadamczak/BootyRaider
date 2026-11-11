@@ -16,6 +16,8 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Soft Reserve import, manual edits and item names without links.
 - Raid Stats and CSR points from saved, ended raids.
 - CSR can be read outside WoW from existing saved data using the shared Lua calculation.
+- Configure rank points and archive days in **Settings → BootyRaider → Addon UI → CSR → Rules**.
+- New raids retain their rules; **Apply current rules to existing CSR** temporarily recalculates history.
 - CSR includes archived and awarded history by default; awarded entries have no expiry countdown.
 - Automatic officer synchronization, session recovery and Raid Log.
 
