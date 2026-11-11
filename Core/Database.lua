@@ -3,6 +3,9 @@ local Raider = BootyRaider
 Raider.Database = Raider.Database or {}
 local Database = Raider.Database
 
+-- Retired panel expansion flags have no reader in the current settings UI.
+local retiredSettings = {raidGeneralExpanded=true,raidLayoutExpanded=true,raidLeaderExpanded=true,raidLootExpanded=true}
+
 local function SameValue(left, right)
     if type(left) ~= type(right) then return false end
     if type(left) ~= "table" then return left == right end
@@ -142,6 +145,7 @@ end
 
 local function InitializeDefaults(store)
     BootyRaiderDB = store
+    for key in pairs(retiredSettings) do store[key] = nil end
     if store.raidJournalDataVersion ~= 1 then
         -- These pre-journal raid/CSR records are disposable test data by request.
         -- Settings/profile preferences are deliberately outside this reset.
@@ -297,7 +301,7 @@ local ownedExact = {
     softReserveHistory=true, presentation=true, raidLootRulesVersion=true, hideMinimapIcon=true,
 }
 function Database.OwnsField(key)
-    return type(key)=="string" and (ownedExact[key] or legacyOwnedKeys[key] or string.find(key,"^raid")
+    return type(key)=="string" and not retiredSettings[key] and (ownedExact[key] or legacyOwnedKeys[key] or string.find(key,"^raid")
         or string.find(key,"^nativeRaid") or string.find(key,"^lm") or string.find(key,"^lootMaster") or string.find(key,"^csr")) and true or false
 end
 function Database.OwnsLegacyField(key)

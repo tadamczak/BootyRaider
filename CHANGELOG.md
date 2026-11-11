@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0-dev.8 — 2026-11-11
+
+- Remove unused settings-panel flags while retaining raid history, CSR and synchronization state.
+
+
 ## 1.1.0-dev.7 — 2026-11-11
 
 - Fix repeated CSR/Stats refresh and cached item icons on clients without extensions.
