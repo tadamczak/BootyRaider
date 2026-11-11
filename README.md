@@ -6,6 +6,8 @@ Raid and loot management for **WoW 1.12**. Works standalone or inside **BootySui
 
 ## Features
 
+With the integrated Raid tab and **Use Booty logo** enabled, click the logo to open settings in standalone mode or BootySuite.
+
 - Raid sessions, attendance and loot history, including players who leave early.
 - Loot Master tools and MS, OS, Tmog, Reycoin and SR rolls.
 - Editable raid auto-loot presets; default inclusions cover MC cores and BWL Elementium Ore.

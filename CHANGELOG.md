@@ -1,10 +1,18 @@
 # Changelog
 
+## 1.1.0-dev.2 — 2026-11-11
+
+- Keep integrated Raid-logo settings access when loading the shared CSR build into the client.
+
 ## 1.1.0-dev.1 — 2026-11-11
 
 - Read CSR outside WoW using the same standalone Lua module and existing SavedVariables.
 - Keep CSR points consistent when hiding archived/awarded history; validate and deduplicate saved raid inputs.
 - Include source dates, archive reasons and award provenance; cache per-raid item associations for saved edits.
+
+## 1.0.5-dev.1 — 2026-11-11
+
+- Open settings by clicking the Booty logo in the integrated Raid tab; restore normal portrait interaction when the logo or replacement is disabled.
 
 ## 1.0.4 — 2026-11-08
 

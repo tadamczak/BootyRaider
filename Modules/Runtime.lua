@@ -413,6 +413,7 @@ function Runtime.Initialize(host)
     Runtime.nativeRaidTab=Raider.Modules.NativeRaidTab.Create({
         isEnabled=function() return Raider.active and not Runtime.stoppingNativeContent and Raider.Database.GetSetting("useBootyRaidTab") end,
         ensureDatabase=Raider.Database.Ensure,openRaidInfo=Raider.Modules.RaidInfo.Toggle,closeRaidInfo=Raider.Modules.RaidInfo.CloseOwned,
+        openSettings=function() if Runtime.host and Runtime.host.OpenSettings then return Runtime.host.OpenSettings() end end,
     })
     Runtime.events=Runtime.events or UI.CreateContainer("BootyRaiderEvents",UIParent)
     for _,name in ipairs(eventNames) do Runtime.events:RegisterEvent(name) end
