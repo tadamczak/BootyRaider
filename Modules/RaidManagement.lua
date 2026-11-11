@@ -1709,7 +1709,8 @@ end
 function RaidManagement.PrepareListMembers(page, target, data, query, selectedClasses, selectedRanks, selectedName)
     local members = page.participantRows or {};page.participantRows = members
     local names = page.participantNames or {};page.participantNames = names
-    for key in pairs(members) do members[key] = nil end
+    -- Stock Lua 5.0 retains the length set by table.insert after nil assignments.
+    for index=table.getn(members),1,-1 do table.remove(members,index) end
     for key in pairs(names) do names[key] = nil end
     for collectionIndex = 1, 2 do
         local source = data and (collectionIndex == 1 and data.members or data.departedMembers)

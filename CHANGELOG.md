@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-dev.6 — 2026-11-11
+
+- Fix SR import and repeated roster refreshes on stock Lua 5.0 clients.
+
 ## 1.1.0-dev.5 — 2026-11-11
 
 - Recover current raid data before downloading earlier actions.
