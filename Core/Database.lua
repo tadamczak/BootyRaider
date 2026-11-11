@@ -509,35 +509,14 @@ function Database.StoreRaidStatistic(entry)
     return true
 end
 
+-- Strict reading is shared with external consumers. Only expensive member/item
+-- validation is cached for unchanged published records and publication revisions.
+local csrMemberValidation = setmetatable({}, {__mode="k"})
 function Database.GetRaidStatistics()
     Database.Ensure()
-    local result = {}
-    local history = BootyRaiderDB.raidStatistics
-    if not history or type(history.order) ~= "table" or type(history.raids) ~= "table" then return result end
-    local index, defaults = nil, BootyRaiderDB.lootRulesByRank
-    for index = 1, table.getn(history.order) do
-        local entry = history.raids[history.order[index]]
-        if entry then
-            local lifecycle,saved
-            -- Readers share the replica's publication boundary: a partially
-            -- replayed lifecycle must not hide an already published raid/CSR.
-            local pending=entry.syncRaidId and BootyRaiderDB.raidSyncProjectionPending and BootyRaiderDB.raidSyncProjectionPending[entry.syncRaidId]
-            if entry.syncRaidId and not pending and BootyRaiderDB.raidJournal and BootyRaiderDB.raidJournal.raids[entry.syncRaidId] then
-                local records=BootyRaiderDB.raidJournal.raids[entry.syncRaidId].records
-                local record,stored=records["raid:lifecycle"],records["saved:statistic"]
-                lifecycle=record and not record.deleted and not record.pendingCheckpoint and record.value or false
-                saved=stored and not stored.deleted and not stored.pendingCheckpoint and stored.value==true or false
-                local replica=Raider.Runtime and Raider.Runtime.replica
-                local info=replica and replica.IsSessionDeleted and replica.IsSessionDeleted(entry.syncRaidId)
-                    and replica.GetRaidInfo and replica.GetRaidInfo(entry.syncRaidId)
-                if info and info.savedLifecycle then lifecycle=info.savedLifecycle end
-                entry.syncLifecycle,entry.syncSaved=lifecycle,saved
-            end
-            if Raider.Services.CSR.IsSavedAndEnded(entry,lifecycle,saved) then
-                FreezeLootRules(entry, defaults);result[table.getn(result)+1]=entry
-            end
-        end
-    end
+    local incremental = Raider.Services.RaidCSR
+    local result, failure = Raider.Services.CSR.ReadDatabase(BootyRaiderDB, csrMemberValidation, incremental and incremental.GetRevision)
+    if not result then error("Cannot read saved raids [" .. failure.code .. "] " .. failure.path .. ": " .. failure.message) end
     return result
 end
 

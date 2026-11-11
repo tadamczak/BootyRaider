@@ -1,23 +1,8 @@
 local Reference = {}
 BootyRaider.Services.ItemReference = Reference
 
-function Reference.NormalizeName(value)
-    if type(value) ~= "string" or string.find(value, "[%c|]") then return nil end
-    local name = string.gsub(value, "%s+", " ")
-    name = string.gsub(string.gsub(name, "^ +", ""), " +$", "")
-    if name == "" or string.len(name) > 120 or tonumber(name) or string.find(name, "^item:") then return nil end
-    return name
-end
-
-function Reference.Id(value)
-    local id = tonumber(value)
-    if not id and type(value) == "string" then
-        local _, _, matched = string.find(value, "^item:(%d+)")
-        if not matched then _, _, matched = string.find(value, "|Hitem:(%d+)") end
-        id = tonumber(matched)
-    end
-    if id and id > 0 and id == math.floor(id) then return id end
-end
+function Reference.NormalizeName(value) return BootyRaider.Services.CSR.NormalizeName(value) end
+function Reference.Id(value) return BootyRaider.Services.CSR.Id(value) end
 
 function Reference.Name(value)
     if type(value) == "string" then

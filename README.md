@@ -13,6 +13,7 @@ Raid and loot management for **WoW 1.12**. Works standalone or inside **BootySui
 - Tmog uses equipment slots, including all main-hand, off-hand and ranged items.
 - Soft Reserve import, manual edits and item names without links.
 - Raid Stats and CSR points from saved, ended raids.
+- CSR can be read outside WoW from existing saved data using the shared Lua calculation.
 - CSR includes archived and awarded history by default; awarded entries have no expiry countdown.
 - Automatic officer synchronization, session recovery and Raid Log.
 

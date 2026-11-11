@@ -4,8 +4,6 @@ Raider.Services = Raider.Services or {}
 local RankPolicy = {}
 Raider.Services.RankPolicy = RankPolicy
 
-local lootAliases = { ["officer wukong"] = "chimp", ["chimp banker"] = "chimp" }
-local lootRanks = { macaque = true, guest = true, alt = true, baboon = true, chimp = true, silverback = true }
 local guildRanks = { "Mukla", "Officer Wukong", "Silverback", "Chimp", "Baboon", "Alt", "Guest", "Macaque" }
 
 function RankPolicy.GetGuildRanks()
@@ -13,9 +11,7 @@ function RankPolicy.GetGuildRanks()
 end
 
 -- Exact names only: callers retain their own empty/default and raw-rank policy.
-function RankPolicy.GetLootAlias(value)
-    return lootAliases[string.lower(tostring(value or ""))]
-end
+function RankPolicy.GetLootAlias(value) return BootyRaider.Services.CSR.GetLootAlias(value) end
 
 function RankPolicy.GetDisplayName(value)
     if string.lower(tostring(value or "")) == "officer wukong" then return "Officer (Chimp)" end
@@ -23,13 +19,7 @@ function RankPolicy.GetDisplayName(value)
 end
 
 -- CSR historically accepts the first known alphabetic token in a saved rank.
-function RankPolicy.FindLootRank(value)
-    local word
-    for word in string.gfind(string.lower(tostring(value or "")), "%a+") do
-        if lootRanks[word] then return word end
-    end
-    return nil
-end
+function RankPolicy.FindLootRank(value) return BootyRaider.Services.CSR.FindLootRank(value) end
 
 -- History controls use current guild authority, never a raid role or the rank
 -- frozen in a historical member record. An invalidated directory fails closed.

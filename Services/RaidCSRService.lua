@@ -1,12 +1,12 @@
 local Raider = BootyRaider
 local Service = {}
 Raider.Services.RaidCSR = Service
-local WINDOW = 60 * 24 * 60 * 60
-local known = { ["Blackwing Lair"]=true,["Molten Core"]=true,["Onyxia's Lair"]=true,["Karazhan10"]=true,["Zul'Gurub"]=true,["Other"]=true }
+local WINDOW = Raider.Services.CSR.WINDOW_SECONDS
+local known = Raider.Services.CSR.KNOWN_RAIDS
 local changes, sequence, generation = {}, 0, 1
-local stats = {builds=0,recomputedPlayers=0,indexBuilds=0,cacheHits=0}
+local stats = {builds=0,recomputedPlayers=0,indexBuilds=0,cacheHits=0,raidIndexes=0}
 local function Name(value) return string.lower(tostring(value or "")) end
-local function Date(entry) return tonumber(entry.createdAt) or tonumber(entry.startedAt) or tonumber(entry.savedAt) or tonumber(entry.completedAt) or 0 end
+local Date = Raider.Services.CSR.GetRaidCreatedAt
 local function Same(left,right)
     for key,value in pairs(left or {}) do if not right or right[key]~=value then return false end end
     for key,value in pairs(right or {}) do if not left or left[key]~=value then return false end end
@@ -26,6 +26,10 @@ function Service.Invalidate(raidId,names)
             if value~=false then change.names[Name(name)]=sequence end
         end
     end
+end
+-- Publication revision also invalidates cached validation of saved members.
+function Service.GetRevision(id)
+    return generation, id and changes[id] and changes[id].revision or 0
 end
 function Service.Reset()
     changes={};sequence=0;generation=generation+1
@@ -57,7 +61,7 @@ local function Inputs(cache,name)
     return entries
 end
 local function Order(cache,now,selected,archives,awards)
-    local ordered={};cache.expiry=nil;cache.future=nil
+    local ordered={};cache.identityEntries={};cache.expiry=nil;cache.future=nil
     for _,source in pairs(cache.raids) do
         local entry=source.entry
         local at=Date(entry)
@@ -65,9 +69,12 @@ local function Order(cache,now,selected,archives,awards)
         local filter=known[raidName] and raidName or "Other"
         if Raider.Services.CSR.IsSavedAndEnded(entry) and entry.csrEnabled==true and (not selected or selected[filter]) then
             if at>now then cache.future=math.min(cache.future or at,at)
-            elseif archives or awards or at>=now-WINDOW then
-                table.insert(ordered,entry)
-                if at+WINDOW>=now then cache.expiry=math.min(cache.expiry or at+WINDOW,at+WINDOW) end
+            else
+                table.insert(cache.identityEntries,entry)
+                if archives or awards or at>=now-WINDOW then
+                    table.insert(ordered,entry)
+                    if at+WINDOW>=now then cache.expiry=math.min(cache.expiry or at+WINDOW,at+WINDOW) end
+                end
             end
         end
     end
@@ -129,7 +136,9 @@ function Service.BuildSummary(entries,rules,currentTime,target,rosterData,select
                     for name in pairs(previous.members) do if not members[name] then dirty[name]=true end end
                     for name in pairs(members) do if not previous.members[name] then dirty[name]=true end end
                 end
-                cache.raids[id]={entry=entry,members=members,revision=revision}
+                local itemNames, itemLabels = baseline.BuildItemIndex({entry})
+                stats.raidIndexes=stats.raidIndexes+1
+                cache.raids[id]={entry=entry,members=members,revision=revision,itemNames=itemNames,itemLabels=itemLabels}
             end
         end
     end
@@ -138,7 +147,11 @@ function Service.BuildSummary(entries,rules,currentTime,target,rosterData,select
     end
     if changed then
         Order(cache,now,selectedRaids,archives,awards)
-        local nameIds,labels=baseline.BuildItemIndex(cache.ordered)
+        local nameIds,labels={},{}
+        for _,entry in ipairs(cache.identityEntries) do
+            local source=cache.raids[entry.syncRaidId]
+            baseline.MergeItemIndex(nameIds,labels,source.itemNames,source.itemLabels)
+        end
         stats.indexBuilds=stats.indexBuilds+1
         if not Same(cache.nameIds,nameIds) then all=true end
         if not Same(cache.labels,labels) then
@@ -186,7 +199,7 @@ function Service.BuildSummary(entries,rules,currentTime,target,rosterData,select
     end
     table.sort(summary.players,SortPlayers)
     summary.orderedScratch=cache.ordered
-    summary.cutoff=now-WINDOW;summary.now=now;summary.showArchived=archives;summary.showAwarded=awards;summary.pointsPerItem=10
+    summary.cutoff=now-WINDOW;summary.now=now;summary.showArchived=archives;summary.showAwarded=awards;summary.pointsPerItem=baseline.POINTS_PER_ITEM
     summary.rosterLootRanks=nil
     return summary
 end
