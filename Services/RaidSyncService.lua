@@ -1,6 +1,6 @@
 local Raider=BootyRaider
 Raider.Services=Raider.Services or {}
-local Sync={PREFIX="BRSYNC1",protocol=6,policy=4}
+local Sync={PREFIX="BRSYNC1",protocol=7,policy=4}
 Raider.Services.RaidSync=Sync
 -- Accommodate one incoming stream per supported peer while retaining the
 -- aggregate byte cap and incremental single-job codec budget.
@@ -669,7 +669,7 @@ function Sync.New(options)
                 self.stats.applied=self.stats.applied+1
                 self.importCounts=self.importCounts or {};self.importCounts[operation.raidId]=(self.importCounts[operation.raidId] or 0)+1
                 if reason=="conflict" then self.stats.conflicts=self.stats.conflicts+1 end
-                if options.onApply and reason~="checkpoint-marker" and reason~="history-hydrated" then options.onApply(operation,reason,peer.name,self.scope) end
+                if options.onApply and reason~="checkpoint-marker" and reason~="history-hydrated" and reason~="session-retired" then options.onApply(operation,reason,peer.name,self.scope) end
                 -- The supplying officer already has this operation. Advertise
                 -- the received range once to other peers, not back to its source
                 -- after every operation (which would trigger inventory echoes).

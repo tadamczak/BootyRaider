@@ -69,9 +69,9 @@ local function HasWork()
     return changed or statusChanged or lootRefreshAt or rosterAt or MaintenanceReady() or runtime and runtime.replica and runtime.replica.HasWork()
         or runtime and runtime.raidSync and runtime.raidSync:HasWork()
 end
-local function QueueMaintenance(id)
+local function QueueMaintenance(id,initial)
     local journal=BootyRaiderDB.raidJournal;local raid=journal and journal.raids[id]
-    if raid and table.getn(raid.operationIds or {})>=(compactedAt[id] or 0)+128 then maintenance[id]=true;maintenanceArmed=true end
+    if raid and (initial or table.getn(raid.operationIds or {})>=(compactedAt[id] or 0)+128) then maintenance[id]=true;maintenanceArmed=true end
 end
 local function ArmMaintenance()
     for id in pairs(waitingConfirmation) do maintenance[id]=true;waitingConfirmation[id]=nil end
@@ -81,7 +81,7 @@ local function CompactOne()
     if not MaintenanceReady() then return end
     if maintenanceSeed then
         local id=next(maintenanceSeed,maintenanceCursor);maintenanceCursor=id
-        if id then QueueMaintenance(id) else maintenanceSeed=nil;maintenanceCursor=nil end
+        if id then QueueMaintenance(id,true) else maintenanceSeed=nil;maintenanceCursor=nil end
         return
     end
     local id=maintenanceJob and maintenanceJob.raidId or next(maintenance)
@@ -89,22 +89,37 @@ local function CompactOne()
     local journal=Raider.Services.RaidJournal
     if not maintenanceJob then
         local reason
-        maintenanceJob,reason=journal.BeginCompaction(BootyRaiderDB,id,runtime.raidSync and runtime.raidSync:GetConfirmedFrontiers(id))
+        local archive=Raider.Services.RaidArchive
+        if archive then
+            maintenanceJob,reason=archive.Begin(BootyRaiderDB,id,type(time)=="function" and time() or 0)
+            if not maintenanceJob and reason=="archive-unchanged" then
+                maintenance[id]=nil
+                local raid=BootyRaiderDB.raidJournal.raids[id];compactedAt[id]=raid and table.getn(raid.operationIds or {}) or 0
+                return
+            end
+        end
+        if not maintenanceJob then maintenanceJob,reason=journal.BeginCompaction(BootyRaiderDB,id,runtime.raidSync and runtime.raidSync:GetConfirmedFrontiers(id)) end
         if not maintenanceJob then
             maintenance[id]=nil
             if reason~="compaction-catchup-pending" and reason~="compaction-reconciliation-pending" then runtime.Print("Raid checkpoint: "..tostring(reason)) end
             return
         end
     end
-    local done,report,reason=journal.StepCompaction(maintenanceJob,8)
+    local retaining=maintenanceJob.retention
+    local done,report,reason
+    if retaining then done,report,reason=maintenanceJob:Step(8) else done,report,reason=journal.StepCompaction(maintenanceJob,8) end
+    if done and retaining and (reason=="archive-too-recent" or reason=="archive-source-incomplete") then
+        maintenanceJob=journal.BeginCompaction(BootyRaiderDB,id,runtime.raidSync and runtime.raidSync:GetConfirmedFrontiers(id));return
+    end
     if not done then return end
     maintenanceJob=nil
-    if reason=="compaction-source-changed" then return end -- retry current state after a live mutation
+    if reason=="compaction-source-changed" or reason=="archive-source-changed" then return end -- retry current state after a live mutation
     maintenance[id]=nil
     if reason then runtime.Print("Raid checkpoint: "..tostring(reason));return end
     local state=BootyRaiderDB.raidJournal;local raid=state and state.raids[id]
     compactedAt[id]=raid and table.getn(raid.operationIds or {}) or 0
     if (report.pendingConfirmation or 0)>0 then waitingConfirmation[id]=true end
+    if retaining and report.deleted and runtime.raidSync then runtime.raidSync:NotifyChanged(id) end
 end
 local function HiddenRecording()
     if not runtime or not runtime.replica or not LocalAuthority() then return false end

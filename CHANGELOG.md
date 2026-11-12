@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-dev.1 — 2026-11-12
+
+- Retire old technical raid history after seven unchanged days while retaining saved raids, SR/CSR and officer actions.
+- Relay complete recovery checkpoints and permanently retire deleted unsaved sessions.
+- New journal storage and sync protocol require matching updated clients; existing data upgrades without a reset.
+
 ## 1.1.0-dev.9 — 2026-11-11
 
 - Compact superseded automatic loot updates without waiting for another officer.

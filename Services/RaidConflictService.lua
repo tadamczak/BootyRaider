@@ -11,7 +11,7 @@ local deletedRaids=setmetatable({}, {__mode="k"})
 local deferred=setmetatable({}, {__mode="k"})
 local function Operation(state,id)
     local actual=state.operations[id]
-    return actual and not actual.compacted and actual or state.bootstrapAnchors and state.bootstrapAnchors[id] or actual
+    return actual and not actual.compacted and actual or state.bootstrapAnchors and state.bootstrapAnchors[id] or actual or Raider.Services.RaidArchive and Raider.Services.RaidArchive.Lookup(state,id)
 end
 function C.RememberBase(state,id,key,value,deleted)
     local cache=compactBases[state] or {};compactBases[state]=cache
@@ -49,6 +49,7 @@ local function Record(state,key,id)
         local cache=compactBases[state]
         local operation=Operation(state,id);local raid=operation and state.raids[operation.raidId]
         return cache and cache[id] and cache[id][key] or raid and raid.bootstrapBases and raid.bootstrapBases[id] and raid.bootstrapBases[id][key]
+            or raid and raid.archiveValues and raid.archiveValues[id] and raid.archiveValues[id][key]
             or {revision=id,deleted=change.deleted,pendingCheckpoint=not change.deleted and true or nil}
     end
     return change and {revision=id,value=change.value,deleted=change.deleted} or nil
@@ -63,7 +64,7 @@ local function AuditIndex(state,raid)
     -- sibling's explicit choice remains authoritative for their shared parents.
     local ordered,visited={},{}
     for _,root in ipairs(raid.operationIds or {}) do
-        local rootOperation=Operation(state,root)
+        local rootOperation=state.operations[root] or state.bootstrapAnchors and state.bootstrapAnchors[root]
         if rootOperation and rootOperation.resolution then
             local stack={{id=root}}
             while table.getn(stack)>0 do
@@ -439,7 +440,10 @@ local function AuditJob(state,raid,conflicts,operationIds)
             else
                 local id=operationIds[self.index];self.index=self.index+1
                 if not id then self.phase="apply";self.index=table.getn(self.ordered)
-                elseif Operation(state,id) and Operation(state,id).resolution then table.insert(self.stack,{id=id}) end
+                else
+                    local operation=state.operations[id] or state.bootstrapAnchors and state.bootstrapAnchors[id]
+                    if operation and operation.resolution then table.insert(self.stack,{id=id}) end
+                end
             end
         elseif self.phase=="equal" then
             local done,same=self.equal:Step()

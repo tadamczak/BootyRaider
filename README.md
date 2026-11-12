@@ -20,7 +20,8 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - New raids retain their rules; **Apply current rules to existing CSR** temporarily recalculates history.
 - CSR includes archived and awarded history by default; awarded entries have no expiry countdown.
 - Automatic officer synchronization, session recovery and Raid Log.
-- Old automatic loot updates are compacted outside raids and combat; saved history and CSR remain available.
+- After seven unchanged days, completed raids use smaller technical history; saved raids, SR/CSR and officer actions remain available.
+- Deleted unsaved sessions keep a small permanent deletion marker. Cleanup runs outside raids and combat.
 - Recover current raid data first; earlier actions download in the background outside raids.
 - Live changes take priority and are shared with connected officers without a separate payload copy per recipient.
 
@@ -29,7 +30,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Install **[BootyLib](https://github.com/tadamczak/BootyLib)** and **BootyRaider** in `Interface/AddOns`.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
-- All synchronizing officers should use matching versions.
+- All synchronizing officers must use matching versions. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.
 
 ## Commands
 
