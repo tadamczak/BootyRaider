@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0-dev.2 — 2026-11-26
+
+- Keep other raid sync indexes ready when installing a checkpoint or retiring a deleted session.
+
 ## 2.0.0-dev.1 — 2026-11-12
 
 - Retire old technical raid history after seven unchanged days while retaining saved raids, SR/CSR and officer actions.

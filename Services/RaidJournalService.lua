@@ -341,6 +341,9 @@ end
 local syncIndexes=setmetatable({}, {__mode="k"})
 local emptyInventory={}
 local function GroupKey(raidId,origin) return raidId.."\031"..origin end
+local function NewSyncIndex()
+    return {groups={},order={},raids={},raidSummaries={}}
+end
 local function InsertIndex(index,operation)
     local key=GroupKey(operation.raidId,operation.origin)
     local group=index.groups[key]
@@ -369,7 +372,7 @@ end
 local function SyncIndex(state)
     local index=syncIndexes[state]
     if not index then
-        index={groups={},order={},raids={},raidSummaries={}};syncIndexes[state]=index
+        index=NewSyncIndex();syncIndexes[state]=index
         for _,operation in pairs(state.operations) do InsertIndex(index,operation) end
         for raidId,raid in pairs(state.raids) do
             local archive=raid.archive
@@ -378,7 +381,40 @@ local function SyncIndex(state)
     end
     return index
 end
-function Journal.ResetSyncIndex(state) syncIndexes[state]=nil;operationEpochs[state]=(operationEpochs[state] or 0)+1 end
+local function ReplaceRaidSyncIndex(state,raidId,replacement)
+    operationEpochs[state]=(operationEpochs[state] or 0)+1
+    local index=syncIndexes[state]
+    if not index then return end
+    local oldGroups=index.raids[raidId]
+    if oldGroups then
+        for _,key in ipairs(oldGroups) do index.groups[key]=nil end
+        local write=1
+        local count=table.getn(index.order)
+        for read=1,count do
+            local key=index.order[read]
+            if index.groups[key] then index.order[write]=key;write=write+1 end
+        end
+        for position=count,write,-1 do table.remove(index.order,position) end
+    end
+    local newGroups=replacement.raids[raidId]
+    index.raids[raidId]=newGroups
+    for _,key in ipairs(newGroups or emptyInventory) do
+        index.groups[key]=replacement.groups[key]
+        table.insert(index.order,key)
+    end
+    if newGroups then table.sort(index.order) end
+    -- A whole-inventory page needs the new coverage. Other raids' immutable
+    -- per-raid coverage remains valid and ready for a live request.
+    index.summary=nil;index.logicalInventory=nil;index.raidSummaries[raidId]=nil
+    if index.logicalSummaries then index.logicalSummaries[raidId]=nil end
+end
+function Journal.IndexRetiredRaid(state,raidId,operationIds)
+    local replacement=NewSyncIndex()
+    if syncIndexes[state] then
+        for _,id in ipairs(operationIds) do InsertIndex(replacement,state.operations[id]) end
+    end
+    ReplaceRaidSyncIndex(state,raidId,replacement)
+end
 function Journal.IndexOperation(state,operation)
     operationEpochs[state]=(operationEpochs[state] or 0)+1
     local index=syncIndexes[state];if index then InsertIndex(index,operation) end
@@ -1414,6 +1450,7 @@ function Journal.BeginStateImport(db,manifest,options)
     local historyIds,historySeen,archiveValues,allOperations={},{},{},{}
     local archive=header.retained and Raider.Services.RaidArchive.New(header.retainedAt)
     local archiveMaps=archive and Raider.Services.RaidArchive.Maps()
+    local retainedIndex=header.retained and NewSyncIndex()
     if archive then archive.raidId=header.raidId;staged.archive=archive;staged.archiveValues=archiveValues end
     if header.retired then staged.tombstone=true;staged.retiredAt=header.retainedAt;staged.archive=nil;staged.archiveValues=nil end
     local epoch=Journal.GetOperationEpoch(state)
@@ -1635,6 +1672,7 @@ function Journal.BeginStateImport(db,manifest,options)
                 elseif header.retained then
                     if operation.compacted then Raider.Services.RaidArchive.Encode(archive,archiveMaps,operation,operation)
                     else allOperations[id]=operation end
+                    InsertIndex(retainedIndex,operation)
                 elseif not state.operations[id] or state.operations[id].compacted then allAnchors[id]=operation end
             else
                 if header.retired and not policy.deleted then return true,nil,"invalid-retired-session" end
@@ -1645,7 +1683,8 @@ function Journal.BeginStateImport(db,manifest,options)
                 staged.bootstrapMissingOperations=missingCount;staged.bootstrapLatest=latest and latest.id
                 state.bootstrapAnchors=allAnchors;state.bootstrapAnchorRevision=anchorRevision+1
                 state.raids[header.raidId]=staged
-                syncIndexes[state]=nil
+                if header.retained then ReplaceRaidSyncIndex(state,header.raidId,retainedIndex)
+                else syncIndexes[state]=nil end
                 if conflicts then conflicts.InstallState(state,staged,policy) end
                 self.result={raidId=header.raidId,token=header.token,historyComplete=missingCount==0}
                 return true,self.result

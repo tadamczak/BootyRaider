@@ -179,7 +179,7 @@ function A.Begin(db,id,now)
                         if operations[key].audit then table.insert(small.log,key);small.logRevision=small.logRevision+1 end
                     end
                     state.raids[id]=small;Raider.Services.RaidConflict.InstallState(state,small,{deleted=true,multi=0});self.report.deleted=true
-                    A.Invalidate(state);J.ResetSyncIndex(state)
+                    A.Invalidate(state);J.IndexRetiredRaid(state,id,tombstoneOrder)
                 elseif next(archive.entries) then raid.archive=archive;archive.createdAt=now end
                 return true,self.report
             end
