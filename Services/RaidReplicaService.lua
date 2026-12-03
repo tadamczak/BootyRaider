@@ -1853,7 +1853,7 @@ function Replica.Create(options)
         local value=prepared[id];local attendance=api.GetPreparedProjection(id)
         if attendance and value.snapshot then
             local job=NewBuild(id);job.attendance=value.attendance;job.statistic=value.statistic;job.snapshot=value.snapshot;job.conflicts=state.conflictCache and state.conflictCache[id] or {};job.complete=true;job.snapshotOnly=true
-            jobs[id]=job;state.dirty[id]=true;if options.wake then options.wake() end;return true,"pending"
+            jobs[id]=job;state.pendingList=nil;state.dirty[id]=true;if options.wake then options.wake() end;return true,"pending"
         end
         local ok,reason=api.BeginProjection(id)
         if not ok then snapshotRequests[id]=nil;return false,reason end
@@ -2018,7 +2018,7 @@ function Replica.Create(options)
         local value=prepared[id];local attendance=api.GetPreparedProjection(id)
         if attendance then
             local job=NewBuild(id);job.attendance=value.attendance;job.statistic=value.statistic;job.snapshot=value.snapshot;job.conflicts=state.conflictCache and state.conflictCache[id] or {};job.complete=true;job.recoveryOnly=true
-            jobs[id]=job;state.dirty[id]=true;if options.wake then options.wake() end;return true,"pending"
+            jobs[id]=job;state.pendingList=nil;state.dirty[id]=true;if options.wake then options.wake() end;return true,"pending"
         end
         jobs[id]=nil;local ok,message=api.BeginProjection(id)
         if not ok then recoveries[id]=nil;return false,message end

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-dev.3 — 2026-12-03
+
+- Keep Save Raid usable while the current session is recording and updating.
+- Complete pending raid resumes and saved snapshot loads after reload.
+- Allow the Raid ID of a deleted session and snapshot to be reused. Retained statistics keep their saved ID.
+
 ## 2.0.0-dev.2 — 2026-11-26
 
 - Keep other raid sync indexes ready when installing a checkpoint or retiring a deleted session.

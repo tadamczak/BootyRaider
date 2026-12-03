@@ -4446,7 +4446,9 @@ function RaidManagement.AttachActionHandlers(options)
         if StopEndedTransition() then return end
         local raidId=string.gsub(tostring(saveDialog.raidId:GetText() or ""),"^%s+","");raidId=string.gsub(raidId,"%s+$","")
         if raidId=="" then saveDialog.error:SetText("Raid ID is required.");saveDialog.error:Show();return end
-        if options.getAttendance() ~= saveDialog.attendanceOwner then SaveFailure("The active raid changed. Reopen Save Raid before saving."); return end
+        if not Raider.Services.RaidSession.IsSameRecording(saveDialog.attendanceOwner, options.getAttendance()) then
+            SaveFailure("The active raid changed. Reopen Save Raid before saving."); return
+        end
         local saveStatistics = saveDialog.statistics:GetChecked() and true or false
         local saveAttendance = saveStatistics and saveDialog.attendance:GetChecked() and true or false
         local saveCSR = saveDialog.csr:GetChecked() and true or false

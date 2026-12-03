@@ -6,6 +6,7 @@ Raider.Services.RaidSession = RaidSession
 
 local Session = {}
 Session.__index = Session
+local maxRaidIdBytes = 80
 local presetKeys = {"lmAutoLootExceptions", "lmAutoLootPresets", "lmAutoLootInclusions", "lmAutoLootInclusionPresets"}
 
 -- Dependencies are domain adapters, never UI objects or session flag owners.
@@ -14,9 +15,33 @@ function RaidSession.Create(dependencies)
     return setmetatable({ dependencies = dependencies }, Session)
 end
 
+function RaidSession.IsSameRecording(previous, current)
+    if not previous or not current then return false end
+    local syncRaidId = previous.syncRaidId
+    return previous == current or type(syncRaidId) == "string" and syncRaidId ~= "" and syncRaidId == current.syncRaidId
+end
+
+local function SameSavedState(previous, current)
+    if previous == current then return true end
+    local journal = Raider.Services.RaidJournal
+    return previous ~= nil and current ~= nil and journal and journal.Equal(previous, current)
+end
+
+local function RemovedStatisticDestination(dependencies, statistic)
+    return statistic and statistic.syncRaidId and dependencies.isSessionDeleted
+        and dependencies.isSessionDeleted(statistic.syncRaidId)
+end
+local removedStatisticMessage = "This Raid ID still belongs to statistics from a removed session. Save under a different Raid ID or delete the previous statistics first."
+
 function Session:RaidIdExists(raidId)
-    local database = self.dependencies.database
-    return database.HasSoftReserveSnapshot(raidId) or database.HasRaidStatistic(raidId)
+    local dependencies = self.dependencies
+    local database = dependencies.database
+    if database.HasSoftReserveSnapshot(raidId) then return true end
+    if not database.HasRaidStatistic(raidId) then return false end
+    local _, _, statistic = database.GetSavedRaidState(raidId)
+    -- Removing an active session and its snapshot can leave useful statistics
+    -- and CSR behind. They reserve their save destination, not a new session.
+    return not RemovedStatisticDestination(dependencies, statistic)
 end
 
 function Session:SetRaidType(raidName, expectedAttendance)
@@ -77,7 +102,7 @@ local function SaveRequest(options, attendance)
     if type(raidId) ~= "string" then return nil, "Raid ID must be text." end
     raidId = string.gsub(string.gsub(raidId, "^%s+", ""), "%s+$", "")
     if raidId == "" then return nil, "Raid ID is required." end
-    if string.len(raidId) > 80 or string.find(raidId, "%c") then return nil, "Raid ID must contain at most 80 bytes without control characters." end
+    if string.len(raidId) > maxRaidIdBytes or string.find(raidId, "%c") then return nil, "Raid ID must contain at most 80 bytes without control characters." end
     local previousEnd = attendance and tonumber(attendance.endedAt)
     local modifyEnd = options.modifyRaidEndTime == true
     if modifyEnd and not previousEnd then return nil,"This raid does not have an end time to modify." end
@@ -98,6 +123,7 @@ function Session:PrepareSave(options)
     local request, failure = SaveRequest(options, attendance)
     if not request then return nil, failure end
     local canonical, snapshot, statistic = self.dependencies.database.GetSavedRaidState(request.raidId)
+    if RemovedStatisticDestination(self.dependencies, statistic) then return nil, removedStatisticMessage end
     request.raidId = canonical or request.raidId
     local confirmation = {attendance = attendance, raidId = request.raidId, snapshot = snapshot, statistic = statistic,
         saveRaidStatistics = request.saveRaidStatistics, saveAttendance = request.saveAttendance, saveCSR = request.saveCSR,
@@ -231,12 +257,14 @@ function Session:Complete(saveOptions)
         local request, failure = SaveRequest(saveOptions, attendance)
         if not request then return false, failure end
         local canonical, snapshot, statistic = dependencies.database.GetSavedRaidState(request.raidId)
+        if RemovedStatisticDestination(dependencies, statistic) then return false, removedStatisticMessage end
         request.raidId = canonical or request.raidId
         local confirmation = type(saveOptions) == "table" and saveOptions.confirmation
         local overwrite = type(saveOptions) == "table" and saveOptions.overwrite
         if confirmation or overwrite then
-            if confirmation ~= self.preparedSave or not confirmation or confirmation.attendance ~= attendance
-                or confirmation.raidId ~= request.raidId or confirmation.snapshot ~= snapshot or confirmation.statistic ~= statistic
+            -- A live projection replaces the attendance table without changing the recording.
+            if confirmation ~= self.preparedSave or not confirmation or not RaidSession.IsSameRecording(confirmation.attendance, attendance)
+                or confirmation.raidId ~= request.raidId or not SameSavedState(confirmation.snapshot, snapshot) or not SameSavedState(confirmation.statistic, statistic)
                 or confirmation.saveRaidStatistics ~= request.saveRaidStatistics or confirmation.saveAttendance ~= request.saveAttendance
                 or confirmation.saveCSR ~= request.saveCSR or confirmation.saveRaidEndTime ~= request.saveRaidEndTime
                 or confirmation.endSession ~= request.endSession or confirmation.modifyRaidEndTime ~= request.modifyRaidEndTime or confirmation.endedAt ~= request.endedAt then
@@ -250,7 +278,12 @@ function Session:Complete(saveOptions)
         local staged, key, value = {}, nil, nil
         for key, value in pairs(attendance) do staged[key] = value end
         local sourceId = attendance._loadedSnapshotId or attendance.snapshotId
-        sourceId = sourceId and dependencies.database.GetSavedRaidState(sourceId)
+        local sourceSnapshot, sourceStatistic
+        if sourceId then sourceId, sourceSnapshot, sourceStatistic = dependencies.database.GetSavedRaidState(sourceId) end
+        local sourceSyncId = sourceSnapshot and sourceSnapshot.syncRaidId or sourceStatistic and sourceStatistic.syncRaidId
+        -- Reusing a removed session's visible name does not make its old saved
+        -- statistics the source of this new recording's first save.
+        if sourceSyncId and attendance.syncRaidId and sourceSyncId ~= attendance.syncRaidId then sourceId = nil end
         local targetSyncId = snapshot and snapshot.syncRaidId or statistic and statistic.syncRaidId
         local copySource
         if sourceId and string.lower(sourceId) ~= string.lower(request.raidId)
@@ -306,6 +339,23 @@ function Session:Complete(saveOptions)
     return true, nil, keepSession
 end
 
+local function RestoredRaidId(database, sourceId)
+    local candidate, index = nil, 1
+    repeat
+        local suffix = index == 1 and " (restored)" or " (restored) " .. index
+        local length = maxRaidIdBytes - string.len(suffix)
+        -- Leave the entire last character out if the byte limit cuts through it.
+        local nextByte = string.byte(sourceId, length + 1)
+        while nextByte and nextByte >= 128 and nextByte <= 191 and length > 0 do
+            length = length - 1
+            nextByte = string.byte(sourceId, length + 1)
+        end
+        candidate = string.sub(sourceId, 1, length) .. suffix
+        index = index + 1
+    until not database.GetSavedRaidState(candidate)
+    return candidate
+end
+
 -- Native controllers wait for a bounded projection before publishing the loaded view.
 -- The synchronous entry point below remains available to offline/domain tooling.
 function Session:BeginLoadSnapshot(snapshotId,onComplete)
@@ -326,8 +376,7 @@ function Session:BeginLoadSnapshot(snapshotId,onComplete)
             if not prepared or not attendance then onComplete(nil,failure or "Saved raid recovery failed.");return end
             if dependencies.database.GetRaidAttendance() then onComplete(nil,"Save or end your current session before loading this snapshot.");return end
             if dependencies.canJoinRaid then local ok,error=dependencies.canJoinRaid();if not ok then onComplete(nil,error);return end end
-            local stem=string.sub(prepared.id,1,100).." (restored)";local name,index=stem,2
-            while dependencies.database.GetSavedRaidState(name) do name=stem.." "..index;index=index+1 end
+            local name=RestoredRaidId(dependencies.database,prepared.id)
             attendance.snapshotId=name;attendance._loadedSnapshotId=nil;attendance.syncRaidId=nil
             attendance.lastSavedAt=nil;attendance.endedAt=nil;attendance.duration=nil
             local ok,error=Raider.Services.RaidAudit.StartFromSnapshot(attendance)
@@ -373,8 +422,7 @@ function Session:LoadSnapshot(snapshotId)
                 local ok,failure=dependencies.canJoinRaid();if not ok then return nil,failure end
             end
             attendance=dependencies.raidRes.RestoreSnapshot(snapshot,true)
-            local stem=string.sub(snapshot.id,1,100).." (restored)";local name,index=stem,2
-            while dependencies.database.GetSavedRaidState(name) do name=stem.." "..index;index=index+1 end
+            local name=RestoredRaidId(dependencies.database,snapshot.id)
             attendance.snapshotId=name;attendance._loadedSnapshotId=nil;attendance.syncRaidId=nil
             attendance.lastSavedAt=nil;attendance.endedAt=nil;attendance.duration=nil
             local ok,failure=Raider.Services.RaidAudit.StartFromSnapshot(attendance)

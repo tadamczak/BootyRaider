@@ -45,14 +45,15 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 
 - **New Raid** starts a session, including before you join a group.
 - **Live tracking** is on by default; existing choices are preserved.
-- **Save Raid** saves without leaving; **Leave Session** closes only your view.
+- **Save Raid** saves while live tracking continues. **Leave Session** closes only your view.
 - To copy a saved raid, use **Session → Save Raid** with a new **Raid ID**.
 - **End & Save** saves and ends the shared raid; other officers can choose to continue.
 - **Session removed** means the saved snapshot remains; load it to start a new session.
 - Removing a reopened, previously ended session keeps its saved raid **Ended**.
+- After deleting the session and its snapshot, you can reuse the Raid ID. If Raid Stats still holds the old ID, save under another ID or remove the old statistics in Raid Stats first.
 - Saved raids show the newest saves first; removed sessions stay out of the Sync list.
 - Uncheck **Raid sync** for a private raid; previously shared copies remain.
 - **Sync log** names the officer and the cause of a failed transfer.
-- Use `/reload` or log out normally to write received data to disk.
+- Use `/reload` or log out normally to write saved and received raid data to disk.
 
 **Upgrading from old test builds:** pre-journal raid/CSR test data is cleared once; settings and current synchronized data are retained.
