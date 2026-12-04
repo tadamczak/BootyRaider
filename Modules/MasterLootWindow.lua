@@ -1565,6 +1565,32 @@ local function StartRoll(slot, link, request)
         currentLootSession, currentSessionHasGuid = previousSource, previousGuid
         retention.RememberSource(currentLootSession)
     end
+    local selectedNames = request and request.names
+    local types = request and request.types
+    if selectedNames and types[102] and not (types[101] or types[100] or types[99] or types[98]) then
+        local filtered = {}
+        for _, name in ipairs(selectedNames) do
+            if srAllowed[string.lower(name)] then table.insert(filtered, name) end
+        end
+        if table.getn(filtered) == 0 then
+            local reason = "None of the selected players has Soft Reserve loot rights for this item."
+            status:SetText(reason)
+            return false, reason
+        end
+        selectedNames = filtered
+    end
+    if request and request.reroll then
+        local messages, failure = Raider.Services.LootRollRequest.BuildRerollWarnings(selectedNames, link)
+        if not messages then status:SetText(failure); return false, failure end
+        for _, message in ipairs(messages) do
+            local sent, reason = RaidService.SendRaidWarning(message, false)
+            if not sent then
+                reason = reason or "Cannot send a raid warning."
+                status:SetText(reason)
+                return false, reason
+            end
+        end
+    end
     if manual then manualRollLink = link; panel.manualSession = true end
     retention.EnsureSource()
     local seconds = GetGlobalRollDuration()
@@ -1576,9 +1602,9 @@ local function StartRoll(slot, link, request)
         if name then eligible[name] = true end
     end
     local allowedNames
-    if request and request.names then
+    if selectedNames then
         allowedNames={}
-        for index=1,table.getn(request.names) do allowedNames[string.lower(request.names[index])]=true end
+        for index=1,table.getn(selectedNames) do allowedNames[string.lower(selectedNames[index])]=true end
         for name in pairs(eligible) do if not allowedNames[string.lower(name)] then eligible[name]=nil end end
     end
     firstLiveResult = 1
@@ -1592,7 +1618,7 @@ local function StartRoll(slot, link, request)
         lootSessionToken = lootToken,
         historyKey = historyKey or retention.ResolveHistoryKey(currentLootSession .. ":" .. tostring(slot or "manual"), link), manual = manual,
         duration = seconds, endsAt = GetTime() + seconds, lastRemaining = seconds, seen = {}, results = {}, highest = -1, highestPriority = -1, transmogHighest = -1, srRestricted = srRestricted, srReserved = srReserved, srAllowed = srAllowed, srNames = srNames, srRankRights = srRankRights, srRankNames = srRankNames, reyCoinRights = reyCoinRights, reyCoinUsed = reyCoinUsed }
-    activeRoll.allowedTypes=request and request.types
+    activeRoll.allowedTypes=types
     activeRoll.transmogEligible=Raider.Services.LootRollRequest.IsTransmogEligible(link)
     activeRoll.allowedNames=allowedNames
     if allowedNames then
@@ -1603,22 +1629,20 @@ local function StartRoll(slot, link, request)
     for _,result in ipairs(request and request.carryResults or {}) do
         table.insert(activeRoll.results,result);activeRoll.seen[result.name..":"..result.range]=result
     end
-    if request and request.reroll then
-        -- The exact reroll announcement was sent after all validation.
-    elseif request then
+    if request and not request.reroll then
         local choices={}
-        for _,range in ipairs({102,101,100,99,98}) do if request.types[range] then table.insert(choices,Raider.Services.LootRollRequest.CategoryNames[range].." ("..range..")") end end
-        local sent=AnnounceMessage(request.names and "PlayerRoll" or "ItemRoll", {item=link, rolls=table.concat(choices,", "), seconds=seconds,
-            players=request.names and table.concat(request.names,", ") or "", playerNames=request.names})
+        for _,range in ipairs({102,101,100,99,98}) do if types[range] then table.insert(choices,Raider.Services.LootRollRequest.CategoryNames[range].." ("..range..")") end end
+        local sent=AnnounceMessage(selectedNames and "PlayerRoll" or "ItemRoll", {item=link, rolls=table.concat(choices,", "), seconds=seconds,
+            players=selectedNames and table.concat(selectedNames,", ") or "", playerNames=selectedNames})
         if not sent then
             activeRoll=nil;timer:SetScript("OnUpdate",nil);timer:Hide();events:UnregisterEvent("CHAT_MSG_SYSTEM")
             status:SetText("The roll announcement could not be sent.")
             Refresh();return false,"The roll announcement could not be sent."
         end
-    elseif srRestricted then
+    elseif not request and srRestricted then
         AnnounceMessage("SRPlayers", {item=link, players=table.concat(srNames, ", "), playerNames=srNames})
         AnnounceMessage("ItemRoll", {item=link, rolls="SR (102)", seconds=seconds})
-    else
+    elseif not request then
         local choices="RC (101), MS (100), OS (99)"
         if activeRoll.transmogEligible then choices=choices..", Tmog (98)" end
         AnnounceMessage("ItemRoll", {item=link, rolls=choices, seconds=seconds})
@@ -1637,13 +1661,6 @@ function MasterLootWindow.Reroll(roll,range)
         or lastRollBySource[currentLootSession]~=roll or not RaidService.IsLootSessionCurrent(roll.lootSessionToken) then return false end
     local request,failure=Raider.Services.LootRollRequest.CreateRerollRequest(roll,range)
     if not request then status:SetText(failure);return false end
-    if roll.slot and (not LootSlotIsItem(roll.slot) or GetLootSlotLink(roll.slot)~=roll.link) then return false end
-    local messages,errorMessage=Raider.Services.LootRollRequest.BuildRerollWarnings(request.names,roll.link)
-    if not messages then status:SetText(errorMessage);return false end
-    for _,message in ipairs(messages) do
-        local sent,failure=RaidService.SendRaidWarning(message,false)
-        if not sent then status:SetText(failure or "Cannot send a raid warning.");return false end
-    end
     return StartRoll(roll.slot,roll.link,request)
 end
 

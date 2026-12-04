@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0-dev.4 — 2026-12-04
+
+- List only players with an eligible reserve or explicit item-matching exception in named SR rolls and rerolls.
+
 ## 2.0.0-dev.3 — 2026-12-03
 
 - Keep Save Raid usable while the current session is recording and updating.

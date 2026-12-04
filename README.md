@@ -14,6 +14,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Rank checkboxes grant extra rights; ordinary MS / OS / eligible Tmog rolls do not require them.
 - Tmog uses equipment slots, including all main-hand, off-hand and ranged items.
 - Soft Reserve import, manual edits and item names without links.
+- SR-only roll invitations list players with valid reserves, including explicit loot-rights exceptions.
 - Raid Stats and CSR points from saved, ended raids.
 - CSR can be read outside WoW from existing saved data using the shared Lua calculation.
 - Configure rank points and archive days in **Settings → BootyRaider → Addon UI → CSR → Rules**.
