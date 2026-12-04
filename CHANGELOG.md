@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0 — 2026-12-04
+
+- Prioritize live raid sync and compact settled history after seven days while preserving saved raids, loot, SR and CSR.
+- Save during live recording and recover sessions and snapshots after reload.
+- Apply item-specific rights and explicit exceptions to named SR roll invitations and rerolls.
+- Configure CSR rank points and expiry. Import SR and see cached item icons on stock clients.
+- Update all syncing officers together and back up your SavedVariables before upgrading.
+
 ## 2.0.0-dev.4 — 2026-12-04
 
 - List only players with an eligible reserve or explicit item-matching exception in named SR rolls and rerolls.
