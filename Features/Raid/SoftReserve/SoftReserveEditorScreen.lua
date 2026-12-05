@@ -1,6 +1,6 @@
 local Raider = BootyRaider
 local UI = Raider.UI.ComponentsAPI
-local Loot = Raider.Modules.RaidLoot
+local SoftReserve = Raider.Modules.SoftReserve
 
 local function Dialog(name, title, page)
     local frame = UI.CreateContainer(name, UIParent)
@@ -61,7 +61,7 @@ local function ItemText(id)
     return Raider.Services.ItemReference.Name(id) or ("Item #" .. id)
 end
 
-function Loot.CreateReserveEditor(page, getAttendance, refresh)
+function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
     local frame = Dialog("BootyRaiderReserveEditor", "Edit Soft Reserves", page)
     local selected, allItems, originalIds, originalException = {}, {}, {}, false
     frame.search = UI.CreateFramedEditBox(frame, nil, 197)
@@ -229,7 +229,7 @@ function Loot.CreateReserveEditor(page, getAttendance, refresh)
     return frame
 end
 
-function Loot.CreateReserveReview(page, getAttendance, refresh)
+function SoftReserve.CreateReserveReview(page, getAttendance, refresh)
     local frame=Dialog("BootyRaiderReserveReview", "Reapply custom SR changes", page)
     frame.help=UI.CreateLabel(frame,nil,"OVERLAY","GameFontHighlightSmall")
     frame.help:SetPoint("TOPLEFT",frame,"TOPLEFT",12,-45)

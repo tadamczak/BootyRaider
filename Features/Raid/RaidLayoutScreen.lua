@@ -5,6 +5,7 @@ local RaidManagement = Raider.Modules.RaidManagement
 local Roster = Raider.Modules.RaidRoster
 local Session = Raider.Modules.RaidSession
 local Loot = Raider.Modules.RaidLoot
+local SoftReserve = Raider.Modules.SoftReserve
 
 local function RestoreHeaderFont(control)
     local label = control.label or control
@@ -49,7 +50,7 @@ function RaidManagement.CreateChrome(page, callbacks)
             if card:IsShown() and not card.docked then collapse=true end
         end
         page.bootyIssuesHidden = nil
-        Loot.HideSoftReserveWarnings(page)
+        SoftReserve.HideSoftReserveWarnings(page)
         for _, card in ipairs({page.softReserveWarning, page.missingSoftReserveWarning, page.invalidSoftReserveWarning}) do
             card.userDismissed = false; card.userMinimized = collapse; card.forceExpanded = not collapse
         end
@@ -311,14 +312,14 @@ function RaidManagement.MountList(page, chrome, options)
     page.getSoftReserveData = options.getData
     page.getSoftReserveRules = options.getRules
     page.OpenSREditor = function(member)
-        if not page.srEditor then page.srEditor = Loot.CreateReserveEditor(page, options.getData, options.refresh) end
+        if not page.srEditor then page.srEditor = SoftReserve.CreateReserveEditor(page, options.getData, options.refresh) end
         page.srEditor:Open(member)
     end
     page.OpenSRReview = function()
         local attendance = options.getData()
         local review = attendance and attendance.softReserveImport and attendance.softReserveImport.customReview
         if table.getn(review or {}) == 0 then return false end
-        if not page.srReview then page.srReview = Loot.CreateReserveReview(page, options.getData, options.refresh) end
+        if not page.srReview then page.srReview = SoftReserve.CreateReserveReview(page, options.getData, options.refresh) end
         return page.srReview:Open()
     end
     Roster.List.CreateFilterController({
@@ -329,15 +330,15 @@ function RaidManagement.MountList(page, chrome, options)
         getFilterValues = options.getFilterValues, refresh = options.refresh, onReset = options.onReset,
     })
     Roster.List.CreateListHeaders(page, options.onSort)
-    Loot.CreateSoftReserveWarnings(page, options.clearUnmatchedSoftReserves, options.refresh, options.getData)
-    Loot.CreateSoftReserveFixDialog(page, options.applySoftReserveAssignments, options.refresh)
+    SoftReserve.CreateSoftReserveWarnings(page, options.clearUnmatchedSoftReserves, options.refresh, options.getData)
+    SoftReserve.CreateSoftReserveFixDialog(page, options.applySoftReserveAssignments, options.refresh)
     local pendingSoftReserveRemoval = nil
     StaticPopupDialogs["BOOTY_RAIDER_REMOVE_MEMBER_SR"] = {
         text = "Remove the Soft Reserve assigned to %s?", button1 = "Remove SR", button2 = "Cancel",
         OnAccept = function()
             if pendingSoftReserveRemoval then
                 local ok,reason=options.removeSoftReserve(pendingSoftReserveRemoval)
-                if not ok then Loot.ReportSoftReserveFailure(reason)
+                if not ok then SoftReserve.ReportSoftReserveFailure(reason)
                 else options.refresh() end
             end
             pendingSoftReserveRemoval = nil
@@ -475,7 +476,7 @@ function RaidManagement.CreateRenderer(options)
 end
 
 function RaidManagement.ClearSessionHeader(page)
-    Loot.ResetIssueAttention(page)
+    SoftReserve.ResetIssueAttention(page)
     page.classicRaidName:Hide(); page.classicRaidName.bootyRaidName = nil; page.classicMeta:Hide(); page.classicMeta.bootyRaidId = nil; page.classicSaved:Hide(); page.classicIssues:Hide(); page.classicSummary:Hide()
     page.refreshControls.title:SetText("Raid"); if BootyRaiderDB and BootyRaiderDB.raidHideSectionHeader then page.refreshControls.title:Hide() else page.refreshControls.title:Show() end
 end
@@ -526,7 +527,7 @@ function RaidManagement.RefreshPage(renderer)
             page.classicRaidName.bootyRaidName = attendance.raidName or "Unknown zone"; page.classicRaidName:SetText(page.classicRaidName.bootyRaidName); page.classicRaidName:Show()
             page.classicMeta.bootyRaidId = tostring(raidId); page.classicMeta:SetText("|  " .. page.classicMeta.bootyRaidId); page.classicMeta:Show()
             page.classicSaved.bootyRaidSavedText = savedText; page.classicSaved:SetText(savedText); page.classicSaved:Show()
-            Loot.UpdateIssueAttention(page.classicIssues, issues)
+            SoftReserve.UpdateIssueAttention(page.classicIssues, issues)
             if issueCount > 0 then page.classicIssues.bootyRaidIssuesText = issueCount .. " issues"; page.classicIssues:SetText(page.classicIssues.bootyRaidIssuesText); page.classicIssues:Show() else page.classicIssues:Hide() end
             RestoreHeaderFont(page.classicRaidName); RestoreHeaderFont(page.classicMeta)
             local titleWidth = math.max(48, page.classicRaidName:GetStringWidth() + 4)
@@ -577,7 +578,7 @@ function RaidManagement.RefreshPage(renderer)
 end
 
 function RaidManagement.ShowMinimizedLootMasterState(page, rows)
-    Loot.HideSoftReserveWarnings(page)
+    SoftReserve.HideSoftReserveWarnings(page)
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
     controls.leaderMode:Hide(); controls.resetFilters:Hide()
@@ -593,7 +594,7 @@ function RaidManagement.ShowMinimizedLootMasterState(page, rows)
 end
 
 function RaidManagement.ShowNoRaidState(page, rows)
-    Loot.HideSoftReserveWarnings(page)
+    SoftReserve.HideSoftReserveWarnings(page)
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
     controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.mode:Hide(); controls.unavailable:Show()
@@ -605,7 +606,7 @@ function RaidManagement.ShowNoRaidState(page, rows)
 end
 
 function RaidManagement.ShowScanRequiredState(page, rows)
-    Loot.HideSoftReserveWarnings(page)
+    SoftReserve.HideSoftReserveWarnings(page)
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
     controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.mode:Hide()
@@ -706,7 +707,7 @@ function RaidManagement.ShowGroupView(page, rows, issues)
     Roster.List.HideListTable(page, rows)
     page.groupFrame:ClearAllPoints()
     if Raider.UI.ComponentsAPI.IsClassicSkin() then
-        local warningWidth = Loot.LayoutSoftReserveWarnings(page, false, true, issues)
+        local warningWidth = SoftReserve.LayoutSoftReserveWarnings(page, false, true, issues)
         if not page.softReserveWarning:IsShown() and not page.missingSoftReserveWarning:IsShown() and not page.invalidSoftReserveWarning:IsShown() then warningWidth = 0 end
         -- 2px warning inset + 7.5px outer clearance (4px window + 1.5px page + 2px warning) + 20px scrollbar/gap.
         page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", 10, -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0)); page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -24, 4)
@@ -716,7 +717,7 @@ function RaidManagement.ShowGroupView(page, rows, issues)
             page.groupScrollBar:SetPoint("BOTTOMLEFT", page.groupFrame, "BOTTOMRIGHT", 4, 12)
         end
     else
-        local warningWidth = Loot.LayoutSoftReserveWarnings(page, false, true, issues)
+        local warningWidth = SoftReserve.LayoutSoftReserveWarnings(page, false, true, issues)
         page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -72); page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -24, 5)
     end
     page.bootyGroupLayout = true
@@ -729,7 +730,7 @@ end
 
 function RaidManagement.RefreshListView(page, rows, members, selectedName, sortKey, lootMasterMode, settings, issues)
     local renderer = page.listRenderer
-    if not page.detachedLootMaster then Loot.LayoutSoftReserveWarnings(page, lootMasterMode, true, issues) end
+    if not page.detachedLootMaster then SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, true, issues) end
     page.classicWarningWidth = 0
     if not page.detachedLootMaster then Roster.List.LayoutListToolbar(page, lootMasterMode, settings) end
     local rowStartY, tableLeft, tableWidth = Roster.List.LayoutListHeaders(page, page.listHeaderUI.buttons, sortKey, lootMasterMode, settings.raidListRowWidth, table.getn(members), selectedName)
@@ -1179,14 +1180,14 @@ function RaidManagement.AttachActionHandlers(options)
     local controls = options.page.refreshControls
     local contestedItemsDialog = Loot.CreateHighlyContestedItemsDialog(options)
     options.openHighlyContestedItems = function() contestedItemsDialog:OpenItems() end
-    local importDialog = Loot.CreateSoftReserveImportDialog(options)
+    local importDialog = SoftReserve.CreateSoftReserveImportDialog(options)
     local lootRulesDialog = Loot.CreateLootRulesDialog(options)
     local newRaidDialog = Session.CreateStartDialog(options, controls)
-    local ShareWithUrl = Loot.AttachReserveSharing(options)
+    local ShareWithUrl = SoftReserve.AttachReserveSharing(options)
     options.page.lootRulesDialog = lootRulesDialog
     options.page.contestedItemsDialog = contestedItemsDialog
     options.page.softReserveImportDialog = importDialog
-    local loadSelectedRaid, offerCurrentRaidRefresh, stopLoadedTracking = Session.AttachHistoryActions(options, controls, Loot.ResetIssueAttention)
+    local loadSelectedRaid, offerCurrentRaidRefresh, stopLoadedTracking = Session.AttachHistoryActions(options, controls, SoftReserve.ResetIssueAttention)
     controls.searchBox:SetScript("OnTextChanged", function() options.refresh() end)
     Raider.UI.ComponentsAPI.AttachPlaceholder(controls.searchBox,"Search...")
     controls.refreshButton:SetScript("OnClick", function()
@@ -1206,7 +1207,7 @@ function RaidManagement.AttachActionHandlers(options)
     controls.testRaid:SetScript("OnClick", function()
         options.startTestRaid(); options.beginRaidSession(); options.setHistoricalLoaded(false); options.setScanReady(true); options.refresh()
     end)
-    Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, Loot.ResetIssueAttention)
+    Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, SoftReserve.ResetIssueAttention)
     controls.session:SetScript("OnClick",function()
         options.page.activeToolMenu=options.page.activeToolMenu~="session" and "session" or nil;options.refresh()
     end)

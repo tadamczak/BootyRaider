@@ -1,5 +1,6 @@
 local Raider = BootyRaider
 local Runtime = Raider.Runtime
+local Raid = Raider.Modules.Raid
 local standaloneViews={{id="raid",label="Raid",icon="raids",width=78},
     {id="raidStatistics",label="Raid Stats",icon="raid_stats",width=104},
     {id="csr",label="CSR",icon="csr",width=72}}
@@ -75,16 +76,8 @@ local function CreateView(parent,host,id,create)
     end
     return view
 end
-local function RequestHistoryOnShow(view)
-    local show=view.Show
-    function view:Show()
-        show(self)
-        Runtime.RequestHistoryAuthority()
-    end
-    return view
-end
 local function CreateRaid(parent,host)
-    return RequestHistoryOnShow(CreateView(parent,host,"raid",function(body) return Raider.Modules.RaidScreen.Create(body,host) end))
+    return Raid.RequestHistoryOnShow(CreateView(parent,host,"raid",function(body) return Raid.Create(body,host) end))
 end
 local function CreateStatistics(parent,host)
     Runtime.Initialize(host)
@@ -93,7 +86,7 @@ local function CreateStatistics(parent,host)
         controller.frame=controller.page;return controller
     end)
     Runtime.views.raidStatistics=view
-    return RequestHistoryOnShow(view)
+    return Raid.RequestHistoryOnShow(view)
 end
 local function CreateCSR(parent,host)
     Runtime.Initialize(host)
@@ -107,7 +100,7 @@ local function CreateCSR(parent,host)
         controller.frame=controller.page;return controller
     end)
     Runtime.views.csr=view
-    return RequestHistoryOnShow(view)
+    return Raid.RequestHistoryOnShow(view)
 end
 local function RollHelp()
     Runtime.Print("/br roll <item link> [players] [Tmog OS MS RC SR] - start a custom roll.")

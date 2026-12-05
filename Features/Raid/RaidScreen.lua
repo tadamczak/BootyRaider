@@ -2,11 +2,11 @@ local Raider = BootyRaider
 local Roster = Raider.Modules.RaidRoster
 local Session = Raider.Modules.RaidSession
 local Loot = Raider.Modules.RaidLoot
+local SoftReserve = Raider.Modules.SoftReserve
 local UI = Raider.UI.ComponentsAPI
 local Raid = Raider.Modules.RaidManagement
 local Runtime = Raider.Runtime
-local Screen = {}
-Raider.Modules.RaidScreen = Screen
+local Screen = Raider.Modules.Raid
 
 function Screen.Create(parent, host)
     Runtime.Initialize(host)
@@ -151,7 +151,7 @@ function Screen.Create(parent, host)
         isDetachedActive=function() return page.lootMasterController and page.lootMasterController.IsVisible() end,
         saveRaidRoster=Runtime.CaptureActiveRoster,setLiveTracking=function(value) Raider.raidLiveTracking=value end,
         setScanReady=function(value) Raider.raidScanReady=value end,refresh=Refresh,onWorldContextChanged=Runtime.worldContext.Update,
-    }, Loot.HideSoftReserveWarnings)
+    }, SoftReserve.HideSoftReserveWarnings)
     Loot.CreateLootMasterController({page=page,getSettings=function() return BootyRaiderDB end,refresh=Refresh,
         refreshListView=Raid.RefreshListView,onToolChoice=Raid.InvokeToolChoice})
     controller.quickActions=Raid.AttachActionHandlers({

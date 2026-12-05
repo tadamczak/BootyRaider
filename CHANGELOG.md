@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1-dev.6 — 2026-12-05
+
+- Organize raid and CSR source by feature and group the shared raid record services.
+
 ## 2.0.1-dev.5 — 2026-12-05
 
 - Separate raid operation validation and application from synchronization.

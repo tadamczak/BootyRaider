@@ -1,7 +1,6 @@
 local Raider = BootyRaider
 local UI = Raider.UI.ComponentsAPI
-local Sync = {}
-Raider.Modules.RaidSync = Sync
+local Sync = Raider.Modules.RaidSync
 local pageSize, serial = 8, 0
 
 local function Label(parent,text,x,y,width,height)
@@ -736,22 +735,3 @@ function Sync.Create(parent,api)
     end)
     return controller
 end
-
-local current
-function Sync.Open(record,owner)
-    if not Raider.Runtime or not Raider.Runtime.replica then return false,"Raid synchronization is unavailable." end
-    local id=type(record)=="table" and record.syncRaidId or record
-    if not current then current=Sync.Create(owner) else current.api=Raider.Runtime.replica end
-    if UI.WindowStack then UI.WindowStack.SetOwner(current.frame,owner) end
-    current:Open(id);return true,current
-end
-function Sync.RefreshVisible()
-    if not current or not current:IsVisible() then return end
-    local status=current.api.GetStatus(current.raidId)
-    if status.revision~=current.revision then
-        local changed,statuses=current:StatusChanged(status)
-        current.revision=status.revision
-        if changed then current:Refresh(status,statuses) end
-    end
-end
-function Sync.Close() if current then current:Close();current.api=nil end end
