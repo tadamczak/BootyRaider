@@ -1,8 +1,8 @@
 local Raider = BootyRaider
-Raider.Modules.RaidManagement = Raider.Modules.RaidManagement or {}
-local RaidManagement = Raider.Modules.RaidManagement
+local Loot = Raider.Modules.RaidLoot
+local Roster = Raider.Modules.RaidRoster
 
-function RaidManagement.ReportSoftReserveFailure(reason)
+function Loot.ReportSoftReserveFailure(reason)
     local message=reason or "Soft Reserves could not be changed. Reopen the raid and try again."
     if Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print(message)
     elseif DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("[BootyRaider] "..message) end
@@ -31,7 +31,7 @@ local function IsCursorOverFrame(frame)
     return x >= frame:GetLeft() and x <= frame:GetRight() and y >= frame:GetBottom() and y <= frame:GetTop()
 end
 
-function RaidManagement.CreateSoftReserveImportDialog(options)
+function Loot.CreateSoftReserveImportDialog(options)
     local dialog
     dialog = Raider.UI.ComponentsAPI.CreateTextEditor("BootyRaiderSoftReserveImport", "Import Soft Reserves", 16000, function(value)
         if options.isTestRaid and options.isTestRaid() then
@@ -198,7 +198,7 @@ local function CreateWarningCard(page, dialogName, dialogTitle, background, bord
                 dialog.playerRows[index] = row
             end
             row:ClearAllPoints(); row:SetPoint("TOPLEFT", dialog.canvas, "TOPLEFT", 0, -(index-1)*24)
-            local caption = RaidManagement.SoftReservePlayerLabel(names[index], attendance)
+            local caption = Loot.SoftReservePlayerLabel(names[index], attendance)
             if key == "invalidNames" then
                 for _, member in ipairs(attendance and attendance.members or {}) do
                     if string.lower(member.name or "") == string.lower(names[index]) then
@@ -224,13 +224,13 @@ local function CreateWarningCard(page, dialogName, dialogTitle, background, bord
     return warning
 end
 
-function RaidManagement.HideSoftReserveWarnings(page)
+function Loot.HideSoftReserveWarnings(page)
     HideWarning(page.softReserveWarning)
     HideWarning(page.missingSoftReserveWarning)
     HideWarning(page.invalidSoftReserveWarning)
 end
 
-function RaidManagement.CreateSoftReserveWarnings(page, clearUnmatched, refresh, getAttendance)
+function Loot.CreateSoftReserveWarnings(page, clearUnmatched, refresh, getAttendance)
     page.getWarningAttendance = getAttendance
     page.softReserveWarning = CreateWarningCard(page, "BootyRaiderSoftReserveWarningDetails", "Soft Reserves outside raid", { 0.18, 0.08, 0.01 }, { 1, 0.55, 0.08 }, { 1, 0.72, 0.18 })
     page.softReserveWarning.onDismiss = refresh
@@ -243,7 +243,7 @@ function RaidManagement.CreateSoftReserveWarnings(page, clearUnmatched, refresh,
         text = "Remove every unassigned Soft Reserve from the current import? Assigned raid members will not be changed.", button1 = "Remove", button2 = "Cancel",
         OnAccept = function()
             local ok,reason=clearUnmatched(page.listRenderer.getData())
-            if not ok then RaidManagement.ReportSoftReserveFailure(reason);return end
+            if not ok then Loot.ReportSoftReserveFailure(reason);return end
             refresh()
         end,
         timeout = 0, whileDead = 1, hideOnEscape = 1,
@@ -281,7 +281,7 @@ function RaidManagement.CreateSoftReserveWarnings(page, clearUnmatched, refresh,
         text = "Remove invalid Soft Reserves from raid members?", button1 = "Remove SR", button2 = "Cancel",
         OnAccept = function()
             local count,reason=Raider.Services.RaidRes.ClearInvalidMemberReservations(getAttendance(), page.getSoftReserveRules and page.getSoftReserveRules())
-            if count==false or count==nil then RaidManagement.ReportSoftReserveFailure(reason);return end
+            if count==false or count==nil then Loot.ReportSoftReserveFailure(reason);return end
             if count>0 then refresh() end
         end,
         timeout = 0, whileDead = 1, hideOnEscape = 1,
@@ -299,7 +299,7 @@ function RaidManagement.CreateSoftReserveWarnings(page, clearUnmatched, refresh,
     end)
 end
 
-function RaidManagement.SoftReservePlayerLabel(name, attendance, reservation)
+function Loot.SoftReservePlayerLabel(name, attendance, reservation)
     local member = reservation
     local function Find(members)
         for _, candidate in ipairs(members or {}) do
@@ -317,7 +317,7 @@ function RaidManagement.SoftReservePlayerLabel(name, attendance, reservation)
     return string.format("|cff%02x%02x%02x%s|r", math.floor(color.r*255), math.floor(color.g*255), math.floor(color.b*255), name or "")
 end
 
-function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refresh)
+function Loot.CreateSoftReserveFixDialog(page, applyAssignments, refresh)
     local dismiss = Raider.UI.ComponentsAPI.CreateControl(nil, UIParent)
     dismiss:SetAllPoints(UIParent); dismiss:Hide()
     local dialog = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderSoftReserveFixDialog", UIParent)
@@ -382,8 +382,8 @@ function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refre
             local memberName = dialog.missing[dialog.leftOffset + index]; local left = dialog.leftRows[index]; left.memberName = memberName
             if memberName then
                 local assigned=dialog.assignments[memberName]
-                local label=assigned==false and "No Soft Reserve" or assigned and RaidManagement.SoftReservePlayerLabel(assigned,dialog.attendance,dialog.reservationByName and dialog.reservationByName[string.lower(assigned)])
-                left.label:SetText(RaidManagement.SoftReservePlayerLabel(memberName,dialog.attendance)..(label and ("  <-  "..label) or ""))
+                local label=assigned==false and "No Soft Reserve" or assigned and Loot.SoftReservePlayerLabel(assigned,dialog.attendance,dialog.reservationByName and dialog.reservationByName[string.lower(assigned)])
+                left.label:SetText(Loot.SoftReservePlayerLabel(memberName,dialog.attendance)..(label and ("  <-  "..label) or ""))
                 Raider.UI.ComponentsAPI.SetClassicButtonSelected(left,assigned~=nil);left:Show()
             else left:Hide() end
             local reservation = dialog.available[dialog.rightOffset + index]; local right = dialog.rightRows[index]; right.reservation = reservation
@@ -394,7 +394,7 @@ function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refre
             elseif reservation then
                 local reference = reservation.itemIds and reservation.itemIds[1] or nil
                 right.itemId = tonumber(reference)
-                right.labelPrefix = RaidManagement.SoftReservePlayerLabel(reservation.name, dialog.attendance, reservation) .. "  -  "
+                right.labelPrefix = Loot.SoftReservePlayerLabel(reservation.name, dialog.attendance, reservation) .. "  -  "
                 right.label:SetText(right.labelPrefix)
                 local inset = math.min(260, right.label:GetStringWidth()) + 6
                 local itemText = right.itemId and Raider.UI.ComponentsAPI.GetItemLabel(right.itemId) or reference or "No item"
@@ -493,4 +493,197 @@ function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refre
         stack.Register(dialog, {owner = page.missingSoftReserveWarning or page, dismiss = dismiss})
         stack.Attach(dialog.ghost, dialog, 100)
     end
+end
+
+function Loot.ResetIssueAttention(page)
+    page.bootyIssuesHidden = nil
+    local button = page.classicIssues
+    if not button then return end
+    button.bootyIssueKeys = nil; button.bootyIssueScratch = nil
+    Raider.UI.ComponentsAPI.SetAttentionPulse(button, false)
+end
+
+function Loot.UpdateIssueAttention(button, issues)
+    local previous, current = button.bootyIssueKeys or {}, button.bootyIssueScratch or {}
+    for key in pairs(current) do current[key] = nil end
+    local newIssue, count = false, 0
+    local groups = {issues.unmatchedNames, issues.missingNames, issues.invalidNames}
+    for category = 1, 3 do
+        for index = 1, table.getn(groups[category] or {}) do
+            local key = category .. ":" .. groups[category][index]
+            current[key] = true; count = count + 1
+            if not previous[key] then newIssue = true end
+        end
+    end
+    button.bootyIssueKeys = current; button.bootyIssueScratch = previous
+    Raider.UI.ComponentsAPI.SetAttentionPulse(button, count > 0 and (newIssue or button.bootyAttentionPending))
+end
+
+function Loot.LayoutSoftReserveWarnings(page, lootMasterMode, side, issues)
+    -- A full refresh shares its freshly computed issues with the header. Direct
+    -- layout calls still resolve current data; no result is retained on the page.
+    if not issues then
+        local attendance = page.getSoftReserveData and page.getSoftReserveData() or nil
+        issues = Raider.Services.Raid.GetSoftReserveIssues(attendance, page.getSoftReserveRules and page.getSoftReserveRules())
+    end
+    local unmatchedNames, missingNames, invalidNames = issues.unmatchedNames, issues.missingNames, issues.invalidNames
+    local unmatchedCount = unmatchedNames and table.getn(unmatchedNames) or 0
+    local missingCount = missingNames and table.getn(missingNames) or 0
+    local invalidCount = table.getn(invalidNames)
+    if page.softReserveWarning.lastDataCount == nil then page.softReserveWarning.lastDataCount = unmatchedCount
+    elseif page.softReserveWarning.lastDataCount ~= unmatchedCount then page.softReserveWarning.lastDataCount = unmatchedCount; page.softReserveWarning.userDismissed = false end
+    if page.missingSoftReserveWarning.lastDataCount == nil then page.missingSoftReserveWarning.lastDataCount = missingCount
+    elseif page.missingSoftReserveWarning.lastDataCount ~= missingCount then page.missingSoftReserveWarning.lastDataCount = missingCount; page.missingSoftReserveWarning.userDismissed = false end
+    if page.invalidSoftReserveWarning.lastDataCount == nil then page.invalidSoftReserveWarning.lastDataCount = invalidCount
+    elseif page.invalidSoftReserveWarning.lastDataCount ~= invalidCount then page.invalidSoftReserveWarning.lastDataCount = invalidCount; page.invalidSoftReserveWarning.userDismissed = false end
+    local showUnmatched = not lootMasterMode and unmatchedCount > 0 and not page.softReserveWarning.userDismissed
+    local showMissing = not lootMasterMode and missingCount > 0 and not page.missingSoftReserveWarning.userDismissed
+    local showInvalid = not lootMasterMode and invalidCount > 0 and not page.invalidSoftReserveWarning.userDismissed
+    if not showUnmatched then page.softReserveWarning:Hide() end
+    if not showMissing then page.missingSoftReserveWarning:Hide() end
+    if not showInvalid then page.invalidSoftReserveWarning:Hide() end
+    page.classicWarningBottom = 0
+    local cards = {page.softReserveWarning, page.missingSoftReserveWarning, page.invalidSoftReserveWarning}
+    for index = 1, 3 do
+        local card = cards[index]
+        card.text:Show(); card.info:Show(); card.fix:Show(); if card.ping then card.ping:Show() end
+    end
+    if not showUnmatched and not showMissing and not showInvalid then return 0, 0 end
+    local visible = {showUnmatched, showMissing, showInvalid}
+    local titles = {"Unassigned SR", "Missing SR", "Invalid SR"}
+    local dockCount = 0
+    for index = 1, 3 do
+        local card = cards[index]
+        card.docked = visible[index] and (card.userMinimized or (side and Roster.GetPageSpan(page) < 620 and not card.forceExpanded)) or false
+        if card.docked then dockCount = dockCount + 1 end
+        if card.classicHeader then
+            if card.classicHeader.minimize then Raider.UI.ComponentsAPI.SetWindowButtonAction(card.classicHeader.minimize, card.docked and "maximize" or "minimize") end
+            if card.classicHeader.divider then
+                if card.docked then card.classicHeader.divider:Hide() else card.classicHeader.divider:Show() end
+            end
+        end
+    end
+    local dockIndex = 0
+    for index = 1, 3 do
+        local card = cards[index]
+        if card.docked then
+            local minimumContent = 339 -- minimum dashboard content without sidebar; dock width stays stable
+            local width = math.max(1, math.min(minimumContent / 2, (Roster.GetPageSpan(page) - 4 - 2 * (dockCount - 1)) / dockCount))
+            card:ClearAllPoints(); card:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 2 + dockIndex * (width + 2), 2)
+            card:SetWidth(width); card:SetHeight(30)
+            card.text:Hide(); card.info:Hide(); card.fix:Hide(); if card.ping then card.ping:Hide() end
+            if card.classicHeader then card.classicHeader:Show(); card.classicHeader.title:SetText(titles[index]); card.classicHeader.title:SetTextColor(1, 1, 1) end
+            card:Show(); dockIndex = dockIndex + 1; visible[index] = false
+        end
+    end
+    page.classicWarningBottom = dockCount > 0 and 34 or 0
+    showUnmatched, showMissing, showInvalid = visible[1], visible[2], visible[3]
+    if not showUnmatched and not showMissing and not showInvalid then return 0, page.classicWarningBottom end
+    for index = 1, 3 do
+        if cards[index].classicHeader and not cards[index].docked then cards[index].classicHeader.title:SetText("Warning"); cards[index].classicHeader.title:SetTextColor(1, 0.82, 0.28) end
+    end
+    if side then
+        local pageWidth, pageHeight = Roster.GetPageSpan(page)
+        local width = math.min(250, math.max(210, math.floor(pageWidth * 0.30)))
+        local top = -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0)
+        local available = math.max(0, pageHeight + top - 8 - (page.classicWarningBottom or 0))
+        local shownCount = (showUnmatched and 1 or 0) + (showMissing and 1 or 0) + (showInvalid and 1 or 0)
+        local gap = shownCount > 1 and 8 or 0
+        local cardHeight = math.min(115, math.max(1, math.floor((available - gap * (shownCount - 1)) / shownCount)))
+        local unmatchedHeight, missingHeight, invalidHeight = showUnmatched and cardHeight or 0, showMissing and cardHeight or 0, showInvalid and cardHeight or 0
+        if showUnmatched then
+            local warning = page.softReserveWarning
+            warning:ClearAllPoints(); warning:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, top); warning:SetWidth(width); warning:SetHeight(unmatchedHeight)
+            warning.text:SetText("Unassigned SR in imported SR"); warning.details = "The following players have Soft Reserves but are not currently in the raid:\n\n" .. table.concat(unmatchedNames, "\n"); warning:Show()
+            local compact = unmatchedHeight < 90
+            warning.text:ClearAllPoints(); warning.text:SetPoint("TOPLEFT", warning, "TOPLEFT", 15, -36); warning.text:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -15, -36); warning.text:SetJustifyH("LEFT")
+            warning.fix:ClearAllPoints(); warning.fix:SetPoint("BOTTOMLEFT", warning, "BOTTOMLEFT", 12, compact and 6 or 10); warning.fix:SetWidth(math.floor((width - 31) / 2)); warning.fix:SetHeight(22)
+            warning.info:ClearAllPoints(); warning.info:SetPoint("LEFT", warning.fix, "RIGHT", 7, 0); warning.info:SetWidth(math.floor((width - 31) / 2)); warning.info:SetHeight(22)
+            top = top - unmatchedHeight - gap
+        end
+        if showMissing then
+            local warning = page.missingSoftReserveWarning
+            warning:ClearAllPoints(); warning:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, top); warning:SetWidth(width); warning:SetHeight(missingHeight)
+            warning.text:SetText("Raid members without SR"); warning.details = "The following raid members do not have a Soft Reserve:\n\n" .. table.concat(missingNames, "\n"); warning:Show()
+            local compact = missingHeight < 90
+            warning.text:ClearAllPoints(); warning.text:SetPoint("TOPLEFT", warning, "TOPLEFT", 15, -36); warning.text:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -15, -36); warning.text:SetJustifyH("LEFT")
+            local actionWidth = math.floor((width - 38) / 3)
+            warning.fix:ClearAllPoints(); warning.fix:SetPoint("BOTTOMLEFT", warning, "BOTTOMLEFT", 12, compact and 6 or 10); warning.fix:SetWidth(actionWidth); warning.fix:SetHeight(22)
+            warning.info:ClearAllPoints(); warning.info:SetPoint("LEFT", warning.fix, "RIGHT", 7, 0); warning.info:SetWidth(actionWidth); warning.info:SetHeight(22)
+            warning.ping:ClearAllPoints(); warning.ping:SetPoint("LEFT", warning.info, "RIGHT", 7, 0); warning.ping:SetWidth(actionWidth); warning.ping:SetHeight(22)
+            top = top - missingHeight - gap
+        end
+        if showInvalid then
+            local warning = page.invalidSoftReserveWarning
+            warning:ClearAllPoints(); warning:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, top); warning:SetWidth(width); warning:SetHeight(invalidHeight)
+            warning.text:SetText("SR without loot rights")
+            warning.details = "The following raid members have Soft Reserves without the required loot rights:\n\n" .. table.concat(invalidNames, "\n")
+            warning:Show()
+            warning.text:ClearAllPoints(); warning.text:SetPoint("TOPLEFT", warning, "TOPLEFT", 15, -36); warning.text:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -15, -36); warning.text:SetJustifyH("LEFT")
+            local actionWidth = math.floor((width - 38) / 3)
+            warning.fix:ClearAllPoints(); warning.fix:SetPoint("BOTTOMLEFT", warning, "BOTTOMLEFT", 12, 6); warning.fix:SetWidth(actionWidth); warning.fix:SetHeight(22)
+            warning.info:ClearAllPoints(); warning.info:SetPoint("LEFT", warning.fix, "RIGHT", 7, 0); warning.info:SetWidth(actionWidth); warning.info:SetHeight(22)
+            warning.ping:ClearAllPoints(); warning.ping:SetPoint("LEFT", warning.info, "RIGHT", 7, 0); warning.ping:SetWidth(actionWidth); warning.ping:SetHeight(22)
+        end
+        for index = 1, 3 do
+            local card = cards[index]
+            for _, button in ipairs({card.fix, card.info, card.ping}) do
+                Raider.UI.ComponentsAPI.FitButtonLabel(button, math.max(1, button:GetWidth() - 28))
+                Raider.UI.ComponentsAPI.SetButtonLabelInsets(button, 23, 5)
+            end
+        end
+        return width, page.classicWarningBottom
+    end
+    return 0, page.classicWarningBottom
+end
+
+function Loot.RestoreDefaultWarningLayout(page)
+    local outside, missing = page.softReserveWarning, page.missingSoftReserveWarning
+    outside.text:ClearAllPoints(); outside.text:SetPoint("LEFT", outside, "LEFT", 9, -5); outside.text:SetPoint("RIGHT", outside, "RIGHT", -84, -5); outside.text:SetJustifyH("CENTER")
+    outside.fix:ClearAllPoints(); outside.fix:SetPoint("TOPRIGHT", outside, "TOPRIGHT", -8, -6); outside.fix:SetWidth(66); outside.fix:SetHeight(20)
+    outside.info:ClearAllPoints(); outside.info:SetPoint("BOTTOMRIGHT", outside, "BOTTOMRIGHT", -8, 6); outside.info:SetWidth(66); outside.info:SetHeight(20)
+    missing.text:ClearAllPoints(); missing.text:SetPoint("LEFT", missing, "LEFT", 9, -5); missing.text:SetPoint("RIGHT", missing, "RIGHT", -84, -5); missing.text:SetJustifyH("CENTER")
+    missing.fix:ClearAllPoints(); missing.fix:SetPoint("TOPRIGHT", missing, "TOPRIGHT", -8, -4); missing.fix:SetWidth(66); missing.fix:SetHeight(14)
+    missing.info:ClearAllPoints(); missing.info:SetPoint("TOPRIGHT", missing, "TOPRIGHT", -8, -21); missing.info:SetWidth(66); missing.info:SetHeight(14)
+    missing.ping:ClearAllPoints(); missing.ping:SetPoint("TOPRIGHT", missing, "TOPRIGHT", -8, -38); missing.ping:SetWidth(66); missing.ping:SetHeight(14)
+    local invalid = page.invalidSoftReserveWarning
+    invalid.text:ClearAllPoints(); invalid.text:SetPoint("LEFT", invalid, "LEFT", 9, -5); invalid.text:SetPoint("RIGHT", invalid, "RIGHT", -84, -5); invalid.text:SetJustifyH("CENTER")
+    invalid.fix:ClearAllPoints(); invalid.fix:SetPoint("TOPRIGHT", invalid, "TOPRIGHT", -8, -4); invalid.fix:SetWidth(66); invalid.fix:SetHeight(14)
+    invalid.info:ClearAllPoints(); invalid.info:SetPoint("TOPRIGHT", invalid, "TOPRIGHT", -8, -21); invalid.info:SetWidth(66); invalid.info:SetHeight(14)
+    invalid.ping:ClearAllPoints(); invalid.ping:SetPoint("TOPRIGHT", invalid, "TOPRIGHT", -8, -38); invalid.ping:SetWidth(66); invalid.ping:SetHeight(14)
+end
+
+function Loot.AttachReserveSharing(options)
+    local pendingShareAction = nil
+    local shareSrDialog = Raider.UI.ComponentsAPI.CreateTextPrompt("BootyRaiderShareSrDialog", "Share SR Link", "SR URL", "Save", function(value)
+        value = string.gsub(tostring(value or ""), "^%s+", ""); value = string.gsub(value, "%s+$", "")
+        if value == "" then return false, "SR URL is required." end
+        if not options.setSrUrl(value) then return false, "Unable to save the SR URL." end
+        local action = pendingShareAction or options.shareSrUrl
+        local accepted, message = action(value)
+        if accepted then pendingShareAction = nil end
+        return accepted, message
+    end, 500)
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(shareSrDialog, options.page) end
+    Raider.UI.ComponentsAPI.SetHeadingIcon(shareSrDialog.title,"link")
+    local function ShareWithUrl(action)
+        local url = options.getSrUrl()
+        if url and url ~= "" then
+            local sent, message = action(url)
+            if sent then options.printMessage("Soft Reserve link shared in Raid Warning.") end
+            return sent, message
+        end
+        pendingShareAction = action; shareSrDialog:Open(); return true
+    end
+    options.page.pingMissingSoftReserves = function()
+        local attendance = options.getAttendance()
+        local missingNames = Raider.Services.Raid.GetSoftReserveIssues(attendance, options.getRules()).missingNames
+        if table.getn(missingNames) == 0 then return end
+        ShareWithUrl(function(url)
+            local sent, message = options.shareMissingSrNames(missingNames)
+            if not sent then return false, message end
+            return options.shareSrUrl(url)
+        end)
+    end
+    return ShareWithUrl
 end

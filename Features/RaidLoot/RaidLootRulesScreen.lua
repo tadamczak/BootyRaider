@@ -1,9 +1,8 @@
 local Raider = BootyRaider
 
-Raider.Modules.RaidManagement = Raider.Modules.RaidManagement or {}
-local RaidManagement = Raider.Modules.RaidManagement
+local Loot = Raider.Modules.RaidLoot
 
-function RaidManagement.CreateLootRulesDialog(options)
+function Loot.CreateLootRulesDialog(options)
     local frame = Raider.UI.ComponentsAPI.CreateContainer(options.name or "BootyRaiderLootRulesDialog", UIParent)
     local referenceName = options.name and options.name .. "ReferenceScroll" or "BootyRaiderLootRulesReferenceScroll"
     frame:SetWidth(690); frame:SetHeight(560); frame:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
@@ -129,7 +128,7 @@ function RaidManagement.CreateLootRulesDialog(options)
     return frame
 end
 
-function RaidManagement.CreateHighlyContestedItemsDialog(options)
+function Loot.CreateHighlyContestedItemsDialog(options)
     local dialog
     dialog = Raider.UI.ComponentsAPI.CreateTextEditor("BootyRaiderHighlyContestedItemsDialog", "Set Highly Contested Items", 8000, function(value)
         local items = {}

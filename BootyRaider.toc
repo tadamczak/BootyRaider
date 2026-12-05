@@ -2,7 +2,7 @@
 ## Title: BootyRaider
 ## Notes: Raid sessions, loot tools, raid statistics and CSR. Works with or without Booty Suite.
 ## Author: Mukla
-## Version: 2.0.1-dev.3
+## Version: 2.0.1-dev.4
 ## X-Release-Version: 2.0.0
 ## RequiredDeps: BootyLib
 ## SavedVariables: BootyRaiderDB
@@ -34,22 +34,25 @@ Services\RaidReplicaService.lua
 Services\LootRollRequest.lua
 Features\RaidSession\RaidSessionAPI.lua
 Features\RaidSession\RaidSessionController.lua
-Modules\MasterLootEvents.lua
-Modules\LootRollDialog.lua
-Modules\MasterLootWindow.lua
+Features\RaidLoot\RaidLootAPI.lua
+Features\RaidLoot\MasterLootEventController.lua
+Features\RaidLoot\LootRollScreen.lua
+Features\RaidLoot\MasterLootWindowScreen.lua
 Features\RaidSession\RaidSnapshotEditScreen.lua
 Modules\RaidStatistics.lua
 Modules\CSR.lua
-Modules\RaidRules.lua
+Features\RaidLoot\RaidLootRulesScreen.lua
 Features\RaidSession\RaidHistoryScreen.lua
-Modules\RaidSoftReserve.lua
-Modules\RaidReserveEditor.lua
 Features\RaidRoster\RaidRosterAPI.lua
+Features\RaidLoot\RaidReserveScreen.lua
+Features\RaidLoot\RaidReserveEditorScreen.lua
 Features\RaidRoster\RaidRosterListScreen.lua
 Features\RaidRoster\RaidGroupsScreen.lua
 Features\RaidSession\RaidSessionLifecycleController.lua
 Features\RaidSession\RaidSessionStartScreen.lua
 Features\RaidSession\RaidSessionSaveScreen.lua
+Features\RaidLoot\RaidLootConfigScreen.lua
+Features\RaidLoot\RaidLootWindowController.lua
 Modules\RaidManagement.lua
 Modules\RaidInfo.lua
 Modules\RaidLog.lua

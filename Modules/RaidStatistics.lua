@@ -293,7 +293,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
     controller.editLootRules:SetScript("OnClick",function()
         if not controller.editMode or not CanManageHistory() then return end
         if not controller.lootRulesDialog then
-            controller.lootRulesDialog=Raider.Modules.RaidManagement.CreateLootRulesDialog({
+            controller.lootRulesDialog=Raider.Modules.RaidLoot.CreateLootRulesDialog({
                 name="BootyRaiderSavedLootRulesDialog",page=page,
                 getRules=function() return controller.editRules end,
                 saveRules=function(rules)

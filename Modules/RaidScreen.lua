@@ -1,6 +1,7 @@
 local Raider = BootyRaider
 local Roster = Raider.Modules.RaidRoster
 local Session = Raider.Modules.RaidSession
+local Loot = Raider.Modules.RaidLoot
 local UI = Raider.UI.ComponentsAPI
 local Raid = Raider.Modules.RaidManagement
 local Runtime = Raider.Runtime
@@ -139,7 +140,7 @@ function Screen.Create(parent, host)
         if page.lootMasterController then page.lootMasterController.Refresh() end
         if page.lmConfigPanel:IsShown() and page.RefreshAutoLootConfig then page.RefreshAutoLootConfig() end
     end
-    Raid.RegisterResetLootDialog({getAttendance=Runtime.GetAttendance,clearSelection=function() selectedName=nil end,
+    Loot.RegisterResetLootDialog({getAttendance=Runtime.GetAttendance,clearSelection=function() selectedName=nil end,
         refresh=Refresh,printMessage=Runtime.PrintAction})
     local lifecycle=Session.CreateLifecycle({
         page=page,isInRaid=Runtime.IsInRaid,getTrackingEnabled=function()
@@ -150,8 +151,9 @@ function Screen.Create(parent, host)
         isDetachedActive=function() return page.lootMasterController and page.lootMasterController.IsVisible() end,
         saveRaidRoster=Runtime.CaptureActiveRoster,setLiveTracking=function(value) Raider.raidLiveTracking=value end,
         setScanReady=function(value) Raider.raidScanReady=value end,refresh=Refresh,onWorldContextChanged=Runtime.worldContext.Update,
-    }, Raid.HideSoftReserveWarnings)
-    Raid.CreateLootMasterController({page=page,getSettings=function() return BootyRaiderDB end,refresh=Refresh})
+    }, Loot.HideSoftReserveWarnings)
+    Loot.CreateLootMasterController({page=page,getSettings=function() return BootyRaiderDB end,refresh=Refresh,
+        refreshListView=Raid.RefreshListView,onToolChoice=Raid.InvokeToolChoice})
     controller.quickActions=Raid.AttachActionHandlers({
         page=page,isTestRaid=Runtime.IsTestRaid,
         importData=function(value,url) return Raider.Services.RaidRes.Import(value,Runtime.GetAttendance(),url) end,

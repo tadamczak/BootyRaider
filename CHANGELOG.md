@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1-dev.4 — 2026-12-05
+
+- Group session, snapshot and loot workflows into separate features.
+
 ## 2.0.1-dev.3 — 2026-12-05
 
 - Separate roster list and raid group rendering into their own feature.

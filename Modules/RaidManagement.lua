@@ -1,50 +1,10 @@
 local Raider = BootyRaider
-local Match = Raider.Core and Raider.Core.Compatibility and Raider.Core.Compatibility.Match or string.match
 
 Raider.Modules.RaidManagement = Raider.Modules.RaidManagement or {}
 local RaidManagement = Raider.Modules.RaidManagement
 local Roster = Raider.Modules.RaidRoster
 local Session = Raider.Modules.RaidSession
-
-function RaidManagement.ResetIssueAttention(page)
-    page.bootyIssuesHidden = nil
-    local button = page.classicIssues
-    if not button then return end
-    button.bootyIssueKeys = nil; button.bootyIssueScratch = nil
-    Raider.UI.ComponentsAPI.SetAttentionPulse(button, false)
-end
-
-function RaidManagement.UpdateIssueAttention(button, issues)
-    local previous, current = button.bootyIssueKeys or {}, button.bootyIssueScratch or {}
-    for key in pairs(current) do current[key] = nil end
-    local newIssue, count = false, 0
-    local groups = {issues.unmatchedNames, issues.missingNames, issues.invalidNames}
-    for category = 1, 3 do
-        for index = 1, table.getn(groups[category] or {}) do
-            local key = category .. ":" .. groups[category][index]
-            current[key] = true; count = count + 1
-            if not previous[key] then newIssue = true end
-        end
-    end
-    button.bootyIssueKeys = current; button.bootyIssueScratch = previous
-    Raider.UI.ComponentsAPI.SetAttentionPulse(button, count > 0 and (newIssue or button.bootyAttentionPending))
-end
-
-function RaidManagement.AttachReyCoinAdd(view, refresh)
-    local function Submit()
-        local name = string.gsub(view.reyCoinInput:GetText() or "", "^%s*(.-)%s*$", "%1")
-        if name == "" then view.reyCoinFeedback:SetText("Enter a player name."); return end
-        local item = view.reyCoinItem and string.gsub(view.reyCoinItem:GetText() or "", "^%s*(.-)%s*$", "%1") or ""
-        local ok,reason=Raider.Services.Raid.SetReyCoinUsage(name, item ~= "" and item or nil, true)
-        if not ok then
-            view.reyCoinFeedback:SetText(reason or "Player not found in this raid."); return
-        end
-        view.reyCoinFeedback:SetText(""); view.reyCoinInput:SetText(""); view.reyCoinInput:ClearFocus(); if view.reyCoinItem then view.reyCoinItem:SetText(""); view.reyCoinItem:ClearFocus() end; refresh()
-    end
-    view.reyCoinAdd:SetScript("OnClick", Submit)
-    view.reyCoinInput:SetScript("OnEnterPressed", Submit)
-    if view.reyCoinItem then view.reyCoinItem:SetScript("OnEnterPressed", Submit) end
-end
+local Loot = Raider.Modules.RaidLoot
 
 local function RestoreHeaderFont(control)
     local label = control.label or control
@@ -89,7 +49,7 @@ function RaidManagement.CreateChrome(page, callbacks)
             if card:IsShown() and not card.docked then collapse=true end
         end
         page.bootyIssuesHidden = nil
-        RaidManagement.HideSoftReserveWarnings(page)
+        Loot.HideSoftReserveWarnings(page)
         for _, card in ipairs({page.softReserveWarning, page.missingSoftReserveWarning, page.invalidSoftReserveWarning}) do
             card.userDismissed = false; card.userMinimized = collapse; card.forceExpanded = not collapse
         end
@@ -104,215 +64,7 @@ function RaidManagement.CreateChrome(page, callbacks)
     view.modeButton:SetScript("OnClick", callbacks.toggleLootMaster); view.modeButton:Hide()
     view.minimizeButton = Raider.UI.ComponentsAPI.CreateWindowButton(page, "BootyRaiderRaidMinimizeButton", "minimize")
     view.minimizeButton:SetScript("OnClick", callbacks.toggleMinimize); view.minimizeButton:Hide()
-    page.lmConfigOpen = false
-    view.lmConfigPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, page)
-    view.lmConfigPanel:SetWidth(340)
-    view.lmConfigPanel:SetPoint("TOPLEFT", page, "TOPRIGHT", 0, 0)
-    view.lmConfigPanel:SetPoint("BOTTOMLEFT", page, "BOTTOMRIGHT", 0, 0)
-    Raider.UI.ComponentsAPI.Window.ApplyPanelSurface(view.lmConfigPanel, 0.96)
-    view.lmConfigPanel:SetFrameLevel(page:GetFrameLevel() + 12)
-    view.lmConfigPanel:Hide()
-    view.lmConfigTitle = Raider.UI.ComponentsAPI.CreateLabel(view.lmConfigPanel, nil, "OVERLAY", "GameFontNormalSmall")
-    view.lmConfigTitle:SetPoint("TOPLEFT", view.lmConfigPanel, "TOPLEFT", 8, -8)
-    view.lmConfigTitle:SetText("Loot Master Config")
-    view.lmConfigClose = Raider.UI.ComponentsAPI.CreateWindowButton(view.lmConfigPanel, nil, "close")
-    view.lmConfigClose:SetPoint("TOPRIGHT", view.lmConfigPanel, "TOPRIGHT", -6, -6)
-    view.lmConfigClose:SetScript("OnClick", function() page.lmConfigOpen = false; view.lmConfigPanel:Hide() end)
-    page.lmConfigClose = view.lmConfigClose
-    view.lmConfigTitle:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
-    Raider.UI.ComponentsAPI.SetHeadingIcon(view.lmConfigTitle,"settings")
-    view.lmConfigTitle:SetPoint("TOPRIGHT",view.lmConfigPanel,"TOPRIGHT",-34,-8)
-    RaidManagement.CreateAutoLootControls(page, view)
-    view.lmConfigToggle = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 18, 18)
-    Raider.UI.ComponentsAPI.SetClassicButtonCompact(view.lmConfigToggle, true)
-    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(view.lmConfigToggle, 0.35, 0.35, 0.35, 1)
-    view.lmConfigToggle:SetPoint("RIGHT", view.minimizeButton, "LEFT", -4, 0)
-    view.lmConfigToggle:SetFrameLevel(page:GetFrameLevel() + 13)
-    view.lmConfigIcon = Raider.UI.ComponentsAPI.CreateTexture(view.lmConfigToggle, nil, "OVERLAY")
-    view.lmConfigIcon:SetWidth(12); view.lmConfigIcon:SetHeight(12)
-    view.lmConfigIcon:SetPoint("CENTER", view.lmConfigToggle, "CENTER", 0, 0)
-    view.lmConfigIcon:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
-    view.lmConfigToggle:SetScript("OnClick", function()
-        page.lmConfigOpen = not page.lmConfigOpen
-        if page.lmConfigOpen then
-            view.lmConfigPanel:Show()
-        else
-            view.lmConfigPanel:Hide()
-        end
-    end)
-    view.lmConfigToggle:Hide()
-    page.lmConfigPanel = view.lmConfigPanel; page.lmConfigToggle = view.lmConfigToggle
-    view.reyCoinPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, page)
-    view.reyCoinPanel:SetWidth(150); view.reyCoinPanel:SetHeight(210)
-    view.reyCoinPanel:SetPoint("TOPLEFT", page, "TOPRIGHT", 0, 0)
-    view.reyCoinPanel:SetFrameLevel(view.lmConfigPanel:GetFrameLevel() + 1)
-    Raider.UI.ComponentsAPI.Window.ApplyPanelSurface(view.reyCoinPanel, 0.98)
-    view.reyCoinPanel:EnableMouse(true)
-    view.reyCoinPanel:Hide()
-    page.reyCoinPanel = view.reyCoinPanel
-    view.reyCoinTitle = Raider.UI.ComponentsAPI.CreateLabel(view.reyCoinPanel, nil, "OVERLAY", "GameFontNormalSmall")
-    view.reyCoinTitle:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 8, -8)
-    view.reyCoinTitle:SetText("Reycoin list")
-    view.reyCoinTitle:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
-    Raider.UI.ComponentsAPI.SetHeadingIcon(view.reyCoinTitle,"list")
-    view.reyCoinTitle:SetPoint("TOPRIGHT",view.reyCoinPanel,"TOPRIGHT",-34,-8)
-    view.reyCoinScroll = Raider.UI.ComponentsAPI.CreateScrollFrame(nil, view.reyCoinPanel)
-    view.reyCoinScroll:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 6, -29)
-    view.reyCoinScroll:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -6, 61)
-    view.reyCoinCanvas = Raider.UI.ComponentsAPI.CreateContainer(nil, view.reyCoinScroll)
-    view.reyCoinCanvas:SetWidth(130); view.reyCoinCanvas:SetHeight(1)
-    view.reyCoinScroll:SetScrollChild(view.reyCoinCanvas)
-    local function MeasureReyCoin(width)
-        view.reyCoinCanvas:SetWidth(width)
-        return math.max(1, (view.reyCoinCount or 0) * 25)
-    end
-    local function RenderReyCoinRows()
-        if view.reyCoinRendering then return end
-        view.reyCoinRendering = true
-        local width, height = Raider.UI.ComponentsAPI.GetFrameSpan(view.reyCoinPanel)
-        width, height = math.max(1, width - 12), math.max(1, height - 90)
-        view.reyCoinScroll:SetWidth(width); view.reyCoinScroll:SetHeight(height)
-        local _, contentHeight = Raider.UI.ComponentsAPI.ResolveScrollLayout(width, height, 0, MeasureReyCoin)
-        view.reyCoinCanvas:SetHeight(contentHeight)
-        local slots = Raider.UI.ComponentsAPI.CalculateVisibleRows(height, 0, 25, 40, 0)
-        local maximum = math.max(0, ((view.reyCoinCount or 0) - slots) * 25)
-        local offset = math.min(maximum, math.floor(view.reyCoinScroll:GetVerticalScroll() / 25) * 25)
-        view.reyCoinScroll:SetVerticalScroll(offset)
-        Raider.UI.ComponentsAPI.ApplyScrollRange(view.reyCoinScroll, nil, maximum)
-        view.reyCoinScroll.bootyMaximumScroll = maximum
-        for index = 1, table.getn(view.reyCoinRows) do
-            local row, top = view.reyCoinRows[index], (index - 1) * 25 - offset
-            row:ClearAllPoints(); row:SetPoint("TOPLEFT", view.reyCoinScroll, "TOPLEFT", 0, -top); row:SetWidth(width)
-            -- Native 1.12 scroll children can draw elevated rows outside their
-            -- viewport. Only complete, explicitly positioned rows are shown.
-            if index <= (view.reyCoinCount or 0) and top >= 0 and top + 24 <= height then row:Show() else row:Hide() end
-        end
-        view.reyCoinRendering = nil
-    end
-    page.RenderReyCoinRows = RenderReyCoinRows
-    view.reyCoinScroll:EnableMouseWheel(true)
-    view.reyCoinScroll:SetScript("OnMouseWheel", function()
-        view.reyCoinScroll:SetVerticalScroll(math.max(0, math.min(view.reyCoinScroll.bootyMaximumScroll or 0, view.reyCoinScroll:GetVerticalScroll() - arg1 * 25)))
-        RenderReyCoinRows()
-    end)
-    view.reyCoinScroll:SetScript("OnVerticalScroll", RenderReyCoinRows)
-    view.reyCoinRows = {}
-    page.reyCoinScroll = view.reyCoinScroll
-    page.reyCoinCanvas = view.reyCoinCanvas
-    page.reyCoinRows = view.reyCoinRows
-    local function RefreshReyCoinList()
-        local attendance = Raider.Services.Raid.GetReyCoinAttendance()
-        local members = attendance and attendance.members
-        local count = 0
-        local transfers = Raider.Services.Raid.GetPendingReyCoinTransfers()
-        local transferIndex
-        for transferIndex = 1, table.getn(transfers) do
-            local transfer = transfers[transferIndex]
-            if string.lower(transfer.carrier or "") ~= string.lower(transfer.winner or "") and count < table.getn(view.reyCoinRows) then
-                count = count + 1
-                local row = view.reyCoinRows[count]
-                row.pendingTransfer = transfer; row.playerName = nil
-                row.label:SetText((transfer.winner or "Unknown") .. (transfer.state == "awaiting_trade" and " - awaiting trade" or " - awaiting item"))
-                row.remove.text:SetText("X")
-                row:Show()
-            end
-        end
-        local memberIndex
-        for memberIndex = 1, table.getn(members or {}) do
-            local member = members[memberIndex]
-            local usedAt = tonumber(member.reyCoinUsedAt) or 0
-            if usedAt > 0 and count < table.getn(view.reyCoinRows) then
-                count = count + 1
-                local row = view.reyCoinRows[count]
-                row.pendingTransfer = nil; row.playerName = member.name
-                row.label:SetText((member.name or "Unknown") .. " - " .. (member.reyCoinItemLink and (Match(member.reyCoinItemLink, "%[([^%]]+)%]") or member.reyCoinItemLink) or "Manual"))
-                row.remove.text:SetText("X")
-                row:Show()
-            end
-        end
-        local index
-        for index = count + 1, table.getn(view.reyCoinRows) do view.reyCoinRows[index]:Hide() end
-        view.reyCoinCount = count
-        RenderReyCoinRows()
-    end
-    page.RefreshReyCoinList = RefreshReyCoinList
-    Raider.Services.Raid.onReyCoinChanged = function()
-        if view.reyCoinPanel:IsShown() then RefreshReyCoinList() end
-    end
-    for index = 1, 40 do
-        local row = Raider.UI.ComponentsAPI.CreateContainer(nil, view.reyCoinPanel)
-        row.shade = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "BACKGROUND"); row.shade:SetAllPoints(row)
-        row.shade:SetTexture(1,1,1, math.mod(index,2)==0 and 0.09 or 0)
-        row:SetHeight(24); row:SetPoint("TOPLEFT", view.reyCoinScroll, "TOPLEFT", 0, -(index - 1) * 25)
-        row.label = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
-        row.label:SetPoint("LEFT", row, "LEFT", 2, 0); row.label:SetPoint("RIGHT", row, "RIGHT", -18, 0)
-        row.label:SetJustifyH("LEFT")
-        row.remove = Raider.UI.ComponentsAPI.CreateControl(nil, row)
-        row.remove:SetWidth(16); row.remove:SetHeight(16); row.remove:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-        row.remove.text = Raider.UI.ComponentsAPI.CreateLabel(row.remove, nil, "OVERLAY", "GameFontNormalSmall")
-        row.remove.text:SetAllPoints(row.remove); row.remove.text:SetText("X")
-        Raider.UI.ComponentsAPI.AttachGoldHoverBorder(row.remove, 0, 0, 0, 0)
-        row.remove:SetScript("OnEnter", function() this.text:SetTextColor(1, 0.82, 0.28); Raider.UI.ComponentsAPI.SetProjectButtonOutline(this, true) end)
-        row.remove:SetScript("OnLeave", function() this.text:SetTextColor(1, 1, 1); Raider.UI.ComponentsAPI.SetProjectButtonOutline(this, false) end)
-        row.remove:SetScript("OnClick", function()
-            local selected = this:GetParent()
-            if selected.pendingTransfer then
-                Raider.Services.Raid.CancelPendingReyCoinTransfer(selected.pendingTransfer)
-            else
-                local ok,reason=Raider.Services.Raid.SetReyCoinUsage(selected.playerName, nil, false)
-                if not ok then
-                    if view.reyCoinFeedback then view.reyCoinFeedback:SetText(reason or "Could not reset Reycoin usage.") end
-                    return
-                end
-            end
-            RefreshReyCoinList()
-        end)
-        row:Hide(); view.reyCoinRows[index] = row
-    end
-    view.reyCoinInput = Raider.UI.ComponentsAPI.CreateFramedEditBox(view.reyCoinPanel, nil, 68)
-    view.reyCoinInput:SetHeight(22); view.reyCoinInput:ClearAllPoints(); view.reyCoinInput:SetPoint("BOTTOMLEFT", view.reyCoinPanel, "BOTTOMLEFT", 8, 18); view.reyCoinInput:SetAutoFocus(false)
-    view.reyCoinInput:SetScript("OnEscapePressed", function() this:ClearFocus() end); view.reyCoinInput:SetScript("OnEnterPressed", function() this:ClearFocus() end)
-    view.reyCoinItem = Raider.UI.ComponentsAPI.CreateFramedEditBox(view.reyCoinPanel, nil, 68)
-    view.reyCoinItem:SetHeight(22); view.reyCoinItem:SetAutoFocus(false)
-    view.reyCoinItem:SetPoint("LEFT", view.reyCoinInput, "RIGHT", 4, 0)
-    view.reyCoinItem:SetScript("OnEscapePressed", function() this:ClearFocus() end)
-    Raider.UI.ComponentsAPI.AttachPlaceholder(view.reyCoinInput, "Player name")
-    Raider.UI.ComponentsAPI.AttachPlaceholder(view.reyCoinItem, "Item")
-    page.reyCoinItem = view.reyCoinItem
-    view.reyCoinAdd = Raider.UI.ComponentsAPI.CreateButton(view.reyCoinPanel, nil, "Add", 40, 22)
-    page.reyCoinInput = view.reyCoinInput; page.reyCoinAdd = view.reyCoinAdd
-    view.reyCoinAdd:SetPoint("LEFT", view.reyCoinItem, "RIGHT", 4, 0)
-    view.reyCoinInput:SetFrameLevel(view.reyCoinPanel:GetFrameLevel() + 3); view.reyCoinAdd:SetFrameLevel(view.reyCoinPanel:GetFrameLevel() + 3)
-    view.reyCoinFeedback = Raider.UI.ComponentsAPI.CreateComponentLabel(view.reyCoinPanel, "", "gold")
-    view.reyCoinFeedback:SetPoint("BOTTOMLEFT", view.reyCoinPanel, "BOTTOMLEFT", 8, 43)
-    view.reyCoinFeedback:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -8, 43)
-    view.reyCoinFeedback:SetHeight(16); view.reyCoinFeedback:SetJustifyH("LEFT")
-    view.reyCoinScroll:ClearAllPoints()
-    view.reyCoinScroll:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 6, -29)
-    view.reyCoinScroll:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -6, 61)
-    RaidManagement.AttachReyCoinAdd(view, RefreshReyCoinList)
-    view.reyCoinPanel:SetScript("OnSizeChanged", function()
-        local width = math.max(40, (view.reyCoinPanel:GetWidth() - 64) / 2)
-        view.reyCoinInput:SetWidth(width); view.reyCoinItem:SetWidth(width)
-        RenderReyCoinRows()
-    end)
-    view.reyCoinToggle = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 18, 18)
-    Raider.UI.ComponentsAPI.SetClassicButtonCompact(view.reyCoinToggle, true)
-    page.reyCoinToggle = view.reyCoinToggle
-    view.reyCoinToggle:SetWidth(18); view.reyCoinToggle:SetHeight(18)
-    view.reyCoinToggle:SetPoint("RIGHT", view.lmConfigToggle, "LEFT", -4, 0)
-    view.reyCoinToggle.icon = Raider.UI.ComponentsAPI.CreateTexture(view.reyCoinToggle, nil, "ARTWORK")
-    view.reyCoinToggle.icon:SetPoint("CENTER", view.reyCoinToggle, "CENTER", 0, 0)
-    view.reyCoinToggle.icon:SetWidth(12); view.reyCoinToggle.icon:SetHeight(12)
-    view.reyCoinToggle.icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
-    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(view.reyCoinToggle, 0.38, 0.38, 0.38, 0.95)
-    view.reyCoinToggle:SetScript("OnClick", function()
-        if view.reyCoinPanel:IsShown() then view.reyCoinPanel:Hide(); return end
-        if view.lmConfigPanel:IsShown() then view.lmConfigToggle:Click() end
-        RefreshReyCoinList()
-        view.reyCoinPanel:Show()
-    end)
-    view.reyCoinToggle:Hide()
+    Loot.CreateSidePanels(page, view)
     view.minimizedLabel = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
     view.minimizedLabel:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
     view.minimizedLabel:SetText("LM Mode"); view.minimizedLabel:SetJustifyH("LEFT"); view.minimizedLabel:Hide()
@@ -540,20 +292,6 @@ function RaidManagement.CreateActionControls(page)
     return controls
 end
 
-function RaidManagement.RegisterResetLootDialog(options)
-    RaidManagement.resetLootDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderResetLootDialog", "Reset Loot", "Reset Loot", "reset")
-    StaticPopupDialogs["BOOTY_RAIDER_RESET_LOOT"] = {
-        text = "Reset all recorded raid loot?", button1 = "Reset loot", button2 = "Cancel",
-        OnAccept = function()
-            local attendance = options.getAttendance()
-            local ok,reason = Raider.Services.Raid.ResetRecordedLoot(attendance)
-            if ok==false then Raider.Runtime.Print(reason or "Raid loot history could not be reset.");return end
-            options.clearSelection(); options.refresh(); options.printMessage("Raid loot history reset.")
-        end,
-        timeout = 0, whileDead = 1, hideOnEscape = 1,
-    }
-end
-
 local function OnRaidPageSizeChanged()
     if not this:IsVisible() then return end
     -- The standalone host sizes content and invokes OnResize as one layout.
@@ -569,43 +307,18 @@ local function OnRaidPageSizeChanged()
     this.resizeRefresh()
 end
 
-local function LootMasterOpacity(value)
-    return math.max(0,math.min(100,tonumber(value) or 100))/100
-end
-
-local function ApplyLootMasterOpacity(controller,opacity)
-    if controller.appliedOpacity==opacity then return end
-    controller.appliedOpacity=opacity;controller.dashboard:SetAlpha(opacity)
-end
-
-local function OnLootMasterAlphaUpdate()
-    this.elapsed = this.elapsed + arg1
-    if this.elapsed < 0.08 then return end
-    this.elapsed = 0
-    local controller = this.lootMasterController
-    local dashboard = controller.dashboard
-    local cursorX, cursorY = GetCursorPosition()
-    local uiScale = UIParent:GetEffectiveScale()
-    cursorX = cursorX / uiScale; cursorY = cursorY / uiScale
-    local inside = dashboard:GetLeft() and cursorX >= dashboard:GetLeft() and cursorX <= dashboard:GetRight() and cursorY >= dashboard:GetBottom() and cursorY <= dashboard:GetTop()
-    local settings = controller.getSettings()
-    local opacity
-    if inside then opacity = settings.lootMasterOpacity else opacity = settings.outOfFocusOpacity end
-    ApplyLootMasterOpacity(controller,LootMasterOpacity(opacity))
-end
-
 function RaidManagement.MountList(page, chrome, options)
     page.getSoftReserveData = options.getData
     page.getSoftReserveRules = options.getRules
     page.OpenSREditor = function(member)
-        if not page.srEditor then page.srEditor = RaidManagement.CreateReserveEditor(page, options.getData, options.refresh) end
+        if not page.srEditor then page.srEditor = Loot.CreateReserveEditor(page, options.getData, options.refresh) end
         page.srEditor:Open(member)
     end
     page.OpenSRReview = function()
         local attendance = options.getData()
         local review = attendance and attendance.softReserveImport and attendance.softReserveImport.customReview
         if table.getn(review or {}) == 0 then return false end
-        if not page.srReview then page.srReview = RaidManagement.CreateReserveReview(page, options.getData, options.refresh) end
+        if not page.srReview then page.srReview = Loot.CreateReserveReview(page, options.getData, options.refresh) end
         return page.srReview:Open()
     end
     Roster.List.CreateFilterController({
@@ -616,15 +329,15 @@ function RaidManagement.MountList(page, chrome, options)
         getFilterValues = options.getFilterValues, refresh = options.refresh, onReset = options.onReset,
     })
     Roster.List.CreateListHeaders(page, options.onSort)
-    RaidManagement.CreateSoftReserveWarnings(page, options.clearUnmatchedSoftReserves, options.refresh, options.getData)
-    RaidManagement.CreateSoftReserveFixDialog(page, options.applySoftReserveAssignments, options.refresh)
+    Loot.CreateSoftReserveWarnings(page, options.clearUnmatchedSoftReserves, options.refresh, options.getData)
+    Loot.CreateSoftReserveFixDialog(page, options.applySoftReserveAssignments, options.refresh)
     local pendingSoftReserveRemoval = nil
     StaticPopupDialogs["BOOTY_RAIDER_REMOVE_MEMBER_SR"] = {
         text = "Remove the Soft Reserve assigned to %s?", button1 = "Remove SR", button2 = "Cancel",
         OnAccept = function()
             if pendingSoftReserveRemoval then
                 local ok,reason=options.removeSoftReserve(pendingSoftReserveRemoval)
-                if not ok then RaidManagement.ReportSoftReserveFailure(reason)
+                if not ok then Loot.ReportSoftReserveFailure(reason)
                 else options.refresh() end
             end
             pendingSoftReserveRemoval = nil
@@ -762,7 +475,7 @@ function RaidManagement.CreateRenderer(options)
 end
 
 function RaidManagement.ClearSessionHeader(page)
-    RaidManagement.ResetIssueAttention(page)
+    Loot.ResetIssueAttention(page)
     page.classicRaidName:Hide(); page.classicRaidName.bootyRaidName = nil; page.classicMeta:Hide(); page.classicMeta.bootyRaidId = nil; page.classicSaved:Hide(); page.classicIssues:Hide(); page.classicSummary:Hide()
     page.refreshControls.title:SetText("Raid"); if BootyRaiderDB and BootyRaiderDB.raidHideSectionHeader then page.refreshControls.title:Hide() else page.refreshControls.title:Show() end
 end
@@ -813,7 +526,7 @@ function RaidManagement.RefreshPage(renderer)
             page.classicRaidName.bootyRaidName = attendance.raidName or "Unknown zone"; page.classicRaidName:SetText(page.classicRaidName.bootyRaidName); page.classicRaidName:Show()
             page.classicMeta.bootyRaidId = tostring(raidId); page.classicMeta:SetText("|  " .. page.classicMeta.bootyRaidId); page.classicMeta:Show()
             page.classicSaved.bootyRaidSavedText = savedText; page.classicSaved:SetText(savedText); page.classicSaved:Show()
-            RaidManagement.UpdateIssueAttention(page.classicIssues, issues)
+            Loot.UpdateIssueAttention(page.classicIssues, issues)
             if issueCount > 0 then page.classicIssues.bootyRaidIssuesText = issueCount .. " issues"; page.classicIssues:SetText(page.classicIssues.bootyRaidIssuesText); page.classicIssues:Show() else page.classicIssues:Hide() end
             RestoreHeaderFont(page.classicRaidName); RestoreHeaderFont(page.classicMeta)
             local titleWidth = math.max(48, page.classicRaidName:GetStringWidth() + 4)
@@ -864,7 +577,7 @@ function RaidManagement.RefreshPage(renderer)
 end
 
 function RaidManagement.ShowMinimizedLootMasterState(page, rows)
-    RaidManagement.HideSoftReserveWarnings(page)
+    Loot.HideSoftReserveWarnings(page)
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
     controls.leaderMode:Hide(); controls.resetFilters:Hide()
@@ -880,7 +593,7 @@ function RaidManagement.ShowMinimizedLootMasterState(page, rows)
 end
 
 function RaidManagement.ShowNoRaidState(page, rows)
-    RaidManagement.HideSoftReserveWarnings(page)
+    Loot.HideSoftReserveWarnings(page)
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
     controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.mode:Hide(); controls.unavailable:Show()
@@ -892,7 +605,7 @@ function RaidManagement.ShowNoRaidState(page, rows)
 end
 
 function RaidManagement.ShowScanRequiredState(page, rows)
-    RaidManagement.HideSoftReserveWarnings(page)
+    Loot.HideSoftReserveWarnings(page)
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
     controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.mode:Hide()
@@ -985,140 +698,6 @@ function RaidManagement.UpdateViewSelector(page, lootMasterMode)
     RaidManagement.LayoutActions(page)
 end
 
-function RaidManagement.LayoutSoftReserveWarnings(page, lootMasterMode, side, issues)
-    -- A full refresh shares its freshly computed issues with the header. Direct
-    -- layout calls still resolve current data; no result is retained on the page.
-    if not issues then
-        local attendance = page.getSoftReserveData and page.getSoftReserveData() or nil
-        issues = Raider.Services.Raid.GetSoftReserveIssues(attendance, page.getSoftReserveRules and page.getSoftReserveRules())
-    end
-    local unmatchedNames, missingNames, invalidNames = issues.unmatchedNames, issues.missingNames, issues.invalidNames
-    local unmatchedCount = unmatchedNames and table.getn(unmatchedNames) or 0
-    local missingCount = missingNames and table.getn(missingNames) or 0
-    local invalidCount = table.getn(invalidNames)
-    if page.softReserveWarning.lastDataCount == nil then page.softReserveWarning.lastDataCount = unmatchedCount
-    elseif page.softReserveWarning.lastDataCount ~= unmatchedCount then page.softReserveWarning.lastDataCount = unmatchedCount; page.softReserveWarning.userDismissed = false end
-    if page.missingSoftReserveWarning.lastDataCount == nil then page.missingSoftReserveWarning.lastDataCount = missingCount
-    elseif page.missingSoftReserveWarning.lastDataCount ~= missingCount then page.missingSoftReserveWarning.lastDataCount = missingCount; page.missingSoftReserveWarning.userDismissed = false end
-    if page.invalidSoftReserveWarning.lastDataCount == nil then page.invalidSoftReserveWarning.lastDataCount = invalidCount
-    elseif page.invalidSoftReserveWarning.lastDataCount ~= invalidCount then page.invalidSoftReserveWarning.lastDataCount = invalidCount; page.invalidSoftReserveWarning.userDismissed = false end
-    local showUnmatched = not lootMasterMode and unmatchedCount > 0 and not page.softReserveWarning.userDismissed
-    local showMissing = not lootMasterMode and missingCount > 0 and not page.missingSoftReserveWarning.userDismissed
-    local showInvalid = not lootMasterMode and invalidCount > 0 and not page.invalidSoftReserveWarning.userDismissed
-    if not showUnmatched then page.softReserveWarning:Hide() end
-    if not showMissing then page.missingSoftReserveWarning:Hide() end
-    if not showInvalid then page.invalidSoftReserveWarning:Hide() end
-    page.classicWarningBottom = 0
-    local cards = {page.softReserveWarning, page.missingSoftReserveWarning, page.invalidSoftReserveWarning}
-    for index = 1, 3 do
-        local card = cards[index]
-        card.text:Show(); card.info:Show(); card.fix:Show(); if card.ping then card.ping:Show() end
-    end
-    if not showUnmatched and not showMissing and not showInvalid then return 0, 0 end
-    local visible = {showUnmatched, showMissing, showInvalid}
-    local titles = {"Unassigned SR", "Missing SR", "Invalid SR"}
-    local dockCount = 0
-    for index = 1, 3 do
-        local card = cards[index]
-        card.docked = visible[index] and (card.userMinimized or (side and Roster.GetPageSpan(page) < 620 and not card.forceExpanded)) or false
-        if card.docked then dockCount = dockCount + 1 end
-        if card.classicHeader then
-            if card.classicHeader.minimize then Raider.UI.ComponentsAPI.SetWindowButtonAction(card.classicHeader.minimize, card.docked and "maximize" or "minimize") end
-            if card.classicHeader.divider then
-                if card.docked then card.classicHeader.divider:Hide() else card.classicHeader.divider:Show() end
-            end
-        end
-    end
-    local dockIndex = 0
-    for index = 1, 3 do
-        local card = cards[index]
-        if card.docked then
-            local minimumContent = 339 -- minimum dashboard content without sidebar; dock width stays stable
-            local width = math.max(1, math.min(minimumContent / 2, (Roster.GetPageSpan(page) - 4 - 2 * (dockCount - 1)) / dockCount))
-            card:ClearAllPoints(); card:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 2 + dockIndex * (width + 2), 2)
-            card:SetWidth(width); card:SetHeight(30)
-            card.text:Hide(); card.info:Hide(); card.fix:Hide(); if card.ping then card.ping:Hide() end
-            if card.classicHeader then card.classicHeader:Show(); card.classicHeader.title:SetText(titles[index]); card.classicHeader.title:SetTextColor(1, 1, 1) end
-            card:Show(); dockIndex = dockIndex + 1; visible[index] = false
-        end
-    end
-    page.classicWarningBottom = dockCount > 0 and 34 or 0
-    showUnmatched, showMissing, showInvalid = visible[1], visible[2], visible[3]
-    if not showUnmatched and not showMissing and not showInvalid then return 0, page.classicWarningBottom end
-    for index = 1, 3 do
-        if cards[index].classicHeader and not cards[index].docked then cards[index].classicHeader.title:SetText("Warning"); cards[index].classicHeader.title:SetTextColor(1, 0.82, 0.28) end
-    end
-    if side then
-        local pageWidth, pageHeight = Roster.GetPageSpan(page)
-        local width = math.min(250, math.max(210, math.floor(pageWidth * 0.30)))
-        local top = -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0)
-        local available = math.max(0, pageHeight + top - 8 - (page.classicWarningBottom or 0))
-        local shownCount = (showUnmatched and 1 or 0) + (showMissing and 1 or 0) + (showInvalid and 1 or 0)
-        local gap = shownCount > 1 and 8 or 0
-        local cardHeight = math.min(115, math.max(1, math.floor((available - gap * (shownCount - 1)) / shownCount)))
-        local unmatchedHeight, missingHeight, invalidHeight = showUnmatched and cardHeight or 0, showMissing and cardHeight or 0, showInvalid and cardHeight or 0
-        if showUnmatched then
-            local warning = page.softReserveWarning
-            warning:ClearAllPoints(); warning:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, top); warning:SetWidth(width); warning:SetHeight(unmatchedHeight)
-            warning.text:SetText("Unassigned SR in imported SR"); warning.details = "The following players have Soft Reserves but are not currently in the raid:\n\n" .. table.concat(unmatchedNames, "\n"); warning:Show()
-            local compact = unmatchedHeight < 90
-            warning.text:ClearAllPoints(); warning.text:SetPoint("TOPLEFT", warning, "TOPLEFT", 15, -36); warning.text:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -15, -36); warning.text:SetJustifyH("LEFT")
-            warning.fix:ClearAllPoints(); warning.fix:SetPoint("BOTTOMLEFT", warning, "BOTTOMLEFT", 12, compact and 6 or 10); warning.fix:SetWidth(math.floor((width - 31) / 2)); warning.fix:SetHeight(22)
-            warning.info:ClearAllPoints(); warning.info:SetPoint("LEFT", warning.fix, "RIGHT", 7, 0); warning.info:SetWidth(math.floor((width - 31) / 2)); warning.info:SetHeight(22)
-            top = top - unmatchedHeight - gap
-        end
-        if showMissing then
-            local warning = page.missingSoftReserveWarning
-            warning:ClearAllPoints(); warning:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, top); warning:SetWidth(width); warning:SetHeight(missingHeight)
-            warning.text:SetText("Raid members without SR"); warning.details = "The following raid members do not have a Soft Reserve:\n\n" .. table.concat(missingNames, "\n"); warning:Show()
-            local compact = missingHeight < 90
-            warning.text:ClearAllPoints(); warning.text:SetPoint("TOPLEFT", warning, "TOPLEFT", 15, -36); warning.text:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -15, -36); warning.text:SetJustifyH("LEFT")
-            local actionWidth = math.floor((width - 38) / 3)
-            warning.fix:ClearAllPoints(); warning.fix:SetPoint("BOTTOMLEFT", warning, "BOTTOMLEFT", 12, compact and 6 or 10); warning.fix:SetWidth(actionWidth); warning.fix:SetHeight(22)
-            warning.info:ClearAllPoints(); warning.info:SetPoint("LEFT", warning.fix, "RIGHT", 7, 0); warning.info:SetWidth(actionWidth); warning.info:SetHeight(22)
-            warning.ping:ClearAllPoints(); warning.ping:SetPoint("LEFT", warning.info, "RIGHT", 7, 0); warning.ping:SetWidth(actionWidth); warning.ping:SetHeight(22)
-            top = top - missingHeight - gap
-        end
-        if showInvalid then
-            local warning = page.invalidSoftReserveWarning
-            warning:ClearAllPoints(); warning:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, top); warning:SetWidth(width); warning:SetHeight(invalidHeight)
-            warning.text:SetText("SR without loot rights")
-            warning.details = "The following raid members have Soft Reserves without the required loot rights:\n\n" .. table.concat(invalidNames, "\n")
-            warning:Show()
-            warning.text:ClearAllPoints(); warning.text:SetPoint("TOPLEFT", warning, "TOPLEFT", 15, -36); warning.text:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -15, -36); warning.text:SetJustifyH("LEFT")
-            local actionWidth = math.floor((width - 38) / 3)
-            warning.fix:ClearAllPoints(); warning.fix:SetPoint("BOTTOMLEFT", warning, "BOTTOMLEFT", 12, 6); warning.fix:SetWidth(actionWidth); warning.fix:SetHeight(22)
-            warning.info:ClearAllPoints(); warning.info:SetPoint("LEFT", warning.fix, "RIGHT", 7, 0); warning.info:SetWidth(actionWidth); warning.info:SetHeight(22)
-            warning.ping:ClearAllPoints(); warning.ping:SetPoint("LEFT", warning.info, "RIGHT", 7, 0); warning.ping:SetWidth(actionWidth); warning.ping:SetHeight(22)
-        end
-        for index = 1, 3 do
-            local card = cards[index]
-            for _, button in ipairs({card.fix, card.info, card.ping}) do
-                Raider.UI.ComponentsAPI.FitButtonLabel(button, math.max(1, button:GetWidth() - 28))
-                Raider.UI.ComponentsAPI.SetButtonLabelInsets(button, 23, 5)
-            end
-        end
-        return width, page.classicWarningBottom
-    end
-    return 0, page.classicWarningBottom
-end
-
-function RaidManagement.RestoreDefaultWarningLayout(page)
-    local outside, missing = page.softReserveWarning, page.missingSoftReserveWarning
-    outside.text:ClearAllPoints(); outside.text:SetPoint("LEFT", outside, "LEFT", 9, -5); outside.text:SetPoint("RIGHT", outside, "RIGHT", -84, -5); outside.text:SetJustifyH("CENTER")
-    outside.fix:ClearAllPoints(); outside.fix:SetPoint("TOPRIGHT", outside, "TOPRIGHT", -8, -6); outside.fix:SetWidth(66); outside.fix:SetHeight(20)
-    outside.info:ClearAllPoints(); outside.info:SetPoint("BOTTOMRIGHT", outside, "BOTTOMRIGHT", -8, 6); outside.info:SetWidth(66); outside.info:SetHeight(20)
-    missing.text:ClearAllPoints(); missing.text:SetPoint("LEFT", missing, "LEFT", 9, -5); missing.text:SetPoint("RIGHT", missing, "RIGHT", -84, -5); missing.text:SetJustifyH("CENTER")
-    missing.fix:ClearAllPoints(); missing.fix:SetPoint("TOPRIGHT", missing, "TOPRIGHT", -8, -4); missing.fix:SetWidth(66); missing.fix:SetHeight(14)
-    missing.info:ClearAllPoints(); missing.info:SetPoint("TOPRIGHT", missing, "TOPRIGHT", -8, -21); missing.info:SetWidth(66); missing.info:SetHeight(14)
-    missing.ping:ClearAllPoints(); missing.ping:SetPoint("TOPRIGHT", missing, "TOPRIGHT", -8, -38); missing.ping:SetWidth(66); missing.ping:SetHeight(14)
-    local invalid = page.invalidSoftReserveWarning
-    invalid.text:ClearAllPoints(); invalid.text:SetPoint("LEFT", invalid, "LEFT", 9, -5); invalid.text:SetPoint("RIGHT", invalid, "RIGHT", -84, -5); invalid.text:SetJustifyH("CENTER")
-    invalid.fix:ClearAllPoints(); invalid.fix:SetPoint("TOPRIGHT", invalid, "TOPRIGHT", -8, -4); invalid.fix:SetWidth(66); invalid.fix:SetHeight(14)
-    invalid.info:ClearAllPoints(); invalid.info:SetPoint("TOPRIGHT", invalid, "TOPRIGHT", -8, -21); invalid.info:SetWidth(66); invalid.info:SetHeight(14)
-    invalid.ping:ClearAllPoints(); invalid.ping:SetPoint("TOPRIGHT", invalid, "TOPRIGHT", -8, -38); invalid.ping:SetWidth(66); invalid.ping:SetHeight(14)
-end
-
 function RaidManagement.ShowGroupView(page, rows, issues)
     local controls = page.refreshControls
     controls.resetFilters:Hide(); controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide(); controls.filterLabel:Hide()
@@ -1127,7 +706,7 @@ function RaidManagement.ShowGroupView(page, rows, issues)
     Roster.List.HideListTable(page, rows)
     page.groupFrame:ClearAllPoints()
     if Raider.UI.ComponentsAPI.IsClassicSkin() then
-        local warningWidth = RaidManagement.LayoutSoftReserveWarnings(page, false, true, issues)
+        local warningWidth = Loot.LayoutSoftReserveWarnings(page, false, true, issues)
         if not page.softReserveWarning:IsShown() and not page.missingSoftReserveWarning:IsShown() and not page.invalidSoftReserveWarning:IsShown() then warningWidth = 0 end
         -- 2px warning inset + 7.5px outer clearance (4px window + 1.5px page + 2px warning) + 20px scrollbar/gap.
         page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", 10, -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0)); page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -24, 4)
@@ -1137,7 +716,7 @@ function RaidManagement.ShowGroupView(page, rows, issues)
             page.groupScrollBar:SetPoint("BOTTOMLEFT", page.groupFrame, "BOTTOMRIGHT", 4, 12)
         end
     else
-        local warningWidth = RaidManagement.LayoutSoftReserveWarnings(page, false, true, issues)
+        local warningWidth = Loot.LayoutSoftReserveWarnings(page, false, true, issues)
         page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -72); page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -24, 5)
     end
     page.bootyGroupLayout = true
@@ -1150,7 +729,7 @@ end
 
 function RaidManagement.RefreshListView(page, rows, members, selectedName, sortKey, lootMasterMode, settings, issues)
     local renderer = page.listRenderer
-    if not page.detachedLootMaster then RaidManagement.LayoutSoftReserveWarnings(page, lootMasterMode, true, issues) end
+    if not page.detachedLootMaster then Loot.LayoutSoftReserveWarnings(page, lootMasterMode, true, issues) end
     page.classicWarningWidth = 0
     if not page.detachedLootMaster then Roster.List.LayoutListToolbar(page, lootMasterMode, settings) end
     local rowStartY, tableLeft, tableWidth = Roster.List.LayoutListHeaders(page, page.listHeaderUI.buttons, sortKey, lootMasterMode, settings.raidListRowWidth, table.getn(members), selectedName)
@@ -1276,7 +855,7 @@ local function ToolCaption(spec)
     return spec.caption or caption
 end
 
-local function InvokeToolChoice()
+function RaidManagement.InvokeToolChoice()
     local option = this
     option:GetParent():Hide()
     InvokeActionSource(option.toolSource)
@@ -1416,7 +995,7 @@ function RaidManagement.UpdateToolSubmenu(page)
             UI.SetProjectButtonOutline(option, false)
             option:SetScript("OnEnter", function() UI.SetProjectButtonOutline(this, true) end)
             option:SetScript("OnLeave", function() UI.SetProjectButtonOutline(this, false) end)
-            option:SetScript("OnClick", InvokeToolChoice)
+            option:SetScript("OnClick", RaidManagement.InvokeToolChoice)
             panel.options[index] = option
         end
         local onHide = panel:GetScript("OnHide")
@@ -1595,371 +1174,19 @@ function RaidManagement.LayoutActions(page)
     end
 end
 
-function RaidManagement.CreateLootMasterController(options)
-    local UI = Raider.UI.ComponentsAPI
-    local window = UI.CreateContainer("BootyRaiderLootMasterMode", UIParent)
-    window:SetWidth(400); window:SetHeight(210); window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    window:SetMovable(true); window:SetResizable(true); window:EnableMouse(true); window:RegisterForDrag("LeftButton")
-    if window.SetClampedToScreen then window:SetClampedToScreen(true) end
-    UI.Window.ApplyProjectSurface(window)
-    UI.RegisterSkinCallback(function() UI.Window.ApplyProjectSurface(window) end)
-    window:Hide()
-    if UI.WindowStack then UI.WindowStack.Register(window, {owner = options.page}) end
-    -- This controller owns a separate window; it never changes dashboard chrome or geometry.
-    options.dashboard = window
-    local controller = { dashboard = window, getSettings = options.getSettings }
-    options.page.lmDashboard = options.dashboard
-    options.page.lmConfigPanel:SetParent(UIParent)
-    options.page.lmConfigPanel:ClearAllPoints()
-    options.page.lmConfigPanel:SetPoint("TOPLEFT", options.dashboard, "TOPRIGHT", 0, 0)
-    options.page.reyCoinPanel:SetParent(UIParent)
-    options.page.reyCoinPanel:ClearAllPoints()
-    options.page.reyCoinPanel:SetPoint("TOPLEFT", options.page.lmConfigPanel, "TOPLEFT", 0, 0)
-    if UI.WindowStack then
-        UI.WindowStack.Register(options.page.lmConfigPanel, {owner = function() return options.page.lmConfigSolo and options.page or window end})
-        UI.WindowStack.Register(options.page.reyCoinPanel, {owner = function()
-            return options.page.reyCoinSolo and options.page or window
-        end})
-    end
-    controller.ReanchorPanels = function()
-        if not options.page.lmConfigSolo then
-            options.page.lmConfigPanel:ClearAllPoints()
-            options.page.lmConfigPanel:SetPoint("TOPLEFT", window, "TOPRIGHT", 0, 0)
-        end
-        if not options.page.reyCoinSolo then
-            options.page.reyCoinPanel:ClearAllPoints()
-            options.page.reyCoinPanel:SetPoint("TOPLEFT", window, "TOPRIGHT", 0, 0)
-        end
-    end
-    controller.ToggleConfig = function()
-        local panel=options.page.lmConfigPanel
-        if panel:IsShown() then options.page.lmConfigOpen=false;panel:Hide();return end
-        options.page.lmConfigSolo=not window:IsShown()
-        if options.page.lmConfigSolo then panel:ClearAllPoints();panel:SetPoint("CENTER",UIParent,"CENTER",0,0)
-        else controller.ReanchorPanels() end
-        options.page.reyCoinPanel:Hide();options.page.lmConfigOpen=true;panel:Show()
-    end
-    options.page.lmConfigToggle:SetScript("OnClick",controller.ToggleConfig)
-    local function SetupSidePanelResize(panel, widthKey, heightKey, minimumWidth, minimumHeight)
-        minimumWidth = minimumWidth or 150; minimumHeight = minimumHeight or 90
-        local settings = options.getSettings()
-        panel:SetResizable(true)
-        panel:SetMinResize(minimumWidth, minimumHeight); panel:SetMaxResize(520, 760)
-        panel:SetWidth(math.max(minimumWidth, math.min(520, tonumber(settings[widthKey]) or minimumWidth)))
-        panel:SetHeight(math.max(minimumHeight, math.min(760, tonumber(settings[heightKey]) or 210)))
-        local grip = Raider.UI.ComponentsAPI.CreateResizeGrip(panel)
-        panel.resizeGrip = grip
-        grip:SetScript("OnMouseDown", function() panel:StartSizing("BOTTOMRIGHT") end)
-        grip:SetScript("OnMouseUp", function()
-            panel:StopMovingOrSizing()
-            local saved = options.getSettings()
-            saved[widthKey] = panel:GetWidth(); saved[heightKey] = panel:GetHeight()
-            controller.ReanchorPanels()
-        end)
-        grip:SetScript("OnHide", function() panel:StopMovingOrSizing(); controller.ReanchorPanels() end)
-    end
-    SetupSidePanelResize(options.page.lmConfigPanel, "lmConfigWidth", "lmConfigHeight", 260, 360)
-    SetupSidePanelResize(options.page.reyCoinPanel, "reyCoinPanelWidth", "reyCoinPanelHeight", 240, 120)
-    local configGrip = options.page.lmConfigPanel.resizeGrip
-    configGrip:ClearAllPoints(); configGrip:SetPoint("BOTTOMRIGHT", options.page.lmConfigPanel, "BOTTOMRIGHT", 0, 0)
-    configGrip:SetWidth(12); configGrip:SetHeight(12); configGrip.texture:Hide()
-    UI.RegisterSkinCallback(function() configGrip.texture:Hide() end)
-    local reyGrip = options.page.reyCoinPanel.resizeGrip
-    reyGrip:ClearAllPoints(); reyGrip:SetPoint("BOTTOMRIGHT", options.page.reyCoinPanel, "BOTTOMRIGHT", 0, 0)
-    reyGrip:SetWidth(12); reyGrip:SetHeight(12)
-    options.page.reyCoinPanel.resizeGrip.texture:Hide()
-    UI.RegisterSkinCallback(function() options.page.reyCoinPanel.resizeGrip.texture:Hide() end)
-    local configPanel=options.page.lmConfigPanel
-    configPanel:SetMovable(true);configPanel:EnableMouse(true);configPanel:RegisterForDrag("LeftButton")
-    configPanel:SetScript("OnDragStart",function() if options.page.lmConfigSolo then configPanel:StartMoving() end end)
-    configPanel:SetScript("OnDragStop",function() configPanel:StopMovingOrSizing();controller.ReanchorPanels() end)
-    local reyPanel = options.page.reyCoinPanel
-    reyPanel:SetMovable(true); reyPanel:RegisterForDrag("LeftButton")
-    reyPanel:SetScript("OnDragStart", function() if options.page.reyCoinSolo then reyPanel:StartMoving() end end)
-    reyPanel:SetScript("OnDragStop", function() reyPanel:StopMovingOrSizing(); controller.ReanchorPanels() end)
-    local reyClose = UI.CreateWindowButton(reyPanel, nil, "close")
-    reyClose:SetPoint("TOPRIGHT", reyPanel, "TOPRIGHT", -4, -4)
-    reyClose:SetScript("OnClick", function() reyPanel:Hide() end)
-    controller.OpenSoloReyCoin = function()
-        reyPanel:Hide()
-        options.page.reyCoinSolo = true
-        reyPanel:ClearAllPoints(); reyPanel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        if options.page.RefreshReyCoinList then options.page.RefreshReyCoinList() end
-        reyPanel:Show(); reyPanel:Raise()
-    end
-    local alphaWatcher = Raider.UI.ComponentsAPI.CreateContainer(nil, options.dashboard)
-    alphaWatcher.elapsed = 0; alphaWatcher.lootMasterController = controller
-    alphaWatcher:Hide()
-    controller.alphaWatcher = alphaWatcher
-
-    controller.closePanels = function()
-        options.page.lmConfigOpen = false
-        options.page.lmConfigPanel:Hide(); if not options.page.reyCoinSolo then options.page.reyCoinPanel:Hide() end
-        options.page.lmConfigToggle:Hide(); options.page.reyCoinToggle:Hide()
-    end
-
-    local compact, rows, members = nil, nil, {}
-    local selectedName, sortKey, ascending = nil, nil, true
-    local emptyFilters = {}
-    local menus = {}
-    local close, minimize, config, reycoin, sr, rules, grip, title, newRoll
-
-    local function SaveGeometry()
-        local settings = options.getSettings()
-        if not window.minimized then settings.lootMasterWidth = window:GetWidth(); settings.lootMasterHeight = window:GetHeight() end
-        local left, bottom = window:GetLeft(), window:GetBottom()
-        if left and bottom then settings.lootMasterLeft = left; settings.lootMasterBottom = bottom end
-    end
-
-    local function HideMenus()
-        for _, panel in pairs(menus) do panel:Hide() end
-    end
-
-    local function LayoutToolbar()
-        local available = math.max(1, window:GetWidth() - 160)
-        title.bootyFitFontSize = 12
-        title:ClearAllPoints(); title:SetPoint("TOPLEFT", window, "TOPLEFT", 6, window.minimized and -4 or -6)
-        UI.FitButtonLabel(title, available); title:SetHeight(window.minimized and 22 or 18)
-    end
-
-    controller.Refresh = function()
-        if not window:IsVisible() or not compact then return end
-        local settings=options.getSettings()
-        local focused,unfocused=LootMasterOpacity(settings.lootMasterOpacity),LootMasterOpacity(settings.outOfFocusOpacity)
-        if focused==unfocused then
-            alphaWatcher:SetScript("OnUpdate",nil);alphaWatcher:Hide();ApplyLootMasterOpacity(controller,focused)
-        elseif not alphaWatcher:GetScript("OnUpdate") then
-            alphaWatcher.elapsed=0;alphaWatcher:SetScript("OnUpdate",OnLootMasterAlphaUpdate);alphaWatcher:Show()
-        end
-        LayoutToolbar()
-        UI.SetButtonEnabled(newRoll, Raider.Modules.MasterLootWindow and Raider.Modules.MasterLootWindow.CanStartManualRoll and Raider.Modules.MasterLootWindow.CanStartManualRoll() or false)
-        if window.minimized then return end
-        local data = options.page.listRenderer.getData()
-        local source = data and data.members or emptyFilters
-        for index = table.getn(members), 1, -1 do table.remove(members, index) end
-        local found = false
-        for index = 1, table.getn(source) do
-            table.insert(members, source[index])
-            if source[index].name == selectedName then found = true end
-        end
-        if not found then selectedName = nil end
-        table.sort(members, compact.listRenderer.sortMembers)
-        Roster.List.HideListTable(compact, rows)
-        RaidManagement.RefreshListView(compact, rows, members, selectedName, sortKey, true, options.getSettings())
-        compact.listHeaderUI.level:Hide(); compact.listHeaderUI.levelButton:Hide()
-        compact.listHeaderUI.online:Hide(); compact.listHeaderUI.onlineButton:Hide()
-    end
-    controller.RefreshLoot = function(names)
-        if window:IsVisible() and not window.minimized and compact then Roster.List.RefreshLootRows(rows,names,true) end
-    end
-
-    local function BuildMenu(button, captions, sources)
-        local width = 1
-        local panel = UI.CreateDropdownPanel(window, button, 180, 48, 30)
-        UI.Window.ApplyProjectSurface(panel)
-        UI.RegisterSkinCallback(function() UI.Window.ApplyProjectSurface(panel) end)
-        panel:ClearAllPoints(); panel:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
-        if panel.SetClampedToScreen then panel:SetClampedToScreen(true) end
-        for index = 1, table.getn(captions) do
-            local choice = UI.CreateButton(panel, nil, captions[index], 166, 18)
-            UI.StyleDropdownChoice(choice)
-            choice:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -4 - (index - 1) * 22)
-            choice.toolSource = sources[index]
-            choice:SetScript("OnClick", InvokeToolChoice)
-            width = math.max(width, choice.label:GetStringWidth() + 20)
-            panel.options[index] = choice
-        end
-        panel:SetWidth(width + 8); panel:SetHeight(8 + table.getn(captions) * 18 + (table.getn(captions) - 1) * 4)
-        for index = 1, table.getn(panel.options) do panel.options[index]:SetWidth(width) end
-        menus[button] = panel; button.panel = panel
-        button:SetScript("OnClick", function()
-            local shown = panel:IsVisible()
-            HideMenus()
-            if not shown then
-                for index = 1, table.getn(panel.options) do
-                    local source = panel.options[index].toolSource
-                    local enabled = not source.IsEnabled or source:IsEnabled()
-                    UI.SetButtonEnabled(panel.options[index], enabled ~= false and enabled ~= 0)
-                end
-                panel:Show(); UI.RefreshDropdownLayers(panel, button)
-            end
-        end)
-    end
-
-    local function Build()
-        if compact then return end
-        compact = UI.CreateContainer(nil, window); compact.detachedLootMaster = true
-        compact.bootyLootScrollPrefix = "BootyRaiderDetachedLootScroll"
-        compact:SetPoint("TOPLEFT", window, "TOPLEFT", 4, -4); compact:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -4, 24)
-        controller.page = compact
-        local source = options.page.rowController
-        local rowController = {
-            refresh = controller.Refresh, onAction = source.onAction, onContext = source.onContext,
-            onGroup = source.onGroup, onRemoveSoftReserve = source.onRemoveSoftReserve,
-            isSelected = function(member) return member.name == selectedName end,
-            onSelect = function(row)
-                if selectedName == row.displayedMember.name then selectedName = nil else selectedName = row.displayedMember.name end
-                controller.Refresh()
-            end,
-        }
-        Roster.List.CreateListHeaders(compact, function(key, defaultAscending)
-            if sortKey ~= key then sortKey = key; ascending = defaultAscending
-            elseif ascending then ascending = false else sortKey = nil; ascending = true end
-            controller.Refresh()
-        end)
-        rows = Roster.List.CreateListViewport(compact, 35, rowController, "BootyRaiderLootMasterListScroll")
-        Roster.List.AttachListScroll(compact, controller.Refresh)
-        Roster.List.SetListRenderer(compact, {
-            getLootMasterInfo = options.page.listRenderer.getLootMasterInfo,
-            updateScrollFrame = options.page.listRenderer.updateScrollFrame,
-            shorten = options.page.listRenderer.shorten,
-            sortMembers = function(a, b) return Roster.List.CompareMembers(a, b, sortKey, ascending) end,
-        })
-        close = UI.CreateWindowButton(window, nil, "close"); close:SetPoint("TOPRIGHT", window, "TOPRIGHT", -6, -6)
-        close:SetScript("OnClick", function() controller.Close() end)
-        minimize = UI.CreateWindowButton(window, nil, "minimize"); minimize:SetPoint("RIGHT", close, "LEFT", -2, 0)
-        minimize:SetScript("OnClick", function() controller.toggleMinimize() end)
-        config = UI.CreateSettingsButton(window); config:SetPoint("RIGHT", minimize, "LEFT", -2, 0)
-        UI.AttachTooltip(config, "LM Config", "Open Loot Master configuration.")
-        config:SetScript("OnClick", controller.ToggleConfig)
-        reycoin = UI.CreateGoldToolbarButton(window, "list")
-        UI.AttachTooltip(reycoin, "Reycoin List", "View used Reycoins and pending item trades.")
-        reycoin:SetPoint("RIGHT", config, "LEFT", -2, 0)
-        reycoin.toolSource = options.page.reyCoinToggle
-        reycoin:SetScript("OnClick", function()
-            if options.page.reyCoinSolo then options.page.reyCoinPanel:Hide(); options.page.reyCoinSolo = false end
-            controller.ReanchorPanels()
-            local handler = options.page.reyCoinToggle:GetScript("OnClick")
-            if handler then handler() end
-        end)
-        sr = UI.CreateGoldToolbarButton(window, "import")
-        rules = UI.CreateGoldToolbarButton(window, "rules")
-        rules:SetPoint("RIGHT", reycoin, "LEFT", -2, 0); sr:SetPoint("RIGHT", rules, "LEFT", -2, 0)
-        newRoll=UI.CreateGoldToolbarButton(window,"dice")
-        newRoll:SetPoint("RIGHT",sr,"LEFT",-2,0)
-        UI.AttachTooltip(newRoll,"New Roll","Link an item and choose who may roll and which roll types are allowed.")
-        newRoll:SetScript("OnClick",function() if Raider.Modules.MasterLootWindow then Raider.Modules.MasterLootWindow.OpenNewRollDialog() end end)
-        UI.AttachTooltip(sr, "SR", "Import SR or share the SR link.")
-        UI.AttachTooltip(rules, "Loot Rules", "Set or share loot rules.")
-        title = UI.CreateHeading(window, "Loot Master Mode", 3, "gold", "lootmaster")
-        title:SetText("Loot Master Mode"); title:SetPoint("TOPLEFT", window, "TOPLEFT", 6, -6)
-        title:SetJustifyH("LEFT"); title:SetJustifyV("MIDDLE"); title:SetHeight(18)
-        controller.title = title; controller.configButton = config; controller.reycoinButton = reycoin
-        local controls = options.page.refreshControls
-        BuildMenu(sr, {"Import SR", "Share SR Link"}, {controls.import, controls.shareSr})
-        BuildMenu(rules, {"Set Loot Rules", "Share Loot Rules"}, {controls.lootRules, controls.sendLootRules})
-        controller.srButton = sr; controller.rulesButton = rules
-        controller.newRollButton = newRoll
-        grip = UI.CreateResizeGrip(window)
-        grip:ClearAllPoints(); grip:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -6, 6)
-        controller.resizeGrip = grip
-        grip:SetScript("OnMouseDown", function() window:StartSizing("BOTTOMRIGHT") end)
-        grip:SetScript("OnMouseUp", function() window:StopMovingOrSizing(); SaveGeometry(); controller.Refresh() end)
-        grip:SetScript("OnHide", function() window:StopMovingOrSizing() end)
-        controller.closeButton = close; controller.minimizeButton = minimize
-    end
-
-    controller.Close = function()
-        SaveGeometry(); HideMenus(); controller.closePanels()
-        alphaWatcher:Hide(); alphaWatcher:SetScript("OnUpdate", nil)
-        window:Hide()
-        if options.page.lifecycle then options.page.lifecycle:SyncTrackingSetting(); options.page.lifecycle:CancelRosterUpdate() end
-    end
-    controller.IsVisible = function() return window:IsVisible() end
-    controller.resetOnLoad = function()
-        Raider.lootMasterMode = false; Raider.lootMasterMinimized = false
-    end
-    controller.toggle = function()
-        if options.page.reyCoinSolo then options.page.reyCoinPanel:Hide(); options.page.reyCoinSolo = false end
-        controller.ReanchorPanels()
-        Build()
-        if window:IsVisible() then
-            if window.minimized then controller.toggleMinimize() end
-            window:Raise(); return
-        end
-        local settings = options.getSettings()
-        window.minimized = false
-        window:SetMinResize(300, 140); window:SetMaxResize(900, 760)
-        window:SetWidth(math.max(300, math.min(900, tonumber(settings.lootMasterWidth) or 400)))
-        window:SetHeight(math.max(140, math.min(760, tonumber(settings.lootMasterHeight) or 210)))
-        window:ClearAllPoints()
-        if tonumber(settings.lootMasterLeft) and tonumber(settings.lootMasterBottom) then
-            window:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", settings.lootMasterLeft, settings.lootMasterBottom)
-        else window:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end
-        compact:Show(); grip:Show(); UI.SetWindowButtonAction(minimize, "minimize")
-        window:Show()
-        if options.page.lifecycle then options.page.lifecycle:SyncTrackingSetting() end
-        controller.Refresh()
-    end
-    controller.toggleMinimize = function()
-        if not window:IsVisible() then return end
-        HideMenus(); controller.closePanels()
-        if window.minimized then
-            window.minimized = false; window:SetMinResize(300, 140)
-            window:SetHeight(window.expandedHeight or 210); compact:Show(); grip:Show()
-            UI.SetWindowButtonAction(minimize, "minimize")
-        else
-            SaveGeometry(); window.expandedHeight = window:GetHeight(); window.minimized = true
-            window:SetMinResize(300, UI.Window.MinimizedHeight); compact:Hide(); grip:Hide(); window:SetHeight(UI.Window.MinimizedHeight)
-            UI.SetWindowButtonAction(minimize, "maximize")
-        end
-        controller.Refresh()
-    end
-    window:SetScript("OnDragStart", function() window:StartMoving() end)
-    window:SetScript("OnDragStop", function() window:StopMovingOrSizing(); controller.ReanchorPanels(); SaveGeometry() end)
-    window:SetScript("OnSizeChanged", function() controller.Refresh() end)
-    window:SetScript("OnHide", function()
-        window:StopMovingOrSizing(); HideMenus(); controller.closePanels()
-        alphaWatcher:Hide(); alphaWatcher:SetScript("OnUpdate", nil)
-    end)
-    UI.RegisterSkinCallback(function() controller.Refresh() end)
-    options.page.lootMasterController = controller
-    return controller
-end
-
 function RaidManagement.AttachActionHandlers(options)
     options.page.getSoftReserveRules = options.getRules
     local controls = options.page.refreshControls
-    local contestedItemsDialog = RaidManagement.CreateHighlyContestedItemsDialog(options)
+    local contestedItemsDialog = Loot.CreateHighlyContestedItemsDialog(options)
     options.openHighlyContestedItems = function() contestedItemsDialog:OpenItems() end
-    local importDialog = RaidManagement.CreateSoftReserveImportDialog(options)
-    local lootRulesDialog = RaidManagement.CreateLootRulesDialog(options)
+    local importDialog = Loot.CreateSoftReserveImportDialog(options)
+    local lootRulesDialog = Loot.CreateLootRulesDialog(options)
     local newRaidDialog = Session.CreateStartDialog(options, controls)
-    local pendingShareAction = nil
-    local shareSrDialog = Raider.UI.ComponentsAPI.CreateTextPrompt("BootyRaiderShareSrDialog", "Share SR Link", "SR URL", "Save", function(value)
-        value = string.gsub(tostring(value or ""), "^%s+", ""); value = string.gsub(value, "%s+$", "")
-        if value == "" then return false, "SR URL is required." end
-        if not options.setSrUrl(value) then return false, "Unable to save the SR URL." end
-        local action = pendingShareAction or options.shareSrUrl
-        local accepted, message = action(value)
-        if accepted then pendingShareAction = nil end
-        return accepted, message
-    end, 500)
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(shareSrDialog, options.page) end
-    Raider.UI.ComponentsAPI.SetHeadingIcon(shareSrDialog.title,"link")
-    local function ShareWithUrl(action)
-        local url = options.getSrUrl()
-        if url and url ~= "" then
-            local sent, message = action(url)
-            if sent then options.printMessage("Soft Reserve link shared in Raid Warning.") end
-            return sent, message
-        end
-        pendingShareAction = action; shareSrDialog:Open(); return true
-    end
-    options.page.pingMissingSoftReserves = function()
-        local attendance = options.getAttendance()
-        local missingNames = Raider.Services.Raid.GetSoftReserveIssues(attendance, options.getRules()).missingNames
-        if table.getn(missingNames) == 0 then return end
-        ShareWithUrl(function(url)
-            local sent, message = options.shareMissingSrNames(missingNames)
-            if not sent then return false, message end
-            return options.shareSrUrl(url)
-        end)
-    end
+    local ShareWithUrl = Loot.AttachReserveSharing(options)
     options.page.lootRulesDialog = lootRulesDialog
     options.page.contestedItemsDialog = contestedItemsDialog
     options.page.softReserveImportDialog = importDialog
-    local loadSelectedRaid, offerCurrentRaidRefresh, stopLoadedTracking = Session.AttachHistoryActions(options, controls, RaidManagement.ResetIssueAttention)
+    local loadSelectedRaid, offerCurrentRaidRefresh, stopLoadedTracking = Session.AttachHistoryActions(options, controls, Loot.ResetIssueAttention)
     controls.searchBox:SetScript("OnTextChanged", function() options.refresh() end)
     Raider.UI.ComponentsAPI.AttachPlaceholder(controls.searchBox,"Search...")
     controls.refreshButton:SetScript("OnClick", function()
@@ -1979,7 +1206,7 @@ function RaidManagement.AttachActionHandlers(options)
     controls.testRaid:SetScript("OnClick", function()
         options.startTestRaid(); options.beginRaidSession(); options.setHistoricalLoaded(false); options.setScanReady(true); options.refresh()
     end)
-    Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, RaidManagement.ResetIssueAttention)
+    Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, Loot.ResetIssueAttention)
     controls.session:SetScript("OnClick",function()
         options.page.activeToolMenu=options.page.activeToolMenu~="session" and "session" or nil;options.refresh()
     end)
@@ -2010,227 +1237,4 @@ function RaidManagement.AttachActionHandlers(options)
         elseif options.isInRaid() then offerCurrentRaidRefresh() end
     end)
     return RaidManagement.CreateQuickActions(options, loadSelectedRaid)
-end
-
-function RaidManagement.CreateAutoLootControls(page, view)
-    local UI = Raider.UI.ComponentsAPI
-    local panel = view.lmConfigPanel
-    local autoLoot=Raider.Services.AutoLoot
-    local names = autoLoot.RarityNames
-    local selected = {}
-    local function Apply()
-        if Raider.Modules.MasterLootWindow and Raider.Modules.MasterLootWindow.ApplyAutoLootSetting then Raider.Modules.MasterLootWindow.ApplyAutoLootSetting() end
-    end
-    local modeLabel, mode = UI.CreateChoiceField({ parent = panel, x = 8, y = -34,
-        label = "LM Auto Loot:", buttonOffset = 134, width = 184, height = 76,
-        initialText = "Off", firstY = -8, step = 20,
-        choices = autoLoot.ModeChoices,
-        getValue = function() return Raider.Database.GetSetting("lmAutoLootMode") end,
-        onSelect = function(value)
-            Raider.Database.SetSetting("lmAutoLootMode", value)
-            Raider.Database.SetSetting("lmAutoLoot", value == "auto")
-        end, onChanged = Apply,
-    })
-    view.lmAutoLoot = mode; page.lmAutoLoot = mode
-    local label = UI.CreateComponentLabel(panel, "Auto Loot Rarity:", "white")
-    label:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -64)
-    local rarity = UI.CreateDropdownButton(panel, nil, "", 184)
-    rarity:SetPoint("TOPLEFT", panel, "TOPLEFT", 142, -64)
-    local choices = UI.CreateDropdownPanel(panel, rarity, 184, 138, 20)
-    local function RefreshRarity()
-        local mask = Raider.Database.GetSetting("lmAutoLootRarities")
-        local index
-        for index = 1, table.getn(names) do
-            selected[names[index]] = math.mod(math.floor(mask / (2 ^ (index - 1))), 2) == 1
-        end
-        UI.FilterPanel.SetCaption(rarity,names,selected)
-    end
-    local function SaveRarity()
-        local mask, index = 0, nil
-        for index = 1, table.getn(names) do if selected[names[index]] then mask = mask + 2 ^ (index - 1) end end
-        Raider.Database.SetSetting("lmAutoLootRarities", mask); RefreshRarity(); Apply()
-    end
-    local showMode = mode:GetScript("OnClick")
-    mode:SetScript("OnClick", function() choices:Hide(); showMode() end)
-    rarity:SetScript("OnClick", function()
-        if choices:IsVisible() then choices:Hide() else
-            mode.panel:Hide(); RefreshRarity()
-            UI.FilterPanel.Refresh(choices, names, selected, SaveRarity, false, true)
-            for index = 1, table.getn(names) do
-                local red, green, blue = GetItemQualityColor(index - 1)
-                choices.options[index].label:SetTextColor(red, green, blue)
-            end
-            choices:Show()
-        end
-    end)
-    view.lmAutoLootRarity = rarity; rarity.panel = choices
-    local exceptionsLabel = UI.CreateComponentLabel(panel, "Auto Loot Exclusions:", "white")
-    exceptionsLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -96)
-    local exceptions = UI.CreateTextArea(panel, 324, 76, 2048)
-    exceptions:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -116)
-    exceptions:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -8, -116)
-    exceptions:SetTextInsets(8, 8, 8, 8)
-    local tooltipHit = UI.AttachLabelTooltip(panel, exceptionsLabel, "Auto Loot Exclusions:", "Never auto loot matching items; overrides Inclusions. Comma-separated names, case-insensitive. * matches any text: Recipe *, * Coin.")
-    exceptions:SetScript("OnTextChanged", function() Raider.Database.SetSetting("lmAutoLootExceptions", this:GetText()) end)
-    exceptions:SetScript("OnEditFocusLost", Apply)
-    local inclusionsLabel = UI.CreateComponentLabel(panel, "Auto Loot Inclusions:", "white")
-    local inclusions = UI.CreateTextArea(panel, 324, 76, 2048)
-    inclusions:SetTextInsets(8, 8, 8, 8)
-    inclusions:SetScript("OnTextChanged", function() Raider.Database.SetSetting("lmAutoLootInclusions", this:GetText()) end)
-    inclusions:SetScript("OnEditFocusLost", Apply)
-    local inclusionTooltip = UI.AttachLabelTooltip(panel, inclusionsLabel, "Auto Loot Inclusions", "Auto loot regardless of rarity while enabled. Exclusions win. Comma-separated names, case-insensitive; * matches any text.")
-    local exclusionsArea = UI.MakeTextAreaScrollable(exceptions, panel)
-    local inclusionsArea = UI.MakeTextAreaScrollable(inclusions, panel)
-    local focusDismiss = UI.CreateControl(nil, UIParent)
-    focusDismiss:SetAllPoints(UIParent); focusDismiss:EnableMouse(true); focusDismiss:Hide()
-    if UI.WindowStack then UI.WindowStack.Attach(focusDismiss, panel, -1) end
-    local function ClearTextFocus() exceptions:ClearFocus(); inclusions:ClearFocus(); focusDismiss:Hide() end
-    focusDismiss:SetScript("OnMouseDown", ClearTextFocus)
-    panel:SetScript("OnMouseDown", ClearTextFocus)
-    tooltipHit:SetScript("OnMouseDown", ClearTextFocus); inclusionTooltip:SetScript("OnMouseDown", ClearTextFocus)
-    local function FocusText()
-        focusDismiss:Show()
-    end
-    exceptions:SetScript("OnEditFocusGained", FocusText); inclusions:SetScript("OnEditFocusGained", FocusText)
-    exceptions:SetScript("OnEditFocusLost", function() focusDismiss:Hide(); Apply() end)
-    inclusions:SetScript("OnEditFocusLost", function() focusDismiss:Hide(); Apply() end)
-    view.lmAutoLootInclusions = inclusions
-    view.lmAutoLootExceptions = exceptions
-    view.lmExceptionsTooltip = tooltipHit
-    local font, size, flags = view.lmConfigTitle:GetFont()
-    modeLabel:SetFont(font, size, flags); label:SetFont(font, size, flags); exceptionsLabel:SetFont(font, size, flags)
-    inclusionsLabel:SetFont(font, size, flags)
-    view.lmConfigLabels = { modeLabel, label, exceptionsLabel, inclusionsLabel }
-    local presetLabel = UI.CreateComponentLabel(panel, "Add Exclusion Preset:", "white")
-    presetLabel:SetFont(font, size, flags); table.insert(view.lmConfigLabels, presetLabel)
-    presetLabel:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 8, 34)
-    local presets = UI.CreateDropdownButton(panel, nil, "None", 184)
-    presets:SetPoint("LEFT", presetLabel, "LEFT", 134, 0)
-    local presetPanel = UI.CreateDropdownPanel(panel, presets, 184, 138, 20)
-    presets.panel = presetPanel; view.lmExceptionPresets = presets
-    local inclusionPresetLabel=UI.CreateComponentLabel(panel,"Add Inclusion Preset:","white")
-    inclusionPresetLabel:SetFont(font,size,flags);table.insert(view.lmConfigLabels,inclusionPresetLabel)
-    local inclusionPresets=UI.CreateDropdownButton(panel,nil,"None",184)
-    local inclusionPresetPanel=UI.CreateDropdownPanel(panel,inclusionPresets,184,138,20)
-    inclusionPresets.panel=inclusionPresetPanel;view.lmInclusionPresets=inclusionPresets
-    local function StylePanels()
-        UI.Window.ApplyProjectSurface(presetPanel); UI.Window.ApplyProjectSurface(inclusionPresetPanel); UI.Window.ApplyProjectSurface(mode.panel)
-    end
-    StylePanels(); UI.RegisterSkinCallback(StylePanels)
-    presetPanel.contentPadding = 4
-    inclusionPresetPanel.contentPadding=4
-    local optionIndex
-    mode.panel:SetHeight(70)
-    for optionIndex = 1, table.getn(mode.panel.options) do
-        local option = mode.panel.options[optionIndex]
-        option:ClearAllPoints(); option:SetPoint("TOPLEFT", mode.panel, "TOPLEFT", 4, -4 - (optionIndex - 1) * 22)
-        option:SetPoint("TOPRIGHT", mode.panel, "TOPRIGHT", -4, -4 - (optionIndex - 1) * 22)
-    end
-    local function LayoutConfig()
-        local width = math.max(94, panel:GetWidth() - 150)
-        mode:ClearAllPoints(); mode:SetPoint("TOPLEFT", panel, "TOPLEFT", 142, -34)
-        mode:SetWidth(width); rarity:SetWidth(width); presets:SetWidth(width)
-        presets:ClearAllPoints(); presets:SetPoint("TOPLEFT", panel, "TOPLEFT", 160, -94); presets:SetWidth(math.max(84,panel:GetWidth()-168))
-        local areaHeight = math.max(64, (panel:GetHeight() - 218) / 2)
-        inclusionPresets:ClearAllPoints();inclusionPresets:SetPoint("TOPLEFT",panel,"TOPLEFT",160,-154-areaHeight)
-        inclusionPresets:SetWidth(math.max(84,panel:GetWidth()-168))
-        for _, pair in ipairs({{modeLabel,mode},{label,rarity},{presetLabel,presets},{inclusionPresetLabel,inclusionPresets}}) do
-            local caption,field=pair[1],pair[2]
-            caption:ClearAllPoints();caption:SetPoint("RIGHT",field,"LEFT",-8,0)
-            caption:SetWidth((pair[1]==presetLabel or pair[1]==inclusionPresetLabel) and 144 or 126);caption:SetHeight(field:GetHeight());caption:SetJustifyH("LEFT");caption:SetJustifyV("MIDDLE")
-        end
-        exceptionsLabel:ClearAllPoints(); exceptionsLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -124)
-        exclusionsArea:ClearAllPoints(); exclusionsArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -144)
-        exclusionsArea:SetWidth(math.max(1,panel:GetWidth()-16)); exclusionsArea:SetHeight(areaHeight)
-        inclusionsLabel:ClearAllPoints(); inclusionsLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -184-areaHeight)
-        inclusionsArea:ClearAllPoints(); inclusionsArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -204-areaHeight)
-        inclusionsArea:SetWidth(math.max(1,panel:GetWidth()-16)); inclusionsArea:SetHeight(areaHeight)
-        exceptions.LayoutScroll(); inclusions.LayoutScroll()
-    end
-    panel:SetScript("OnSizeChanged", LayoutConfig)
-    LayoutConfig()
-    local presetNames, inclusionPresetNames, presetSelected, inclusionSelected = {}, {}, {}, {}
-    local function RefreshPresets()
-        presetNames=autoLoot.GetPresetNames(Raider.Database.Ensure(),"exclusions")
-        inclusionPresetNames=autoLoot.GetPresetNames(Raider.Database.Ensure(),"inclusions")
-        autoLoot.MaskSelection(Raider.Database.GetSetting("lmAutoLootPresets"),presetNames,presetSelected)
-        autoLoot.MaskSelection(Raider.Database.GetSetting("lmAutoLootInclusionPresets"),inclusionPresetNames,inclusionSelected)
-        UI.FilterPanel.SetCaption(presets,presetNames,presetSelected)
-        UI.FilterPanel.SetCaption(inclusionPresets,inclusionPresetNames,inclusionSelected)
-    end
-    local function SavePresets()
-        local mask = autoLoot.SelectionMask(presetSelected,presetNames)
-        Raider.Database.SetSetting("lmAutoLootPresets", mask)
-        local text = Raider.Services.AutoLoot.ApplyPresets(exceptions:GetText(), mask)
-        Raider.Database.SetSetting("lmAutoLootExceptions", text); exceptions:SetText(text)
-        RefreshPresets(); Apply()
-    end
-    local function SaveInclusionPresets()
-        local mask=autoLoot.SelectionMask(inclusionSelected,inclusionPresetNames)
-        Raider.Database.SetSetting("lmAutoLootInclusionPresets",mask)
-        local text=autoLoot.ApplyInclusionPresets(inclusions:GetText(),mask)
-        Raider.Database.SetSetting("lmAutoLootInclusions",text);inclusions:SetText(text)
-        RefreshPresets();Apply()
-    end
-    presets:SetScript("OnClick", function()
-        ClearTextFocus()
-        if presetPanel:IsVisible() then presetPanel:Hide() else
-            mode.panel:Hide(); choices:Hide(); inclusionPresetPanel:Hide(); RefreshPresets()
-            UI.FilterPanel.Refresh(presetPanel, presetNames, presetSelected, SavePresets, false, true); presetPanel:Show()
-        end
-    end)
-    inclusionPresets:SetScript("OnClick",function()
-        ClearTextFocus()
-        if inclusionPresetPanel:IsVisible() then inclusionPresetPanel:Hide() else
-            mode.panel:Hide();choices:Hide();presetPanel:Hide();RefreshPresets()
-            UI.FilterPanel.Refresh(inclusionPresetPanel,inclusionPresetNames,inclusionSelected,SaveInclusionPresets,false,true);inclusionPresetPanel:Show()
-        end
-    end)
-    local modeClick, rarityClick = mode:GetScript("OnClick"), rarity:GetScript("OnClick")
-    mode:SetScript("OnClick", function() ClearTextFocus(); presetPanel:Hide(); inclusionPresetPanel:Hide(); modeClick() end)
-    rarity:SetScript("OnClick", function() ClearTextFocus(); presetPanel:Hide(); inclusionPresetPanel:Hide(); rarityClick() end)
-    local shownPresetMask, shownExclusions, shownInclusions, shownInclusionMask, shownDefinitions, shownInclusionDefinitions
-    page.RefreshAutoLootConfig = function(force)
-        local mask=Raider.Database.GetSetting("lmAutoLootPresets")
-        local text=Raider.Database.GetSetting("lmAutoLootExceptions")
-        local included=Raider.Database.GetSetting("lmAutoLootInclusions")
-        local inclusionMask=Raider.Database.GetSetting("lmAutoLootInclusionPresets")
-        local definitions=autoLoot.GetDefinitions(Raider.Database.Ensure(),"exclusions")
-        local inclusionDefinitions=autoLoot.GetDefinitions(Raider.Database.Ensure(),"inclusions")
-        if force or included~=shownInclusions then
-            shownInclusions=included
-            if inclusions:GetText()~=included then inclusions:SetText(included) end
-        end
-        if force or mask~=shownPresetMask or text~=shownExclusions or inclusionMask~=shownInclusionMask or definitions~=shownDefinitions or inclusionDefinitions~=shownInclusionDefinitions then
-            shownPresetMask,shownExclusions=mask,text
-            shownInclusionMask,shownDefinitions=inclusionMask,definitions
-            shownInclusionDefinitions=inclusionDefinitions
-            RefreshPresets()
-            if presetPanel:IsShown() then UI.FilterPanel.Refresh(presetPanel, presetNames, presetSelected, SavePresets, false, true) end
-            if inclusionPresetPanel:IsShown() then UI.FilterPanel.Refresh(inclusionPresetPanel,inclusionPresetNames,inclusionSelected,SaveInclusionPresets,false,true) end
-            if exceptions:GetText()~=text then exceptions:SetText(text) end
-        end
-    end
-    panel:SetScript("OnShow", function()
-        LayoutConfig()
-        if page.lootMasterController then page.lootMasterController.ReanchorPanels() end
-        local strata, level = panel:GetFrameStrata(), panel:GetFrameLevel() + 1
-        mode:SetFrameStrata(strata); mode:SetFrameLevel(level)
-        rarity:SetFrameStrata(strata); rarity:SetFrameLevel(level)
-        exceptions:SetFrameStrata(strata); exceptions:SetFrameLevel(level)
-        inclusions:SetFrameStrata(strata); inclusions:SetFrameLevel(level + 2)
-        exceptions:SetFrameLevel(level + 2)
-        exclusionsArea:SetFrameLevel(level); inclusionsArea:SetFrameLevel(level)
-        exceptions.viewport:SetFrameLevel(level+1); inclusions.viewport:SetFrameLevel(level+1)
-        inclusionTooltip:SetFrameStrata(strata); inclusionTooltip:SetFrameLevel(level)
-        tooltipHit:SetFrameStrata(strata); tooltipHit:SetFrameLevel(level)
-        presets:SetFrameStrata(strata); presets:SetFrameLevel(level)
-        inclusionPresets:SetFrameStrata(strata);inclusionPresets:SetFrameLevel(level)
-        page.RefreshAutoLootConfig(true)
-        local value = Raider.Database.GetSetting("lmAutoLootMode")
-        mode:SetText(value == "auto" and "Auto Loot" or value == "shift" and "Shift Loot" or "Off")
-        RefreshRarity(); exceptions:SetText(Raider.Database.GetSetting("lmAutoLootExceptions"))
-        inclusions:SetText(Raider.Database.GetSetting("lmAutoLootInclusions"))
-    end)
-    panel:SetScript("OnHide", function() mode.panel:Hide(); choices:Hide(); presetPanel:Hide(); inclusionPresetPanel:Hide(); ClearTextFocus() end)
 end
