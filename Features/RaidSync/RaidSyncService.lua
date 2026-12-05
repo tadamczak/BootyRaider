@@ -91,6 +91,7 @@ function Sync.New(options)
         peers={},incompatiblePeers={},retiredSessions={},outbox={},controls={},incoming={},completed={},decodes={},exports={},dependencies={},sentOperations={},receipts={},receiptRanges=0,
         sequence=0,generation=0,revision=0,tokens=Sync.limits.burst,bufferBytes=0,catchup={},catchupCandidates={},catchupTargets={},
         stats={sentBytes=0,receivedBytes=0,applied=0,duplicates=0,conflicts=0,retries=0,rejected=0}}
+    local operations=Raider.Services.RaidOperations.CreateReceiver(self.journal,self.db,options)
     local function Now() return options.now and options.now() or 0 end
     local function Status(reason)
         self.reason=reason;self.revision=self.revision+1;self.statusDirty=nil
@@ -619,27 +620,17 @@ function Sync.New(options)
                     or operation.sequence<wanted.first or operation.sequence>wanted.last then return Reject("operation-outside-range",peer.name) end
             elseif request.payload.type~="broadcast" then return Reject("unexpected-operation",peer.name) end
             if not Allowed(operation.raidId) then return true,"raid-sync-disabled" end
-            if not validated and not payload.checkpoint and self.journal.ExpandTransferOperation then
-                local expanded,failure=self.journal.ExpandTransferOperation(self.db,operation)
-                if not expanded then
-                    if failure=="missing-dependency" or failure=="checkpoint-required" then
-                        local ok,reason=Dependency(operation,peer.name,failure=="checkpoint-required",request.priority)
-                        if not ok then return Reject(reason,peer.name) end
-                        return true,"dependency-pending"
-                    end
-                    return Reject(failure,peer.name)
+            if not validated then
+                local prepared,failure,needsDependencies=operations.Prepare(operation,payload.checkpoint,self.scope,peer.name)
+                if needsDependencies then
+                    local ok,reason=Dependency(operation,peer.name,failure=="checkpoint-required",request.priority)
+                    if not ok then return Reject(reason,peer.name) end
+                    return true,"dependency-pending"
                 end
-                operation=expanded
+                if not prepared then return Reject(failure,peer.name) end
+                operation=prepared
             end
-            local validator=payload.checkpoint and options.validateCheckpoint or options.validateOperation
-            if validator and not validated then
-                local valid,failure=validator(operation,self.scope,peer.name)
-                if not valid then return Reject(failure or "invalid-domain-operation",peer.name) end
-            end
-            if operation.compacted and payload.checkpoint~=true then return Reject("checkpoint-envelope-required",peer.name) end
-            if payload.checkpoint and type(self.journal.ApplyCheckpointEntry)~="function" then return Reject("checkpoint-unsupported",peer.name) end
-            local apply=payload.checkpoint and self.journal.ApplyCheckpointEntry or self.journal.Apply
-            local applied,reason=apply(self.db,operation)
+            local applied,reason=operations.Apply(operation,payload.checkpoint)
             if not applied then
                 if reason=="reconciliation-pending" then
                     self.pendingApplications=self.pendingApplications or {}
@@ -669,7 +660,7 @@ function Sync.New(options)
                 self.stats.applied=self.stats.applied+1
                 self.importCounts=self.importCounts or {};self.importCounts[operation.raidId]=(self.importCounts[operation.raidId] or 0)+1
                 if reason=="conflict" then self.stats.conflicts=self.stats.conflicts+1 end
-                if options.onApply and reason~="checkpoint-marker" and reason~="history-hydrated" and reason~="session-retired" then options.onApply(operation,reason,peer.name,self.scope) end
+                operations.Publish(operation,reason,peer.name,self.scope)
                 -- The supplying officer already has this operation. Advertise
                 -- the received range once to other peers, not back to its source
                 -- after every operation (which would trigger inventory echoes).
@@ -734,13 +725,7 @@ function Sync.New(options)
         if payload.offset==0 then
             if current and current.raidId~=payload.raidId then DropRequest(request);return true,"state-import-busy" end
             if type(payload.manifest)~="table" or payload.manifest.raidId~=payload.raidId or payload.manifest.token~=payload.token then return Reject("invalid-state-manifest",peer.name) end
-            local job,reason=self.journal.BeginStateImport(self.db,payload.manifest,{validateOperation=function(operation)
-                if not Authority(operation.author) then return false,"unauthorized-original-author" end
-                return not options.validateOperation or options.validateOperation(operation,self.scope,peer.name)
-            end,validateCheckpoint=function(operation)
-                if not Authority(operation.author) then return false,"unauthorized-original-author" end
-                return not options.validateCheckpoint or options.validateCheckpoint(operation,self.scope,peer.name)
-            end,dependencies=options.stateDependencies})
+            local job,reason=operations.BeginStateImport(payload.manifest,Authority,self.scope,peer.name)
             if not job then
                 if reason=="state-frontier-stale" then
                     DropRequest(request);CancelStateImport({peer=peer.name,raidId=payload.raidId,token=payload.token})

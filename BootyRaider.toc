@@ -2,7 +2,7 @@
 ## Title: BootyRaider
 ## Notes: Raid sessions, loot tools, raid statistics and CSR. Works with or without Booty Suite.
 ## Author: Mukla
-## Version: 2.0.1-dev.4
+## Version: 2.0.1-dev.5
 ## X-Release-Version: 2.0.0
 ## RequiredDeps: BootyLib
 ## SavedVariables: BootyRaiderDB
@@ -12,11 +12,12 @@ Services\CSRService.lua
 Services\RankPolicy.lua
 Services\LootMessageService.lua
 Core\Database.lua
+Services\RaidOperationService.lua
 Services\RaidJournalService.lua
 Services\RaidArchiveService.lua
 Services\RaidConflictService.lua
-Services\RaidSyncCodec.lua
-Services\RaidSyncService.lua
+Features\RaidSync\RaidSyncSerializationService.lua
+Features\RaidSync\RaidSyncService.lua
 Services\RaidAuditService.lua
 Services\ItemReference.lua
 Services\RaidResService.lua
@@ -56,8 +57,8 @@ Features\RaidLoot\RaidLootWindowController.lua
 Modules\RaidManagement.lua
 Modules\RaidInfo.lua
 Modules\RaidLog.lua
-Modules\RaidSync.lua
-Modules\RaidSyncRuntime.lua
+Features\RaidSync\RaidSyncScreen.lua
+Features\RaidSync\RaidSyncController.lua
 Modules\NativeRaidTab.lua
 Modules\Runtime.lua
 Modules\RaidScreen.lua

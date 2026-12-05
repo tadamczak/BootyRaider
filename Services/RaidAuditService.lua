@@ -58,28 +58,10 @@ function Audit.Commit(record, kind, changes, detail, visible)
         changes=archived
     end
     local id = Audit.EnsureIdentity(record)
-    local db,journal=Store(),Raider.Services.RaidJournal
+    local db=Store()
     local normalized,failure=Audit.NormalizeSavedChanges(record,changes,db,kind)
     if not normalized then return false,failure end
-    changes=normalized
-    local validate=Raider.Services.RaidReplica and Raider.Services.RaidReplica.ValidateOperation
-    local newCopy=validate and not db.raidJournal.raids[id] and (kind=="raid.save" or kind=="raid.start")
-    local ok,operation
-    if newCopy and table.getn(changes)>journal.limits.changes then
-        ok,operation=journal.CommitNewRaid(db,id,kind,changes,detail,visible,validate)
-    else
-        if validate then
-            local valid,reason=validate({changes=changes})
-            if not valid then return false,reason end
-        end
-        ok,operation=journal.Commit(db,id,kind,changes,detail,visible)
-        if not ok and newCopy and (operation=="operation-node-limit" or operation=="operation-byte-limit") then
-            ok,operation=journal.CommitNewRaid(db,id,kind,changes,detail,visible,validate)
-        end
-    end
-    local replica=Raider.Runtime and Raider.Runtime.replica
-    if ok and operation and replica then replica.OnOperation(operation,"applied",true) end
-    return ok,operation
+    return Raider.Services.RaidOperations.CommitRaidChanges(db,replica,id,kind,normalized,detail,visible)
 end
 function Audit.Metadata(record)
     return {id=record.snapshotId or record.id or "", raidName=record.raidName or "Other",
@@ -525,11 +507,11 @@ end
 function Audit.End(attendance)
     if not attendance or IsTest() then return true end
     -- Ending explicitly chooses lifecycle only; disputed SR/loot remains unresolved.
-    local ok,operation=Raider.Services.RaidJournal.Commit(Store(),Audit.EnsureIdentity(attendance),"raid.end",
-        {{key="raid:lifecycle",value="ended"},Recorder("ended")},{subject=attendance.snapshotId or ""},true,true)
+    local db=Store()
+    local id=Audit.EnsureIdentity(attendance)
     local replica=Raider.Runtime and Raider.Runtime.replica
-    if ok and operation and replica then replica.OnOperation(operation,"applied",true) end
-    return ok,operation
+    return Raider.Services.RaidOperations.CommitPreparedLocal(db,replica,id,"raid.end",
+        {{key="raid:lifecycle",value="ended"},Recorder("ended")},{subject=attendance.snapshotId or ""},true,true)
 end
 function Audit.GetLog(record,offset,limit)
     local id=type(record)=="table" and record.syncRaidId or record

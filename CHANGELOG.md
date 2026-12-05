@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1-dev.5 — 2026-12-05
+
+- Separate raid operation validation and application from synchronization.
+
 ## 2.0.1-dev.4 — 2026-12-05
 
 - Group session, snapshot and loot workflows into separate features.
