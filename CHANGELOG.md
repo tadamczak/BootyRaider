@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1-dev.3 — 2026-12-05
+
+- Separate roster list and raid group rendering into their own feature.
+
 ## 2.0.1-dev.2 — 2026-12-05
 
 - Update shared UI integration. Requires BootyLib 0.2.0-dev.2 or later.

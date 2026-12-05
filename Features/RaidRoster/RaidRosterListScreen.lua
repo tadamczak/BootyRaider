@@ -1,0 +1,998 @@
+local Raider = BootyRaider
+local Roster = Raider.Modules.RaidRoster
+local List = Roster.List
+local Match = Raider.Core and Raider.Core.Compatibility and Raider.Core.Compatibility.Match or string.match
+
+local normalHeaderPositions = { 12, 172, 252, 347, 500 }
+local normalHeaderWidths = { 155, 70, 85, 138, 55 }
+local lootHeaderPositions = { 3, 0, 105, 170, 250 }
+local lootHeaderWidths = { 90, 0, 55, 72, 35 }
+
+local raidActionSpecs = { { "Leader", "leader" }, { "Assist", "assistant" }, { "Loot Master", "lootmaster" }, { "Remove", "remove" }, { "Report", "report" }, { "Ignore", "ignore" } }
+local listHeaderSpecs = {
+    { "Name", "name", 12, 155 },
+    { "Group", "subgroup", 172, 70 },
+    { "Class", "class", 252, 85 },
+    { "Guild rank", "guildRank", 347, 138 },
+    { "SR", "sr", 500, 55 },
+    { "Lvl", "level", 555, 45 },
+}
+
+local function OnListHeaderClick()
+    this.headerController.onSort(this.sortKey, this.defaultAscending)
+end
+
+local function OnListViewportScroll()
+    FauxScrollFrame_OnVerticalScroll(this.rowStep or 21, this.refreshCallback)
+end
+
+local function OnRaidActionClick()
+    local row = this.ownerRow
+    if row and row.controller and row.controller.onAction then row.controller.onAction(row, this.action) end
+end
+
+local function OnGroupClick()
+    local row = this.ownerRow
+    if row and row.displayedMember and row.displayedMember.leftAt then return end
+    if row and row.controller and row.controller.onGroup then row.controller.onGroup(row) end
+end
+
+local function OnSoftReserveEnter()
+    if this.itemId then Raider.UI.ComponentsAPI.ShowItemTooltip(this)
+    elseif this.itemName then
+        Raider.UI.ComponentsAPI.AnchorTooltip(this); GameTooltip:SetText(this.itemName); GameTooltip:Show()
+    end
+end
+local function OnSoftReserveClick() Raider.UI.ComponentsAPI.HandleItemClick(this) end
+local function OnSoftReserveLeave() GameTooltip:Hide() end
+local function OnSoftReserveDeleteClick()
+    local row = this.ownerRow
+    if row and row.controller and row.controller.onRemoveSoftReserve then row.controller.onRemoveSoftReserve(row) end
+end
+local function OnSoftReserveEditClick()
+    local row = this.ownerRow
+    if row and row.controller and row.controller.onEditSoftReserve then row.controller.onEditSoftReserve(row) end
+end
+local function OnLootItemEnter()
+    if not this.itemId then return end
+    Raider.UI.ComponentsAPI.ShowItemTooltip(this)
+end
+local function OnLootItemLeave() GameTooltip:Hide() end
+local function OnLootItemClick()
+    if not IsShiftKeyDown() and not IsControlKeyDown() and Raider.Modules.MasterLootWindow and Raider.Modules.MasterLootWindow.ShowHistory then
+        Raider.Modules.MasterLootWindow.ShowHistory(this.itemLink or this.itemName, this.rollHistory, this.itemId, this.itemName)
+    else
+        Raider.UI.ComponentsAPI.HandleItemClick(this)
+    end
+end
+
+local function OnRaidRowClick()
+    if not this.displayedMember or not this.controller then return end
+    if arg1 == "RightButton" then
+        if this.displayedMember.leftAt then return end
+        if this.controller.onContext then this.controller.onContext(this) end
+    elseif this.controller.onSelect then
+        this.controller.onSelect(this)
+    end
+end
+
+local function OnRaidRowEnter()
+    local settings = BootyRaiderDB
+    this.bootyRaidHovered = true
+    if settings.raidListShowHoverBorder or this.bootyProjectOutline then
+        Raider.UI.ComponentsAPI.SetProjectButtonOutline(this, settings.raidListShowHoverBorder, settings.raidListHoverBorderSize, settings.raidListHoverBorderColor)
+    end
+    if this.displayedMember and this.controller and not this.controller.isSelected(this.displayedMember) then
+        local color = BootyRaiderDB.raidListHoverColor
+        Raider.UI.ComponentsAPI.SetRowColor(this, color, 0.98)
+    end
+end
+
+local function OnRaidRowLeave()
+    this.bootyRaidHovered = nil
+    if this.bootyProjectOutline then this.bootyProjectOutline:Hide() end
+    if this.displayedMember and this.controller and not this.controller.isSelected(this.displayedMember) then
+        local color = BootyRaiderDB.raidListBackgroundColor
+        Raider.UI.ComponentsAPI.SetAlternatingRowColor(this, color, this.visibleIndex, BootyRaiderDB.raidListOddLightness)
+    end
+end
+
+local function OnLootScroll()
+    local row = this.ownerRow
+    if row and row.controller and row.controller.refresh then FauxScrollFrame_OnVerticalScroll(24, row.controller.refresh) end
+end
+
+local function AddRaidCell(parent, row, key, x, width, hidden)
+    row[key] = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+    row[key]:SetPoint("TOPLEFT", parent, "TOPLEFT", x, row.initialY)
+    row[key]:SetWidth(width); row[key]:SetHeight(20); row[key]:SetJustifyH("LEFT")
+    if hidden then row[key]:Hide() end
+end
+
+function List.CreateListRow(parent, index, controller)
+    local row = Raider.UI.ComponentsAPI.CreateControl(nil, parent)
+    row.controller = controller
+    row:SetScript("OnHide",Roster.OnRaidMemberHide)
+    row.initialY = -132 - ((index - 1) * 21)
+    row:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, row.initialY)
+    row:SetWidth(543); row:SetHeight(20)
+    row.name = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+    row.name:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0); row.name:SetWidth(148); row.name:SetHeight(20); row.name:SetJustifyH("LEFT")
+    row.crown = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "OVERLAY")
+    row.crown:SetWidth(14); row.crown:SetHeight(14); row.crown:SetPoint("LEFT", row, "LEFT", 1, 0); row.crown:SetTexture("Interface\\GroupFrame\\UI-Group-LeaderIcon"); row.crown:Hide()
+    row.lootMasterIcon = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "OVERLAY")
+    row.lootMasterIcon:SetWidth(13); row.lootMasterIcon:SetHeight(13); row.lootMasterIcon:SetPoint("RIGHT", row, "RIGHT", -3, 0); row.lootMasterIcon:SetTexture("Interface\\GroupFrame\\UI-Group-MasterLooter"); row.lootMasterIcon:Hide()
+    AddRaidCell(parent, row, "level", 0, 45, true)
+    AddRaidCell(parent, row, "status", 0, 62, true)
+    AddRaidCell(parent, row, "group", 172, 70, false)
+    row.groupHit = Raider.UI.ComponentsAPI.CreateControl(nil, parent); row.groupHit.ownerRow = row; row.groupHit:Hide()
+    row.groupHit:SetScript("OnClick", OnGroupClick)
+    AddRaidCell(parent, row, "class", 252, 85, false)
+    AddRaidCell(parent, row, "rank", 347, 135, false)
+    AddRaidCell(parent, row, "sr", 500, 55, false)
+    row.srHit = Raider.UI.ComponentsAPI.CreateControl(nil, row)
+    row.srHit.ownerRow = row; row.srHit.label = row.sr; row.srHit:Hide()
+    row.srDelete = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(row.srHit, "trash")
+    row.srDelete:SetPoint("LEFT", row.srHit, "LEFT", 0, 0); row.srDelete.ownerRow = row; row.srDelete:SetScript("OnClick", OnSoftReserveDeleteClick); row.srDelete:Hide()
+    Raider.UI.ComponentsAPI.AttachTooltip(row.srDelete, "Remove Soft Reserve", "Remove this player's assigned Soft Reserve.")
+    row.srAdd = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(row.srHit, "plus")
+    row.srAdd.ownerRow = row; row.srAdd:SetScript("OnClick", OnSoftReserveEditClick)
+    Raider.UI.ComponentsAPI.AttachTooltip(row.srAdd, "Add Soft Reserve", "Choose one SR for this player.")
+    row.srEdit = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(row.srHit, "fix")
+    row.srActions = {row.srAdd, row.srEdit, row.srDelete}
+    row.srEdit:SetPoint("LEFT", row.srDelete, "RIGHT", 2, 0); row.srEdit.ownerRow = row
+    row.srEdit:SetScript("OnClick", OnSoftReserveEditClick)
+    Raider.UI.ComponentsAPI.AttachTooltip(row.srEdit, "Edit Soft Reserves", "Add or change SR items and allow a loot-rights exception.")
+    row.srIcon = Raider.UI.ComponentsAPI.CreateTexture(row.srHit, nil, "ARTWORK")
+    row.srIcon:SetWidth(16); row.srIcon:SetHeight(16); row.srIcon:SetPoint("LEFT", row.srHit, "LEFT", 20, 0); row.srIcon:Hide()
+    row.srHit.iconRegion = row.srIcon
+    row.srHit:SetScript("OnEnter", OnSoftReserveEnter); row.srHit:SetScript("OnLeave", OnSoftReserveLeave); row.srHit:SetScript("OnClick", OnSoftReserveClick)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    Raider.UI.ComponentsAPI.ApplyInsetSurface(row, "borderedRow")
+    row.lootPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, row)
+    row.lootPanel:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -21); row.lootPanel:SetWidth(535); row.lootPanel:SetHeight(106)
+    Raider.UI.ComponentsAPI.ApplyInsetSurface(row.lootPanel, "inset")
+    row.actions = Raider.UI.ComponentsAPI.CreateContainer(nil, row.lootPanel)
+    row.actions:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 7, -7); row.actions:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -7, -7); row.actions:SetHeight(22)
+    row.actionButtons = {}
+    local actionIndex
+    for actionIndex = 1, table.getn(raidActionSpecs) do
+        local actionButton = Raider.UI.ComponentsAPI.CreateButton(row.actions, nil, raidActionSpecs[actionIndex][1], 58, 19)
+        actionButton:SetPoint("LEFT", row.actions, "LEFT", (actionIndex - 1) * 62, 0)
+        actionButton.action = raidActionSpecs[actionIndex][2]; actionButton.ownerRow = row; actionButton:SetScript("OnClick", OnRaidActionClick)
+        row.actionButtons[actionIndex] = actionButton
+    end
+    row.lootTitle = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontDisableSmall")
+    row.presence = {}
+    for index, caption in ipairs({"Joined raid:", "Left raid:"}) do
+        local field = {}
+        field.label = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontHighlightSmall")
+        field.label:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -8 - (index-1)*20)
+        field.label:SetText(caption)
+        local gold = Raider.UI.ComponentsAPI.Theme.colors.goldText
+        field.label:SetTextColor(gold[1], gold[2], gold[3])
+        field.value = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontHighlightSmall")
+        field.value:SetPoint("LEFT", field.label, "RIGHT", 8, 0);field.value:SetTextColor(1,1,1)
+        row.presence[index] = field
+    end
+    row.lootTitle:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -33); row.lootTitle:SetText("Loot received")
+    row.lootEmpty = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontDisableSmall")
+    row.lootEmpty:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -55); row.lootEmpty:SetText("No recorded items.")
+    row.lootRows = {}
+    local lootIndex
+    for lootIndex = 1, 25 do
+        local lootRow = {}
+        lootRow.hit = Raider.UI.ComponentsAPI.CreateControl(nil, row.lootPanel); lootRow.hit:SetHeight(22)
+        local highlight = Raider.UI.ComponentsAPI.CreateTexture(lootRow.hit, nil, "HIGHLIGHT"); highlight:SetAllPoints(lootRow.hit); highlight:SetTexture(1, 0.72, 0.12, 0.14)
+        lootRow.icon = Raider.UI.ComponentsAPI.CreateTexture(lootRow.hit, nil, "ARTWORK")
+        lootRow.icon:SetPoint("LEFT", lootRow.hit, "LEFT", 2, 0); lootRow.icon:SetWidth(20); lootRow.icon:SetHeight(20)
+        lootRow.name = Raider.UI.ComponentsAPI.CreateLabel(lootRow.hit, nil, "OVERLAY", "GameFontHighlightSmall")
+        lootRow.name:SetPoint("LEFT", lootRow.icon, "RIGHT", 7, 0); lootRow.name:SetWidth(455); lootRow.name:SetJustifyH("LEFT")
+        lootRow.hit.label = lootRow.name; lootRow.hit.iconRegion = lootRow.icon
+        lootRow.hit:SetScript("OnEnter", OnLootItemEnter); lootRow.hit:SetScript("OnLeave", OnLootItemLeave); lootRow.hit:SetScript("OnClick", OnLootItemClick); lootRow.hit:Hide()
+        row.lootRows[lootIndex] = lootRow
+    end
+    row.lootScroll = Raider.UI.ComponentsAPI.CreateScrollFrame((parent.bootyLootScrollPrefix or "BootyRaiderRaidLootScroll") .. index, row.lootPanel, "FauxScrollFrameTemplate")
+    row.lootScroll:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, -24); row.lootScroll:SetPoint("BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -30, 8)
+    row.lootScrollBar = getglobal(row.lootScroll:GetName() .. "ScrollBar")
+    if row.lootScrollBar then
+        row.lootScrollBar:ClearAllPoints(); row.lootScrollBar:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -7, -26); row.lootScrollBar:SetPoint("BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -7, 20)
+    end
+    row.lootScroll.ownerRow = row; row.lootScroll:SetScript("OnVerticalScroll", OnLootScroll)
+    row.lootPanel:Hide(); row:SetScript("OnClick", OnRaidRowClick); row:SetScript("OnEnter", OnRaidRowEnter); row:SetScript("OnLeave", OnRaidRowLeave)
+    row:Hide(); row.name:Hide(); row.group:Hide(); row.class:Hide(); row.rank:Hide(); row.sr:Hide(); row.level:Hide()
+    row.initialY = nil
+    return row
+end
+
+function List.CreateListHeaders(page, onSort)
+    local ui = { buttons = {}, controller = { onSort = onSort } }
+    local index
+    for index = 1, table.getn(listHeaderSpecs) do
+        local spec = listHeaderSpecs[index]
+        local label = Raider.UI.ComponentsAPI.CreateColumnLabel(page, spec[1], "gold")
+        label:SetPoint("TOPLEFT", page, "TOPLEFT", spec[3], -110)
+        label:SetWidth(spec[4]); label:SetJustifyH("LEFT"); label:SetText(spec[1]); label:Hide()
+        local button = Raider.UI.ComponentsAPI.CreateControl(nil, page)
+        button:SetPoint("TOPLEFT", page, "TOPLEFT", spec[3], -106); button:SetWidth(spec[4]); button:SetHeight(22)
+        button.label = label; button.baseText = spec[1]; button.sortKey = spec[2]; button.defaultAscending = true; button.headerController = ui.controller
+        Raider.UI.ComponentsAPI.Table.ApplyHeaderHover(button)
+        button:SetScript("OnClick", OnListHeaderClick); button:Hide()
+        ui.buttons[index] = button
+    end
+    ui.name = ui.buttons[1].label; ui.group = ui.buttons[2].label; ui.class = ui.buttons[3].label
+    ui.rank = ui.buttons[4].label; ui.sr = ui.buttons[5].label; ui.level = ui.buttons[6].label; ui.levelButton = ui.buttons[6]
+
+    ui.online = Raider.UI.ComponentsAPI.CreateColumnLabel(page, "Status", "gold")
+    ui.online:SetWidth(62); ui.online:SetJustifyH("LEFT"); ui.online:SetText("Status"); ui.online:Hide()
+    ui.onlineButton = Raider.UI.ComponentsAPI.CreateControl(nil, page)
+    ui.onlineButton:SetWidth(62); ui.onlineButton:SetHeight(22); ui.onlineButton.label = ui.online; ui.onlineButton.baseText = "Status"
+    ui.onlineButton.sortKey = "online"; ui.onlineButton.defaultAscending = false; ui.onlineButton.headerController = ui.controller
+    Raider.UI.ComponentsAPI.Table.ApplyHeaderHover(ui.onlineButton)
+    ui.onlineButton:SetScript("OnClick", OnListHeaderClick); ui.onlineButton:Hide()
+
+    page.listColumns = {
+        { key = "name", setting = "raidListShowName", fraction = 0.20, header = ui.name, button = ui.buttons[1] },
+        { key = "level", setting = "raidListShowLevel", fraction = 0.07, header = ui.level, button = ui.levelButton },
+        { key = "status", setting = "raidListShowStatus", fraction = 0.10, header = ui.online, button = ui.onlineButton },
+        { key = "group", setting = "raidListShowGroup", fraction = 0.10, header = ui.group, button = ui.buttons[2] },
+        { key = "class", setting = "raidListShowClass", fraction = 0.14, header = ui.class, button = ui.buttons[3] },
+        { key = "rank", setting = "raidListShowGuildRank", fraction = 0.17, header = ui.rank, button = ui.buttons[4] },
+        { key = "sr", setting = "raidListShowSR", fraction = 0.22, header = ui.sr, button = ui.buttons[5] },
+    }
+    page.listEnabled = {}; page.listPositions = {}; page.listWidths = {}
+    page.headerLabels = { ui.name, ui.group, ui.class, ui.rank, ui.sr }
+    local headerFont, headerBaseSize, headerFlags = ui.name:GetFont()
+    page.bootyHeaderFont, page.bootyHeaderFlags = headerFont, headerFlags
+    page.bootyHeaderBaseSize = headerBaseSize
+    page.listHeaderUI = ui
+    return ui
+end
+
+function List.CreateListController(options)
+    local controller = {}
+    controller.refresh = options.refresh
+    controller.isSelected = options.isSelected
+    controller.onSelect = options.onSelect
+    controller.onRemoveSoftReserve = function(row)
+        local member = row and row.displayedMember
+        if member and options.removeSoftReserve(member.name) then options.refresh() end
+    end
+    controller.onAction = function(row, action)
+        local member = row and row.displayedMember
+        if member and options.runMemberAction(member, action) then options.refresh() end
+    end
+    controller.onGroup = function(row)
+        if options.page.openGroupSelector then options.page.openGroupSelector(row) end
+    end
+    controller.onContext = function(row)
+        if options.page.showMemberMenu then options.page.showMemberMenu(row) end
+    end
+    options.page.rowController = controller
+    return controller
+end
+
+function List.CreateListViewport(page, rowCount, controller, scrollName)
+    local rows = {}
+    local index
+    for index = 1, rowCount do rows[index] = List.CreateListRow(page, index, controller) end
+    scrollName = scrollName or "BootyRaiderRaidScrollFrame"
+    local scrollFrame = Raider.UI.ComponentsAPI.CreateScrollFrame(scrollName, page, "FauxScrollFrameTemplate")
+    scrollFrame:SetPoint("TOPLEFT", page, "TOPLEFT", -4, -121)
+    scrollFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -6, 18)
+    page.listRows = rows; page.listScrollFrame = scrollFrame
+    page.listScrollBar = getglobal(scrollName .. "ScrollBar")
+    Raider.UI.ComponentsAPI.RegisterSkinnedScrollBar(page.listScrollBar)
+    return rows, scrollFrame
+end
+
+function List.AttachListScroll(page, refresh)
+    page.listScrollFrame.refreshCallback = refresh
+    page.listScrollFrame:SetScript("OnVerticalScroll", OnListViewportScroll)
+end
+
+function List.HideListChrome(page)
+    if page.filterToolbar then page.filterToolbar:Hide() end
+    local headers = page.listHeaderUI
+    headers.name:Hide(); headers.group:Hide(); headers.class:Hide(); headers.rank:Hide(); headers.sr:Hide()
+    headers.level:Hide(); headers.online:Hide(); headers.onlineButton:Hide()
+    local index
+    for index = 1, table.getn(headers.buttons) do headers.buttons[index]:Hide() end
+    page.listScrollFrame:Hide()
+end
+
+function List.HideListTable(page, rows)
+    List.HideListChrome(page)
+    local index
+    for index = 1, table.getn(rows) do
+        local row = rows[index]
+        row:Hide(); row.name:Hide(); row.level:Hide(); row.status:Hide(); row.group:Hide(); row.groupHit:Hide()
+        row.class:Hide(); row.rank:Hide(); row.sr:Hide(); row.lootPanel:Hide()
+    end
+end
+
+function List.SetListToolbar(page, controls)
+    page.listToolbar = controls
+end
+
+local function FilterCaptionWidth(page, button)
+    local caption = button:GetText() or ""
+    local font, size, flags = button.label:GetFont()
+    if button.bootyRaidFilterCaption == caption and button.bootyRaidFilterFont == font
+        and button.bootyRaidFilterSize == size and button.bootyRaidFilterFlags == flags then
+        return button.bootyRaidFilterWidth
+    end
+    -- A clipped field may report clipped native string bounds. Measure the
+    -- full caption with one pooled, unbounded region, using the field's font.
+    local measure = page.bootyRaidFilterMeasure
+    if not measure then
+        measure = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
+        measure:SetWidth(0); measure:Hide(); page.bootyRaidFilterMeasure = measure
+    end
+    measure:SetFont(font, size, flags); measure:SetText(caption)
+    local width = math.max(84, math.ceil(measure:GetStringWidth()) + 30)
+    button.bootyRaidFilterCaption, button.bootyRaidFilterFont = caption, font
+    button.bootyRaidFilterSize, button.bootyRaidFilterFlags, button.bootyRaidFilterWidth = size, flags, width
+    return width
+end
+
+function List.LayoutListToolbar(page, lootMasterMode, settings)
+    local controls = page.listToolbar
+    if lootMasterMode then
+        page.reyCoinToggle:Show()
+        if not page.reyCoinConfigWrapped then
+            local configClick = page.lmConfigToggle:GetScript("OnClick")
+            if configClick then
+                page.lmConfigToggle:SetScript("OnClick", function()
+                    page.reyCoinPanel:Hide()
+                    configClick()
+                end)
+                page.reyCoinConfigWrapped = true
+            end
+        end
+        controls.filterLabel:Hide(); controls.resetButton:Hide(); controls.refreshButton:Hide(); controls.searchLabel:Hide(); if page.filterToolbar then page.filterToolbar:Hide() end
+        controls.modeButton:SetScale(1); controls.minimizeButton:SetScale(1)
+        controls.modeButton:ClearAllPoints(); controls.modeButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -6, -8); controls.modeButton:SetWidth(18); controls.modeButton:SetHeight(18); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.modeButton, "close")
+        controls.minimizeButton:ClearAllPoints(); controls.minimizeButton:SetPoint("RIGHT", controls.modeButton, "LEFT", -4, 0); controls.minimizeButton:SetWidth(18); controls.minimizeButton:SetHeight(18); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.minimizeButton, "minimize")
+        Raider.UI.ComponentsAPI.SetClassicButtonCompact(controls.modeButton, true)
+        if controls.modeButton.bootyClassicIconKey then Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.modeButton, nil) end
+        controls.searchLabel:ClearAllPoints(); controls.searchLabel:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -10); controls.searchLabel:SetWidth(52); controls.searchLabel:SetJustifyH("LEFT"); controls.searchLabel:SetText("LM Mode")
+        page.lmConfigToggle:ClearAllPoints(); page.lmConfigToggle:SetPoint("RIGHT", controls.minimizeButton, "LEFT", -4, 0)
+        controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.classButton:Hide(); controls.rankButton:Hide()
+        return
+    end
+
+    local classic = Raider.UI.ComponentsAPI.IsClassicSkin()
+    page.reyCoinToggle:Hide(); page.lmConfigToggle:Hide()
+    if not page.lootMasterController or not page.lootMasterController.IsVisible() then if not page.reyCoinSolo then page.reyCoinPanel:Hide() end; if not page.lmConfigSolo then page.lmConfigPanel:Hide() end end
+    local submenuOffset = classic and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0) + (page.classicToolbarOffset or 0)) or 0
+    local pageWidth = Roster.GetPageSpan(page)
+    local available = math.max(1, pageWidth - 12)
+    local toolbar = page.filterToolbar or page
+    controls.filterLabel:Hide()
+    local filterBottom, filterWidth = 31, 0
+    if settings.raidListShowFilters then
+        controls.classButton.bootyFlowWidth = FilterCaptionWidth(page, controls.classButton)
+        controls.rankButton.bootyFlowWidth = FilterCaptionWidth(page, controls.rankButton)
+        controls.classButton:SetHeight(24); controls.rankButton:SetHeight(24); controls.resetButton:SetHeight(24)
+        local flow = page.bootyRaidFilterFlow
+        if not flow then
+            controls.resetButton.bootyFlowWidth = controls.resetButton:GetWidth()
+            flow = {controls.classButton, controls.rankButton, controls.resetButton}; page.bootyRaidFilterFlow = flow
+        end
+        filterWidth = controls.classButton.bootyFlowWidth + controls.rankButton.bootyFlowWidth + controls.resetButton.bootyFlowWidth + 16
+        filterBottom = Raider.UI.ComponentsAPI.LayoutFlow(toolbar, flow, 6, 7, available, 8)
+        Raider.UI.ComponentsAPI.FitButtonLabel(controls.classButton, math.max(1, controls.classButton:GetWidth() - 28))
+        Raider.UI.ComponentsAPI.FitButtonLabel(controls.rankButton, math.max(1, controls.rankButton:GetWidth() - 28))
+    end
+    Raider.UI.ComponentsAPI.SetClassicButtonCompact(controls.modeButton, false)
+    controls.modeButton:SetWidth(96); controls.modeButton:SetHeight(22)
+    if not controls.modeButton.bootyClassicIconKey then Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.modeButton, "loot_tools", 13, 7, 0) end
+    controls.searchLabel:Hide()
+    controls.searchBox:ClearAllPoints()
+    local searchTop, searchWidth = 7, available - controls.refreshButton:GetWidth() - 4
+    local extraRows = settings.raidListShowFilters and filterBottom - 31 or 0
+    if settings.raidListShowFilters and settings.raidListShowSearch then
+        local remaining = available - filterWidth - 10 - controls.refreshButton:GetWidth() - 4
+        if filterWidth <= available and remaining >= 90 then
+            controls.searchBox:SetPoint("LEFT", controls.resetButton, "RIGHT", 10, 0)
+            searchWidth = remaining
+        else
+            searchTop = filterBottom + 6
+            extraRows = searchTop - 7
+            controls.searchBox:SetPoint("TOPLEFT", toolbar, "TOPLEFT", 6, -searchTop)
+        end
+    else controls.searchBox:SetPoint("TOPLEFT", toolbar, "TOPLEFT", 6, -7) end
+    page.classicSearchOffset = extraRows
+    page.classicSearchWidth = math.max(1, math.min(178, searchWidth))
+    controls.searchBox:SetHeight(24)
+    controls.searchBox:SetWidth(page.classicSearchWidth)
+    controls.refreshButton:ClearAllPoints(); controls.refreshButton:SetPoint("LEFT", controls.searchBox, "RIGHT", 4, 0)
+    if page.filterToolbar then
+        page.filterToolbar:ClearAllPoints(); page.filterToolbar:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -92 - submenuOffset); page.filterToolbar:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, -92 - submenuOffset)
+        page.filterToolbar:SetHeight(38 + extraRows)
+    end
+    if settings.raidListShowFilters then
+        controls.filterLabel:Hide(); controls.classButton:Show(); controls.rankButton:Show(); controls.resetButton:Show()
+    else
+        controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide(); controls.resetButton:Hide()
+    end
+    if settings.raidListShowSearch then controls.searchLabel:Hide(); controls.searchBox:Show(); controls.refreshButton:Show()
+    else controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide() end
+    if page.filterToolbar then
+        if settings.raidListShowFilters or settings.raidListShowSearch then page.filterToolbar:Show() else page.filterToolbar:Hide() end
+    end
+end
+
+function List.SetListRenderer(page, dependencies)
+    page.listRenderer = dependencies
+end
+
+function List.PrepareListMembers(page, target, data, query, selectedClasses, selectedRanks, selectedName)
+    local members = page.participantRows or {};page.participantRows = members
+    local names = page.participantNames or {};page.participantNames = names
+    -- Stock Lua 5.0 retains the length set by table.insert after nil assignments.
+    for index=table.getn(members),1,-1 do table.remove(members,index) end
+    for key in pairs(names) do names[key] = nil end
+    for collectionIndex = 1, 2 do
+        local source = data and (collectionIndex == 1 and data.members or data.departedMembers)
+        for _, member in ipairs(source or {}) do
+            local key = string.lower(member.name or "")
+            if not names[key] then table.insert(members, member);names[key] = true end
+        end
+    end
+    if page.filterData ~= data then
+        page.filterController:Build(members)
+        page.filterData = data
+    end
+    List.FilterMembers(target, members, query, selectedClasses, selectedRanks)
+    table.sort(target, page.listRenderer.sortMembers)
+    local selectedVisible = false
+    local index
+    for index = 1, table.getn(target) do
+        if target[index].name == selectedName then selectedVisible = true; break end
+    end
+    if not selectedVisible then page.listRenderer.onSelectionMissing() end
+    page.refreshControls.status:SetText(table.getn(target) .. " / " .. table.getn(members) .. " members")
+    page.refreshControls.status:Hide()
+    return members
+end
+
+function List.LootMasterExpandedHeight(availableHeight, memberCount)
+    local neighborHeight = math.min(2, math.max(0, memberCount - 1)) * 21
+    return math.min(171, math.max(122, availableHeight - neighborHeight))
+end
+
+function List.CompareMembers(a, b, sortKey, ascending)
+    if not sortKey then
+        if (tonumber(a.subgroup) or 0) == (tonumber(b.subgroup) or 0) then
+            return string.lower(a.name or "") < string.lower(b.name or "")
+        end
+        return (tonumber(a.subgroup) or 0) < (tonumber(b.subgroup) or 0)
+    end
+    local av, bv = a[sortKey] or "", b[sortKey] or ""
+    if sortKey == "subgroup" or sortKey == "level" then
+        av, bv = tonumber(av) or 0, tonumber(bv) or 0
+    else
+        av, bv = string.lower(tostring(av)), string.lower(tostring(bv))
+    end
+    if av == bv then av, bv = string.lower(a.name or ""), string.lower(b.name or "") end
+    if ascending then return av < bv end
+    return av > bv
+end
+
+function List.CalculateVisibleRows(pageHeight, reservedHeight, rowStep, poolSize, minimum)
+    local height = math.max(0, (tonumber(pageHeight) or 0) - (tonumber(reservedHeight) or 0))
+    local step = math.max(1, tonumber(rowStep) or 1)
+    return math.max(tonumber(minimum) or 0, math.min(tonumber(poolSize) or 0, math.floor(height / step)))
+end
+
+function List.PrintListLayoutDiagnostics(page, members, selectedName)
+    local frame = page.listScrollFrame
+    local rows = page.listRows
+    local first = rows and rows[1]
+    local last
+    local shown = 0
+    local index
+    for index = 1, table.getn(rows or {}) do
+        if rows[index]:IsShown() then last = rows[index]; shown = shown + 1 end
+    end
+    local function number(value) return tonumber(value) or 0 end
+    DEFAULT_CHAT_FRAME:AddMessage(string.format("Raider raid bounds: page %.0fx%.0f at %.0f..%.0f; viewport %.0fx%.0f", number(page:GetWidth()), number(page:GetHeight()), number(page:GetLeft()), number(page:GetRight()), number(frame:GetWidth()), number(frame:GetHeight())))
+    DEFAULT_CHAT_FRAME:AddMessage(string.format("Raider raid rows: members=%d shown=%d selected=%s step=%d offset=%d warnings=%s/%s", table.getn(members or {}), shown, tostring(selectedName or "none"), number(frame.rowStep), number(frame.offset), tostring(page.softReserveWarning:IsShown()), tostring(page.missingSoftReserveWarning:IsShown())))
+    DEFAULT_CHAT_FRAME:AddMessage(string.format("Raider raid edges: page right=%.0f bottom=%.0f; row right=%.0f last bottom=%.0f; scroll right=%.0f bottom=%.0f", number(page:GetRight()), number(page:GetBottom()), first and number(first:GetRight()) or 0, last and number(last:GetBottom()) or 0, page.listScrollBar and number(page.listScrollBar:GetRight()) or 0, page.listScrollBar and number(page.listScrollBar:GetBottom()) or 0))
+end
+
+
+function List.FilterMembers(target, members, query, selectedClasses, selectedRanks)
+    local targetIndex
+    for targetIndex = table.getn(target), 1, -1 do table.remove(target, targetIndex) end
+    local memberIndex
+    for memberIndex = 1, table.getn(members) do
+        local member = members[memberIndex]
+        local className = member.class ~= "" and member.class or "Unknown"
+        local rankName = member.guildRank ~= "" and member.guildRank or "Guest"
+        if selectedClasses[className] and selectedRanks[rankName] then
+            if query == "" then
+                table.insert(target, member)
+            else
+                local searchable = string.lower((member.name or "") .. " " .. tostring(member.subgroup or "") .. " " .. className .. " " .. rankName .. " " .. tostring(member.sr or ""))
+                if string.find(searchable, query, 1, true) then table.insert(target, member) end
+            end
+        end
+    end
+    return target
+end
+
+function List.MeasureListHeight(width, page)
+    return page.bootyListMeasuredHeight
+end
+
+function List.FitListHeaders(page, headerButtons, lootMasterMode)
+    if not lootMasterMode then
+        for _,column in ipairs(page.listColumns) do
+            local label=column.button.label
+            label:SetFont(page.bootyHeaderFont,page.bootyHeaderBaseSize,page.bootyHeaderFlags)
+            label:SetTextColor(unpack(Raider.UI.ComponentsAPI.TextColors.gold))
+            label:SetWidth(math.max(1,column.button:GetWidth()-3));label:SetHeight(page.bootyHeaderBaseSize+3)
+        end
+        return
+    end
+    local scale = 1
+    local baseSize = lootMasterMode and 10 or (page.bootyHeaderBaseSize or 12)
+    local count = lootMasterMode and table.getn(headerButtons) or table.getn(page.listColumns)
+    for index = 1, count do
+        local button = lootMasterMode and headerButtons[index] or page.listColumns[index].button
+        local enabled = lootMasterMode and button:IsVisible() or not lootMasterMode and page.listEnabled[index]
+        if enabled then
+            local label = button.label
+            local font, _, flags = label:GetFont()
+            label:SetFont(font, baseSize, flags); label:SetWidth(0)
+            if label.SetWordWrap then label:SetWordWrap(false) end
+            if label.SetNonSpaceWrap then label:SetNonSpaceWrap(false) end
+            scale = math.min(scale, math.max(1, button:GetWidth() - 3) / math.max(1, label:GetStringWidth()))
+        end
+    end
+    for index = 1, count do
+        local button = lootMasterMode and headerButtons[index] or page.listColumns[index].button
+        local label = button.label
+        local font, _, flags = label:GetFont()
+        label:SetFont(font, baseSize * scale, flags); label:SetWidth(math.max(1, button:GetWidth() - 3)); label:SetHeight(baseSize * scale + 3)
+    end
+end
+
+function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, configuredRowWidth, memberCount, selectedName)
+    local submenuOffset = not lootMasterMode and ((page.classicSearchOffset or 0) + (Raider.UI.ComponentsAPI.IsClassicSkin() and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0) + (page.classicToolbarOffset or 0)) or 0)) or 0
+    local filterOffset = not lootMasterMode and BootyRaiderDB.raidListShowFilters == false and BootyRaiderDB.raidListShowSearch == false and 34 or 0
+    local headerY = lootMasterMode and -29 or -134 - submenuOffset + filterOffset
+    local rowStartY = lootMasterMode and -46 or -156 - submenuOffset + filterOffset
+    local positions = lootMasterMode and lootHeaderPositions or normalHeaderPositions
+    local widths = lootMasterMode and lootHeaderWidths or normalHeaderWidths
+    local headerIndex
+    for headerIndex = 1, 5 do
+        local label = page.headerLabels[headerIndex]
+        label:ClearAllPoints()
+        label:SetPoint("TOPLEFT", page, "TOPLEFT", positions[headerIndex], headerY)
+        label:SetWidth(widths[headerIndex])
+        label:SetFontObject(lootMasterMode and GameFontNormalSmall or GameFontNormal)
+        local button = headerButtons[headerIndex]
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", page, "TOPLEFT", positions[headerIndex], headerY + 4)
+        button:SetWidth(widths[headerIndex])
+        button:SetHeight(lootMasterMode and 15 or 22)
+    end
+    page.headerLabels[1]:Show()
+    if lootMasterMode then page.headerLabels[2]:Hide() else page.headerLabels[2]:Show() end
+    page.headerLabels[3]:Show(); page.headerLabels[4]:Show(); page.headerLabels[5]:Show()
+    for headerIndex = 1, table.getn(headerButtons) do
+        local header = headerButtons[headerIndex]
+        if lootMasterMode and header.sortKey == "subgroup" then header:Hide() else header:Show() end
+        header.label:SetText(header.baseText)
+        header.label:SetTextColor(1, 0.82, 0)
+    end
+
+    local tableLeft = lootMasterMode and 1.5 or 6
+    local pageWidth, pageHeight = Roster.GetPageSpan(page)
+    local classic = Raider.UI.ComponentsAPI.IsClassicSkin()
+    local rowStep = lootMasterMode and 21 or ((tonumber(BootyRaiderDB.raidListRowHeight) or 20) + 1)
+    local bottom = lootMasterMode and 1.5 or (classic and 4 or 11)
+    local bodyHeight = math.max(1, pageHeight + rowStartY - bottom)
+    local count = memberCount or 0
+    if not lootMasterMode and selectedName then count = count + 7 end
+    page.bootyListMeasuredHeight = count * rowStep
+    if lootMasterMode and selectedName then
+        page.bootyListMeasuredHeight = page.bootyListMeasuredHeight + List.LootMasterExpandedHeight(bodyHeight, count) - rowStep
+    end
+    local fullWidth = math.max(1, pageWidth - tableLeft - (lootMasterMode and 3 or 4))
+    local resolvedWidth, _, overflow = Raider.UI.ComponentsAPI.ResolveScrollLayout(fullWidth, bodyHeight, 20, List.MeasureListHeight, page)
+    page.bootyListScrollGutter = overflow and 20 or 0
+    local tableRight = tableLeft + resolvedWidth
+    local availableWidth = math.max(1, tableRight - tableLeft)
+    local tableWidth = availableWidth
+    if lootMasterMode then
+        local columns = page.bootyLootColumns or {}; page.bootyLootColumns = columns
+        local scale = math.min(1, math.max(1, tableWidth - 35) / 250)
+        local fontSize
+        if page.listRows and page.listRows[1] then local _, size = page.listRows[1].name:GetFont(); fontSize = size end
+        columns.nameInset = math.max(2, (20 - (fontSize or 12)) / 2)
+        columns.nameWidth = math.max(1, 105 * scale - 5)
+        columns.classX = tableLeft + 105 * scale
+        columns.rankX = tableLeft + 170 * scale
+        columns.srX = tableLeft + 250 * scale
+        columns.classWidth = math.max(1, columns.rankX - columns.classX - 5)
+        columns.rankWidth = math.max(1, columns.srX - columns.rankX - 5)
+        columns.srWidth = math.max(1, tableWidth - 250 * scale)
+        local labels, buttons = page.headerLabels, headerButtons
+        labels[1]:ClearAllPoints(); labels[1]:SetPoint("TOPLEFT", page, "TOPLEFT", tableLeft + columns.nameInset, headerY); labels[1]:SetWidth(math.max(1, columns.nameWidth - columns.nameInset))
+        buttons[1]:ClearAllPoints(); buttons[1]:SetPoint("TOPLEFT", page, "TOPLEFT", tableLeft + columns.nameInset, headerY + 4); buttons[1]:SetWidth(math.max(1, columns.nameWidth - columns.nameInset))
+        for headerIndex = 3, 5 do
+            local x = headerIndex == 3 and columns.classX or (headerIndex == 4 and columns.rankX or columns.srX)
+            local width = headerIndex == 3 and columns.classWidth or (headerIndex == 4 and columns.rankWidth or columns.srWidth)
+            labels[headerIndex]:ClearAllPoints(); labels[headerIndex]:SetPoint("TOPLEFT", page, "TOPLEFT", x, headerY); labels[headerIndex]:SetWidth(width)
+            buttons[headerIndex]:ClearAllPoints(); buttons[headerIndex]:SetPoint("TOPLEFT", page, "TOPLEFT", x, headerY + 4); buttons[headerIndex]:SetWidth(width)
+        end
+    end
+    local proportionalWidth = math.min(tableWidth, tonumber(configuredRowWidth) or tableWidth)
+    if not lootMasterMode then
+        local fractionTotal, lastEnabled = 0, nil
+        for headerIndex = 1, table.getn(page.listColumns) do
+            local column = page.listColumns[headerIndex]
+            local enabled = BootyRaiderDB[column.setting] ~= false
+            page.listEnabled[headerIndex] = enabled
+            column.header:Hide(); column.button:Hide()
+            if enabled then fractionTotal = fractionTotal + column.fraction; lastEnabled = headerIndex end
+        end
+        local columnX = tableLeft
+        for headerIndex = 1, table.getn(page.listColumns) do
+            local column = page.listColumns[headerIndex]
+            local width = 0
+            if page.listEnabled[headerIndex] then
+                if headerIndex == lastEnabled then width = tableLeft + tableWidth - columnX
+                else width = math.floor(proportionalWidth * column.fraction / fractionTotal) end
+                page.listPositions[headerIndex] = columnX
+                page.listWidths[headerIndex] = width
+                column.header:ClearAllPoints(); column.header:SetPoint("TOPLEFT", page, "TOPLEFT", columnX, headerY); column.header:SetWidth(width); column.header:Show()
+                column.button:ClearAllPoints(); column.button:SetPoint("TOPLEFT", page, "TOPLEFT", columnX, headerY + 4); column.button:SetWidth(width); column.button:Show()
+                column.button.label:SetText(column.button.baseText)
+                column.button.label:SetTextColor(1, 0.82, 0)
+                columnX = columnX + width
+            else
+                page.listPositions[headerIndex] = columnX
+                page.listWidths[headerIndex] = 0
+            end
+        end
+    end
+    List.FitListHeaders(page, headerButtons, lootMasterMode)
+    return rowStartY, tableLeft, tableWidth
+end
+
+function List.PositionListRow(page, row, rowY, lootMasterMode, tableLeft, tableWidth)
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", page, "TOPLEFT", tableLeft, rowY)
+    if lootMasterMode then
+        local columns = page.bootyLootColumns
+        local srWidth = columns and columns.srWidth or math.max(35, tableWidth - 250)
+        local classX, rankX, srX = columns and columns.classX or 105, columns and columns.rankX or 170, columns and columns.srX or 250
+        row.name:ClearAllPoints(); row.name:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0); row.name:SetWidth(columns and columns.nameWidth or 90)
+        row.group:ClearAllPoints(); row.group:SetPoint("TOPLEFT", page, "TOPLEFT", 0, rowY); row.group:SetWidth(0)
+        row.level:ClearAllPoints(); row.level:SetPoint("TOPLEFT", page, "TOPLEFT", 0, rowY); row.level:SetWidth(0)
+        row.status:ClearAllPoints(); row.status:SetPoint("TOPLEFT", page, "TOPLEFT", 0, rowY); row.status:SetWidth(0)
+        row.class:ClearAllPoints(); row.class:SetPoint("TOPLEFT", page, "TOPLEFT", classX, rowY); row.class:SetWidth(columns and columns.classWidth or 55)
+        row.rank:ClearAllPoints(); row.rank:SetPoint("TOPLEFT", page, "TOPLEFT", rankX, rowY); row.rank:SetWidth(columns and columns.rankWidth or 72)
+        row.sr:ClearAllPoints(); row.sr:SetPoint("TOPLEFT", page, "TOPLEFT", srX + 20, rowY); row.sr:SetWidth(math.max(1, srWidth - 20))
+        row.srHit:ClearAllPoints(); row.srHit:SetPoint("TOPLEFT", page, "TOPLEFT", srX, rowY); row.srHit:SetWidth(srWidth); row.srHit:SetHeight(20)
+        row.srIcon:ClearAllPoints(); row.srIcon:SetPoint("LEFT", row.srHit, "LEFT", 2, 0)
+        return
+    end
+    local columnIndex
+    for columnIndex = 1, table.getn(page.listColumns) do
+        local column = page.listColumns[columnIndex]
+        local cell = row[column.key]
+        cell:ClearAllPoints()
+        if column.key == "name" then cell:SetPoint("TOPLEFT", row, "TOPLEFT", page.listPositions[columnIndex] - tableLeft, 0)
+        else cell:SetPoint("TOPLEFT", page, "TOPLEFT", page.listPositions[columnIndex], rowY) end
+        cell:SetWidth(page.listWidths[columnIndex]); cell:SetHeight(tonumber(BootyRaiderDB.raidListRowHeight) or 20); cell:SetJustifyV("MIDDLE")
+        if column.key == "group" then
+            row.groupHit:ClearAllPoints()
+            row.groupHit:SetPoint("TOPLEFT", page, "TOPLEFT", page.listPositions[columnIndex], rowY)
+            row.groupHit:SetWidth(page.listWidths[columnIndex])
+            row.groupHit:SetHeight(tonumber(BootyRaiderDB.raidListRowHeight) or 20)
+        elseif column.key == "sr" then
+            row.sr:ClearAllPoints(); row.sr:SetPoint("TOPLEFT", page, "TOPLEFT", page.listPositions[columnIndex] + 74, rowY)
+            row.sr:SetWidth(math.max(1, page.listWidths[columnIndex] - 74))
+            row.srHit:ClearAllPoints(); row.srHit:SetPoint("TOPLEFT", page, "TOPLEFT", page.listPositions[columnIndex], rowY)
+            row.srHit:SetWidth(page.listWidths[columnIndex]); row.srHit:SetHeight(tonumber(BootyRaiderDB.raidListRowHeight) or 20)
+            row.srIcon:ClearAllPoints(); row.srIcon:SetPoint("LEFT", row.srHit, "LEFT", 56, 0)
+        end
+    end
+end
+
+function List.LayoutLootPanel(row, lootMasterMode, tableWidth, expandedHeight)
+    row:SetWidth(tableWidth)
+    row:SetHeight(lootMasterMode and 20 or (tonumber(BootyRaiderDB.raidListRowHeight) or 20))
+    row.lootPanel:SetWidth(tableWidth - 8)
+    row.lootPanel:SetHeight(expandedHeight and math.max(97, expandedHeight - 25) or (lootMasterMode and 146 or 170))
+    row.visibleLootRows = math.max(1, math.min(table.getn(row.lootRows), math.floor((row.lootPanel:GetHeight() - 73) / 24)))
+    row.actions:Hide()
+    row.lootTitle:ClearAllPoints()
+    row.lootTitle:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -48)
+    row.lootEmpty:ClearAllPoints()
+    row.lootEmpty:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -70)
+    row.lootScroll:ClearAllPoints();row.lootScroll:SetPoint("TOPLEFT",row.lootPanel,"TOPLEFT",8,-65)
+    row.lootScroll:SetPoint("BOTTOMRIGHT",row.lootPanel,"BOTTOMRIGHT",-30,8)
+    if row.lootScrollBar then
+        row.lootScrollBar:ClearAllPoints();row.lootScrollBar:SetPoint("TOPRIGHT",row.lootPanel,"TOPRIGHT",-7,-66)
+        row.lootScrollBar:SetPoint("BOTTOMRIGHT",row.lootPanel,"BOTTOMRIGHT",-7,20)
+    end
+    local lootIndex
+    for lootIndex = 1, table.getn(row.lootRows) do
+        row.lootRows[lootIndex].name:SetWidth(lootMasterMode and math.max(1, tableWidth - 80) or 455)
+        row.lootRows[lootIndex].hit:ClearAllPoints()
+        row.lootRows[lootIndex].hit:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, -65 - ((lootIndex - 1) * 24))
+        row.lootRows[lootIndex].hit:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -25, -65 - ((lootIndex - 1) * 24))
+    end
+end
+
+local offlineTextColor = { 1, 1, 1 }
+local function SetListTextColor(row, color, shade)
+    local r, g, b = color[1] * shade, color[2] * shade, color[3] * shade
+    row.name:SetTextColor(r, g, b); row.level:SetTextColor(r, g, b); row.status:SetTextColor(r, g, b)
+    row.group:SetTextColor(r, g, b); row.class:SetTextColor(r, g, b); row.rank:SetTextColor(r, g, b); row.sr:SetTextColor(r, g, b)
+end
+
+function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten)
+    if row.bootyProjectOutline then
+        local settings = BootyRaiderDB
+        Raider.UI.ComponentsAPI.SetProjectButtonOutline(row, row.bootyRaidHovered and settings.raidListShowHoverBorder, settings.raidListHoverBorderSize, settings.raidListHoverBorderColor)
+    end
+    row.name:SetText(shorten(member.name, 22))
+    local memberRank = page.currentRaidRoles and (page.currentRaidRoles[string.lower(member.name or "")] or 0) or tonumber(member.raidRank) or 0
+    local showRole = not member.leftAt and not lootMasterMode and BootyRaiderDB.raidListShowRoleIcon and memberRank > 0
+    if showRole then
+        row.crown:SetTexture(memberRank == 2 and "Interface\\GroupFrame\\UI-Group-LeaderIcon" or "Interface\\GroupFrame\\UI-Group-AssistantIcon")
+        row.crown:SetAlpha(1); row.crown:Show()
+    else
+        row.crown:Hide()
+    end
+    local showLootMaster = not member.leftAt and not lootMasterMode and BootyRaiderDB.raidListShowLootMaster and lootMethod == "master" and tonumber(raidLootMasterIndex) == tonumber(member.raidIndex)
+    local _, fontSize = row.name:GetFont()
+    local leftPadding = math.max(2, (row:GetHeight() - (fontSize or 12)) / 2)
+    row.crown:ClearAllPoints(); row.crown:SetPoint("LEFT", row, "LEFT", leftPadding, 0)
+    row.lootMasterIcon:ClearAllPoints(); row.lootMasterIcon:SetPoint("LEFT", row, "LEFT", leftPadding + (showRole and 15 or 0), 0)
+    if showLootMaster then row.lootMasterIcon:Show() else row.lootMasterIcon:Hide() end
+    local nameInset = leftPadding + (showRole and 17 or 0) + (showLootMaster and 14 or 0)
+    row.name:ClearAllPoints()
+    row.name:SetPoint("TOPLEFT", row, "TOPLEFT", (lootMasterMode and 0 or page.listPositions[1] - tableLeft) + nameInset, 0)
+    row.name:SetWidth(math.max(1, (lootMasterMode and (page.bootyLootColumns and page.bootyLootColumns.nameWidth or 90) or page.listWidths[1]) - nameInset))
+    row.group:SetText(tostring(member.subgroup or ""))
+    row.level:SetText(tostring(member.level or ""))
+    row.status:SetText(member.leftAt and "Left raid" or member.online and "Online" or "Offline")
+    row.class:SetText(shorten(member.class, 12))
+    row.rank:SetText(shorten(Raider.Services.RankPolicy.GetDisplayName(member.guildRank ~= "" and member.guildRank or "Guest"), 18))
+    local itemId = member.srItemIds and member.srItemIds[1]
+    local numericId = tonumber(itemId)
+    row.srHit.labelPrefix = member.srException and "* " or ""
+    row.sr:SetText(itemId and (row.srHit.labelPrefix .. (numericId and Raider.UI.ComponentsAPI.GetItemLabel(numericId) or itemId)) or member.srOptOut and "No Soft Reserve" or "")
+    row.srHit.itemId, row.srHit.itemName = numericId, itemId and Raider.Services.ItemReference.Name(itemId)
+    local srTexture = numericId and BootyLib.Core.Compatibility.ItemIcon(numericId) or nil
+    if srTexture then row.srIcon:SetTexture(srTexture); row.srIcon:Show() else row.srIcon:Hide() end
+    if itemId and not lootMasterMode then row.srDelete:Show() else row.srDelete:Hide() end
+    if not itemId and not lootMasterMode then row.srAdd:Show() else row.srAdd:Hide() end
+    if itemId and not lootMasterMode then row.srEdit:Show() else row.srEdit:Hide() end
+    local srInset = 0
+    for _, action in ipairs(row.srActions) do
+        action:ClearAllPoints()
+        if action:IsShown() then action:SetPoint("LEFT", row.srHit, "LEFT", srInset, 0); srInset=srInset+action:GetWidth()+2 end
+    end
+    row.srIcon:ClearAllPoints(); row.srIcon:SetPoint("LEFT", row.srHit, "LEFT", srInset, 0)
+    if srTexture then srInset=srInset+18 end
+    row.sr:ClearAllPoints(); row.sr:SetPoint("LEFT", row.srHit, "LEFT", srInset, 0)
+    row.sr:SetWidth(math.max(1,row.srHit:GetWidth()-srInset))
+    local shade = member.online and 1 or 0.55
+    SetListTextColor(row, member.online and BootyRaiderDB.raidListTextColor or offlineTextColor, shade)
+    row.crown:SetAlpha(member.online and 1 or 0.55); row.lootMasterIcon:SetAlpha(member.online and 1 or 0.55)
+    if member.online and BootyRaiderDB.raidClassColors then
+        local classKey = string.upper(member.classFile or "")
+        local className = string.upper(member.class or "")
+        local classColor = (RAID_CLASS_COLORS and (RAID_CLASS_COLORS[classKey] or RAID_CLASS_COLORS[className])) or Raider.UI.ComponentsAPI.Theme.classColors[classKey] or Raider.UI.ComponentsAPI.Theme.classColors[className]
+        if classColor then
+            row.name:SetTextColor(classColor.r * shade, classColor.g * shade, classColor.b * shade)
+            row.class:SetTextColor(classColor.r * shade, classColor.g * shade, classColor.b * shade)
+        end
+    end
+    row:Show()
+    if lootMasterMode then
+        row.groupHit:Hide(); row.name:Show(); row.level:Hide(); row.group:Hide(); row.status:Hide(); row.class:Show(); row.rank:Show(); row.sr:Show()
+        if itemId then row.srHit:Show() else row.srHit:Hide() end
+        return
+    end
+    local columnIndex
+    for columnIndex = 1, table.getn(page.listColumns) do
+        local column = page.listColumns[columnIndex]
+        if page.listEnabled[columnIndex] then row[column.key]:Show() else row[column.key]:Hide() end
+    end
+    if page.listEnabled[4] then row.groupHit:Show() else row.groupHit:Hide() end
+    if page.listEnabled[7] then row.srHit:Show() else row.srHit:Hide() end
+    if not page.listEnabled[1] then row.crown:Hide() end
+end
+
+function List.ExpandListRow(row, member, lootMasterMode, requestedHeight)
+    local expandedHeight = requestedHeight or (lootMasterMode and 171 or 195)
+    row:SetHeight(expandedHeight)
+    local pressedColor = BootyRaiderDB.raidListPressedColor
+    Raider.UI.ComponentsAPI.SetRowColor(row, pressedColor, 0.98)
+    Raider.UI.ComponentsAPI.SetInsetBorder(row, true, true)
+    Raider.UI.ComponentsAPI.SetClassicRowShade(row, false, false, true)
+    row.lootPanel:Show()
+    row.presence[1].value:SetText(member.joinedAt and date("%Y-%m-%d %H:%M:%S",member.joinedAt) or "Not recorded")
+    row.presence[2].value:SetText(member.leftAt and date("%Y-%m-%d %H:%M:%S",member.leftAt) or "Still in raid")
+    local loot = Raider.Services.Raid.GetLootDisplayOrder(member.loot or {})
+    local visibleLootRows = row.visibleLootRows or table.getn(row.lootRows)
+    FauxScrollFrame_Update(row.lootScroll, table.getn(loot), visibleLootRows, 24)
+    if table.getn(loot) > visibleLootRows then
+        row.lootScroll:Show(); if row.lootScrollBar then row.lootScrollBar:Show() end
+    else
+        row.lootScroll.offset = 0; row.lootScroll:SetVerticalScroll(0); row.lootScroll:Hide(); if row.lootScrollBar then row.lootScrollBar:Hide() end
+    end
+    local lootOffset = FauxScrollFrame_GetOffset(row.lootScroll)
+    if table.getn(loot) == 0 then row.lootEmpty:Show() else row.lootEmpty:Hide() end
+    local lootIndex
+    for lootIndex = 1, table.getn(row.lootRows) do
+        local item = lootIndex <= visibleLootRows and loot[lootOffset + lootIndex] or nil
+        local lootRow = row.lootRows[lootIndex]
+        if item then
+            local itemId = tonumber(item.itemId) or tonumber(Match(tostring(item.link or ""), "item:(%d+)"))
+            local realName, realLink, _, _, _, _, _, _, ninth, tenth = GetItemInfo(itemId or item.link)
+            local refreshedTexture = BootyLib.Core.Compatibility.ItemTexture(ninth, tenth)
+            if itemId and type(GetItemIcon) == "function" then refreshedTexture = GetItemIcon(itemId) or refreshedTexture end
+            if realName and realName~=item.name then item.name=realName;Raider.Services.Raid.LootDisplayChanged(member.loot,item) end
+            if realLink then item.link = realLink end; if refreshedTexture then item.icon = refreshedTexture end
+            lootRow.icon:SetTexture(item.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+            lootRow.name:SetText((itemId and Raider.UI.ComponentsAPI.GetItemLabel(itemId) or (item.name or "Unknown item")) .. ((tonumber(item.count) or 1) > 1 and (" x " .. item.count) or ""))
+            lootRow.hit.itemId = itemId; lootRow.hit.itemName = item.name; lootRow.hit.itemLink = item.link; lootRow.hit.itemCount = item.count; lootRow.hit.rollHistory = item.rollHistory; lootRow.hit.labelSuffix = (tonumber(item.count) or 1) > 1 and (" x " .. item.count) or ""; lootRow.hit:Show(); lootRow.icon:Show(); lootRow.name:Show()
+        else
+            lootRow.hit.itemId = nil; lootRow.hit.itemName = nil; lootRow.hit.itemLink = nil; lootRow.hit.itemCount = nil; lootRow.hit.rollHistory = nil; lootRow.hit.labelSuffix = nil; lootRow.hit:Hide(); lootRow.icon:Hide(); lootRow.name:Hide()
+        end
+    end
+    return expandedHeight
+end
+
+function List.RefreshLootRows(rows,names,lootMasterMode)
+    for _,row in ipairs(rows) do
+        local member=row.displayedMember
+        if member and row:IsVisible() and row.lootPanel:IsShown() and names[string.lower(member.name)] then
+            List.ExpandListRow(row,member,lootMasterMode,row:GetHeight())
+        end
+    end
+end
+
+function List.CollapseListRow(row, visibleIndex, lootMasterMode, rowStep)
+    row:SetHeight(lootMasterMode and 20 or (tonumber(BootyRaiderDB.raidListRowHeight) or 20))
+    local background = BootyRaiderDB.raidListBackgroundColor
+    Raider.UI.ComponentsAPI.SetAlternatingRowColor(row, background, visibleIndex, BootyRaiderDB.raidListOddLightness)
+    Raider.UI.ComponentsAPI.SetInsetBorder(row, false)
+    Raider.UI.ComponentsAPI.SetClassicRowShade(row, math.mod(visibleIndex, 2) == 0, false)
+    row.lootPanel:Hide()
+    return rowStep
+end
+
+function List.HideListRow(row)
+    row.bootyRaidHovered=nil
+    if row.bootyProjectOutline then row.bootyProjectOutline:Hide() end
+    row.displayedMember = nil
+    row.crown:Hide(); row.lootMasterIcon:Hide(); row.groupHit:Hide(); row.srHit:Hide(); row.srDelete:Hide(); row.srIcon:Hide(); row.srHit.itemId = nil; row:Hide()
+    row.name:Hide(); row.level:Hide(); row.status:Hide(); row.group:Hide()
+    row.class:Hide(); row.rank:Hide(); row.sr:Hide(); row.lootPanel:Hide()
+end
+
+function List.KeepSelectionVisible(scrollFrame, members, selectedName, visibleCount, rowStep)
+    if not selectedName then return end
+    local selectedIndex = nil
+    local memberIndex
+    for memberIndex = 1, table.getn(members) do
+        if members[memberIndex].name == selectedName then selectedIndex = memberIndex; break end
+    end
+    if not selectedIndex then return end
+    local currentOffset = scrollFrame.offset or 0
+    if selectedIndex <= currentOffset then currentOffset = selectedIndex - 1
+    elseif selectedIndex > currentOffset + visibleCount then currentOffset = selectedIndex - visibleCount end
+    currentOffset = math.max(0, currentOffset)
+    scrollFrame.offset = currentOffset
+    scrollFrame:SetVerticalScroll(currentOffset * rowStep)
+end
+
+function List.RenderListRows(page, rows, members, offset, visibleCount, rowStep, rowStartY, lootMasterMode, tableLeft, tableWidth, lootMethod, raidLootMasterIndex, selectedName, shorten, expandedHeight)
+    page.currentRaidRoles = nil
+    local runtime = Raider.Runtime
+    local attendance = runtime and runtime.GetAttendance and runtime.GetAttendance()
+    if attendance and not attendance.syncEnded and not (page.isTestRaid and page.isTestRaid()) then
+        page.raidRoleBuffer = page.raidRoleBuffer or {}
+        if Raider.Services.Raid.GetCurrentRoles(page.raidRoleBuffer) then page.currentRaidRoles = page.raidRoleBuffer end
+    end
+    local rowY = rowStartY
+    local rowIndex
+    for rowIndex = 1, table.getn(rows) do
+        local member = members[offset + rowIndex]
+        local row = rows[rowIndex]
+        List.PositionListRow(page, row, rowY, lootMasterMode, tableLeft, tableWidth)
+        if member and rowIndex <= visibleCount then
+            row.displayedMember = member
+            row.visibleIndex = offset + rowIndex
+            List.LayoutLootPanel(row, lootMasterMode, tableWidth, member.name == selectedName and expandedHeight or nil)
+            List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten)
+            if member.name == selectedName then
+                rowY = rowY - List.ExpandListRow(row, member, lootMasterMode, expandedHeight)
+            else
+                rowY = rowY - List.CollapseListRow(row, offset + rowIndex, lootMasterMode, rowStep)
+            end
+        else
+            List.HideListRow(row)
+        end
+    end
+    return rowY
+end
+
+function List.CreateFilterController(options)
+    local controller = {
+        page = options.page,
+        classButton = options.classButton,
+        rankButton = options.rankButton,
+        classPanel = options.classPanel,
+        rankPanel = options.rankPanel,
+        dismiss = options.dismiss,
+        searchBox = options.searchBox,
+        selectedClasses = options.selectedClasses,
+        selectedRanks = options.selectedRanks,
+        getFilterValues = options.getFilterValues,
+        refresh = options.refresh,
+        onReset = options.onReset,
+        initialized = false,
+    }
+
+    function controller:Hide()
+        self.classPanel:Hide(); self.rankPanel:Hide(); self.dismiss:Hide()
+    end
+
+    function controller:Build(members)
+        local classes, ranks = self.getFilterValues(members)
+        local index
+        if not self.initialized then
+            for index = 1, table.getn(classes) do self.selectedClasses[classes[index]] = true end
+            for index = 1, table.getn(ranks) do self.selectedRanks[ranks[index]] = true end
+            self.initialized = true
+        end
+        for index = 1, table.getn(classes) do
+            if self.selectedClasses[classes[index]] == nil then self.selectedClasses[classes[index]] = true end
+        end
+        for index = 1, table.getn(ranks) do
+            if self.selectedRanks[ranks[index]] == nil then self.selectedRanks[ranks[index]] = true end
+        end
+        Raider.UI.ComponentsAPI.FilterPanel.Refresh(self.classPanel, classes, self.selectedClasses, self.refresh, true)
+        Raider.UI.ComponentsAPI.FilterPanel.Refresh(self.rankPanel, ranks, self.selectedRanks, self.refresh, true)
+    end
+
+    function controller:Reset()
+        local name
+        for name in pairs(self.selectedClasses) do self.selectedClasses[name] = true end
+        for name in pairs(self.selectedRanks) do self.selectedRanks[name] = true end
+        self.page.filterData = nil
+        self.searchBox:SetText("")
+        self:Hide()
+        self.onReset()
+    end
+
+    controller.dismiss:SetScript("OnClick", function() controller:Hide() end)
+    controller.classButton:SetScript("OnClick", function()
+        local show = not controller.classPanel:IsVisible()
+        controller:Hide()
+        if show then controller.classPanel:Show() end
+    end)
+    controller.rankButton:SetScript("OnClick", function()
+        local show = not controller.rankPanel:IsVisible()
+        controller:Hide()
+        if show then controller.rankPanel:Show() end
+    end)
+    options.resetButton:SetScript("OnClick", function() controller:Reset() end)
+    options.page.filterController = controller
+    return controller
+end

@@ -1,4 +1,5 @@
 local Raider = BootyRaider
+local Roster = Raider.Modules.RaidRoster
 local UI = Raider.UI.ComponentsAPI
 local Raid = Raider.Modules.RaidManagement
 local Runtime = Raider.Runtime
@@ -79,9 +80,9 @@ function Screen.Create(parent, host)
     Raider.OpenRaidGroupSelector=page.openGroupSelector;Raider.UpdateRaidDragGhost=page.updateDragGhost
     Raider.ShowRaidMemberMenu=page.showMemberMenu;Raider.RefreshRaidGroupView=page.refreshGroupView
     Raid.MountChrome(page,chrome,actions)
-    Raid.SetListRenderer(page,{
+    Roster.List.SetListRenderer(page,{
         updateScrollFrame=UI.UpdateScrollFrame,getLootMasterInfo=LootInfo,getData=Runtime.GetAttendance,shorten=UI.ShortenText,
-        sortMembers=function(a,b) return Raid.CompareMembers(a,b,sortKey,ascending) end,
+        sortMembers=function(a,b) return Roster.List.CompareMembers(a,b,sortKey,ascending) end,
         onSelectionMissing=function() selectedName=nil end,
     })
     local renderer=Raid.CreateRenderer({
@@ -195,12 +196,12 @@ function Screen.Create(parent, host)
         getLiveTracking=function() return Raider.raidLiveTracking end,setLiveTracking=function(value) Raider.raidLiveTracking=value end,
         setScanReady=function(value) Raider.raidScanReady=value end,
     })
-    Raid.AttachResizeHandler(page,Refresh);Raid.AttachListScroll(page,Refresh)
+    Raid.AttachResizeHandler(page,Refresh);Roster.List.AttachListScroll(page,Refresh)
     function controller:Show() if not Raider.active then return end;SizePage();lifecycle:Show() end
     function controller:Hide() page:Hide();lifecycle:Hide() end
     function controller:Refresh() Refresh() end
     function controller:RefreshLoot(names)
-        if page:IsVisible() then Raid.RefreshLootRows(list.rows,names,false) end
+        if page:IsVisible() then Roster.List.RefreshLootRows(list.rows,names,false) end
         if page.lootMasterController then page.lootMasterController.RefreshLoot(names) end
         if page.reyCoinPanel and page.reyCoinPanel:IsVisible() and page.RefreshReyCoinList then page.RefreshReyCoinList() end
     end

@@ -1,4 +1,5 @@
 local Raider = BootyRaider
+local Roster = Raider.Modules.RaidRoster
 Raider.Modules.NativeRaidTab = {}
 local NativeRaidTab = Raider.Modules.NativeRaidTab
 local contentLeft, contentTop, contentRight, contentBottom = 16, 56, 41, 80
@@ -135,8 +136,8 @@ function NativeRaidTab.Create(options)
         local inRaid = service.IsInRaid()
         local convert = service.CanConvert()
         local settings = service.GetGroupSettings(groupSettings)
-        Raider.Modules.RaidManagement.ApplyGroupViewBackground(panel, settings, true)
-        Raider.Modules.RaidManagement.ApplyGroupViewBackground(panel.toolbar, settings, true)
+        Roster.Groups.ApplyGroupViewBackground(panel, settings, true)
+        Roster.Groups.ApplyGroupViewBackground(panel.toolbar, settings, true)
         for index = 1, table.getn(panel.toolbarControls) do
             local button=panel.toolbarControls[index]
             UI.SetButtonArtwork(button, BootyRaiderDB.nativeRaidButtonStyle ~= "booty" and buttonArtwork or nil)
@@ -249,7 +250,7 @@ function NativeRaidTab.Create(options)
         panel.description:SetHeight(0)
         if panel.description.SetWordWrap then panel.description:SetWordWrap(true) end
         panel.description:SetText(RAID_DESCRIPTION or "Raids are groups of more than 5 people and are typically used to defeat unique challenges at high levels.\n\n|cffffffff- Raid members cannot earn credit toward most non-raid quests.\n\n- Raids grant substantially less experience for defeating monsters than normal groups.\n\n- Raids allow you to overcome challenges that might otherwise be nearly impossible.|r")
-        groups = Raider.Modules.RaidManagement.CreateCompactGroupView(groupHost, {
+        groups = Roster.Groups.CreateCompactGroupView(groupHost, {
             nativeRaidLayout = true,
             ensureDatabase = options.ensureDatabase or Raider.Database.Ensure,
             getLootMasterInfo = Raider.Services.Raid.GetLootMasterInfo,
