@@ -683,7 +683,7 @@ function Sync.Create(parent,api)
         local tableMode=controller.tab~="log" and not controller.expanded
         local values={}
         for i,row in ipairs(controller.rows) do values[i]={};for c,cell in ipairs(row.cells) do values[i][c]=cell:GetText() end end
-        local widths=Raider.Modules.RaidManagement.FitRaidColumns(self,controller,controller.headings,values,w-20,88)
+        local widths=Raider.Modules.RaidSession.FitRaidColumns(self,controller,controller.headings,values,w-20,88)
         local x,headingHeight=10,18
         for c,heading in ipairs(controller.headings) do
             heading:ClearAllPoints();heading:SetPoint("TOPLEFT",self,"TOPLEFT",x,-tableY);heading:SetWidth(widths[c]-6);x=x+widths[c]

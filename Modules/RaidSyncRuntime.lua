@@ -156,7 +156,7 @@ function SyncRuntime.Tick()
         local refresh=changed;changed=false;statusChanged=false
         statusRefreshAt=now+0.25
         local view=runtime.views.raid
-        if view and view.page and view.page:IsVisible() and Raider.Modules.RaidManagement.RefreshSyncStatus then Raider.Modules.RaidManagement.RefreshSyncStatus(view.page) end
+        if view and view.page and view.page:IsVisible() and Raider.Modules.RaidSession.RefreshSyncStatus then Raider.Modules.RaidSession.RefreshSyncStatus(view.page) end
         if refresh then
             lootRefresh={};lootRefreshAt=nil
             runtime.RefreshViews()

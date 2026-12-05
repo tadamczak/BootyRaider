@@ -397,7 +397,7 @@ function Runtime.Initialize(host)
     })
     RegisterPrompts()
     Runtime.sessionController:RestoreActive()
-    Runtime.worldContext=Raider.Modules.RaidManagement.CreateWorldContextController({
+    Runtime.worldContext=Raider.Modules.RaidSession.CreateWorldContextController({
         getAttendance=Raider.Database.GetRaidAttendance,getZone=function() return GetRealZoneText() or "" end,
         getInstanceState=function() if type(IsInInstance)=="function" then return IsInInstance() end return false,"" end,
         hasSession=Raider.Services.RaidRes.HasSession,isSessionDraft=function() return Raider.raidSessionDraft end,

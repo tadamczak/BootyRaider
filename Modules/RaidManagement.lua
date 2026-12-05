@@ -4,12 +4,7 @@ local Match = Raider.Core and Raider.Core.Compatibility and Raider.Core.Compatib
 Raider.Modules.RaidManagement = Raider.Modules.RaidManagement or {}
 local RaidManagement = Raider.Modules.RaidManagement
 local Roster = Raider.Modules.RaidRoster
-
-local function HandleEndedSession(options, attendance)
-    if not attendance then return false end
-    if options.handleEndedSession and options.handleEndedSession(attendance) then return true end
-    return attendance.syncEnded and true or false
-end
+local Session = Raider.Modules.RaidSession
 
 function RaidManagement.ResetIssueAttention(page)
     page.bootyIssuesHidden = nil
@@ -875,7 +870,7 @@ function RaidManagement.ShowMinimizedLootMasterState(page, rows)
     controls.leaderMode:Hide(); controls.resetFilters:Hide()
     controls.unavailable:Hide(); controls.status:Hide(); controls.scan:Hide(); controls.testRaid:Hide(); controls.raidLeaderTools:Hide(); controls.lootMasterTools:Hide(); controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.resetLoot:Hide(); controls.live:Hide()
     controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide(); controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide(); controls.classPanel:Hide(); controls.rankPanel:Hide()
-    RaidManagement.HideRaidHistoryControls(controls)
+    Session.HideRaidHistoryControls(controls)
     Roster.List.HideListTable(page, rows)
     controls.minimizedLabel:ClearAllPoints(); controls.minimizedLabel:SetPoint("LEFT", page, "LEFT", 5, 0); controls.minimizedLabel:SetWidth(68); controls.minimizedLabel:Show()
     controls.mode:ClearAllPoints(); controls.mode:SetPoint("RIGHT", page, "RIGHT", -5, 0); controls.mode:SetWidth(18); controls.mode:SetHeight(18); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.mode, "close"); controls.mode:Show()
@@ -893,7 +888,7 @@ function RaidManagement.ShowNoRaidState(page, rows)
     controls.raidLeaderTools:Hide(); controls.lootMasterTools:Hide(); controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.resetLoot:Hide(); controls.minimize:Hide(); controls.live:Hide()
     controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide(); controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide(); controls.classPanel:Hide(); controls.rankPanel:Hide()
     Roster.List.HideListTable(page, rows); controls.status:SetText(""); controls.unavailable:SetText("Start a new session, or load a saved raid. You can prepare a session before joining a raid.")
-    RaidManagement.ShowRaidHistoryControls(page, controls, true)
+    Session.ShowRaidHistoryControls(page, controls, true)
 end
 
 function RaidManagement.ShowScanRequiredState(page, rows)
@@ -904,7 +899,7 @@ function RaidManagement.ShowScanRequiredState(page, rows)
     controls.raidLeaderTools:Hide(); controls.lootMasterTools:Hide(); controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.resetLoot:Hide(); controls.minimize:Hide(); controls.live:Hide()
     controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide(); controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide()
     Roster.List.HideListTable(page, rows); controls.status:SetText("")
-    RaidManagement.ShowRaidHistoryControls(page, controls, true)
+    Session.ShowRaidHistoryControls(page, controls, true)
 end
 
 function RaidManagement.ShowScanningState(page, rows)
@@ -913,7 +908,7 @@ function RaidManagement.ShowScanningState(page, rows)
     controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.mode:Hide(); controls.raidLeaderTools:Hide(); controls.lootMasterTools:Hide(); controls.unavailable:Hide(); controls.status:Hide(); controls.scan:Hide()
     controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.resetLoot:Hide(); controls.minimize:Hide(); controls.live:Hide()
     controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide(); controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide(); controls.classPanel:Hide(); controls.rankPanel:Hide()
-    RaidManagement.HideRaidHistoryControls(controls); Roster.List.HideListTable(page, rows)
+    Session.HideRaidHistoryControls(controls); Roster.List.HideListTable(page, rows)
     page.softReserveWarning:Hide(); page.missingSoftReserveWarning:Hide(); page.invalidSoftReserveWarning:Hide()
 end
 
@@ -952,7 +947,7 @@ function RaidManagement.ShowReadyState(page, lootMasterMode)
     page.classicSummary:Hide()
     controls.mode:Show(); controls.scan:Hide(); controls.live:Hide()
     controls.testRaid:Hide()
-    RaidManagement.HideRaidHistoryControls(controls)
+    Session.HideRaidHistoryControls(controls)
     controls.scan:ClearAllPoints(); controls.scan:SetPoint("TOPRIGHT", page, "TOPRIGHT", -4, -42); controls.scan:SetWidth(98); controls.scan:SetHeight(22); controls.scan:SetText("Scan again")
     if lootMasterMode then
         page.lmConfigToggle:Show()
@@ -1600,239 +1595,6 @@ function RaidManagement.LayoutActions(page)
     end
 end
 
-local function OnRosterDebounceUpdate()
-    local lifecycle = this.raidLifecycle
-    this.remaining = this.remaining - arg1
-    if this.remaining > 0 then return end
-    this:Hide()
-    lifecycle:FlushRosterUpdate()
-end
-
-function RaidManagement.HandleWorldContext(options, context, confirmed)
-    if options.setTransitionPending then options.setTransitionPending(nil) end
-    local attendance = options.getAttendance()
-    if not options.isTestRaid() and HandleEndedSession(options, attendance) then
-        context.active = false; context.observedRaid = false
-        context.raidZone = nil; context.promptedContext = nil
-        options.setContinuedContext(nil)
-        options.hideSessionTransitionPrompt(); options.hideRaidStartReminder()
-        return
-    end
-    local zone = options.getZone() or ""
-    local inInstance, instanceType = options.getInstanceState()
-    local inRaidInstance = inInstance and instanceType == "raid"
-    local hasSession = options.hasSession(attendance) and options.isSessionDraft()
-    if not options.isTestRaid() and inRaidInstance and not hasSession then
-        local reminderKey = zone ~= "" and zone or "raid-instance"
-        if options.getReminderContext() ~= reminderKey and options.getReminderShownContext() ~= reminderKey then
-            options.setReminderShownContext(reminderKey)
-            options.showRaidStartReminder(reminderKey)
-        end
-    else
-        if not inRaidInstance then
-            options.setReminderContext(nil)
-            options.setReminderShownContext(nil)
-        end
-        options.hideRaidStartReminder()
-    end
-    if options.isTestRaid() or not hasSession then
-        context.active = false
-        context.observedRaid = false
-        context.raidZone = nil
-        context.promptedContext = nil
-        options.setContinuedContext(nil)
-        options.hideSessionTransitionPrompt()
-        return
-    end
-    local inRaid = options.isInRaid()
-    if not context.active or context.sessionId ~= attendance.snapshotId or context.startedAt ~= attendance.sessionStartedAt then
-        context.active = true
-        context.sessionId = attendance.snapshotId
-        context.startedAt = attendance.sessionStartedAt
-        context.raidZone = nil
-        context.observedRaid = false
-        context.promptedContext = nil
-        options.setContinuedContext(nil)
-        options.hideSessionTransitionPrompt()
-    end
-    -- A saved/session display name is not an instance identity. Observe the
-    -- actual client context instead, without persisting derived zone state.
-    local contextKey = options.getSessionTransitionContext and options.getSessionTransitionContext()
-    -- Saved attendance can outlive the physical group. Initial absence after
-    -- login is a baseline, not evidence that the player just left a raid.
-    if inRaid then context.observedRaid = true end
-    if not contextKey and inRaid and (not instanceType or instanceType == "") then return end
-    if contextKey then
-        -- A saved roster can belong to another physical group in the same zone.
-        -- Preserve it until the user makes the existing session choice.
-    elseif not inRaid then
-        if context.observedRaid then contextKey = "outside-raid-context" end
-    elseif context.raidZone and not inRaidInstance then
-        contextKey = "outside-raid-context"
-    elseif context.raidZone and zone ~= "" and context.raidZone ~= zone then
-        contextKey = "raid-instance|" .. zone
-    end
-    if not contextKey then
-        if inRaidInstance and zone ~= "" then context.raidZone = zone end
-        context.promptedContext = nil
-        options.setContinuedContext(nil)
-        options.hideSessionTransitionPrompt()
-        return
-    end
-    if options.setTransitionPending then options.setTransitionPending(contextKey) end
-    if options.getContinuedContext() == contextKey then
-        if options.setTransitionPending then options.setTransitionPending(nil) end
-        return
-    end
-    if context.promptedContext == contextKey then return end
-    if confirmed ~= contextKey then return contextKey end
-    context.promptedContext = contextKey
-    options.showSessionTransitionPrompt(contextKey)
-end
-
-local function OnWorldContextConfirmationUpdate()
-    this.remaining = this.remaining - arg1
-    if this.remaining > 0 then return end
-    local controller = this.contextController
-    local contextKey = this.pendingContext
-    controller:CancelConfirmation()
-    controller.Update(contextKey)
-end
-
-function RaidManagement.CreateWorldContextController(options)
-    local controller = { options = options, context = {} }
-    function controller:CancelConfirmation()
-        if not self.timer then return end
-        self.timer:SetScript("OnUpdate", nil)
-        self.timer:Hide()
-        self.timer.pendingContext = nil
-    end
-    -- Event driven; a short one-shot confirmation exists only for a potential
-    -- departure. Roster bursts do not restart it or allocate more frames.
-    function controller.Update(confirmedContext)
-        local pending = RaidManagement.HandleWorldContext(options, controller.context, confirmedContext)
-        if not pending then controller:CancelConfirmation(); return end
-        local timer = controller.timer
-        if not timer then
-            timer = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
-            timer.contextController = controller
-            controller.timer = timer
-        end
-        if timer.pendingContext == pending then return end
-        timer.pendingContext = pending
-        timer.remaining = 2
-        timer:SetScript("OnUpdate", OnWorldContextConfirmationUpdate)
-        timer:Show()
-    end
-    return controller
-end
-
-function RaidManagement.CreateLifecycle(options)
-    local lifecycle = {}
-    local rosterDebounce = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
-    rosterDebounce.raidLifecycle = lifecycle
-    rosterDebounce.remaining = 0
-    rosterDebounce:SetScript("OnUpdate", OnRosterDebounceUpdate)
-    rosterDebounce:Hide()
-    lifecycle.rosterDebounce = rosterDebounce
-
-    function lifecycle:CancelRosterUpdate()
-        self.rosterDebounce.remaining = 0
-        self.rosterDebounce:Hide()
-    end
-
-    function lifecycle:FlushRosterUpdate()
-        local inRaid = options.isInRaid()
-        local tracking = options.getTrackingEnabled() and inRaid and options.isPresentationActive()
-        options.setLiveTracking(tracking and true or false)
-        if not tracking then return end
-        if not options.isPresentationActive() then return end
-        if options.getScanReady() and not options.isHistoricalLoaded() then
-            Raider.Diagnostics.Count("raidRosterBatches")
-            options.saveRaidRoster()
-            options.setScanReady(true)
-        end
-        if options.isPresentationActive() then options.refresh() end
-    end
-
-    function lifecycle:SyncTrackingSetting(skipRefresh)
-        local tracking = options.isPresentationActive() and options.isInRaid() and options.getScanReady() and options.getTrackingEnabled()
-        options.setLiveTracking(tracking and true or false)
-        options.page.refreshControls.refreshButton:SetInactive(BootyRaiderDB.raidLiveTrackingEnabled)
-        if tracking then options.saveRaidRoster() end
-        if not skipRefresh and options.isPresentationActive() then options.refresh() end
-    end
-
-    function lifecycle:Hide()
-        options.page.groupMovePending = nil
-        local ghost=options.page.dragGhost
-        if ghost and (ghost:IsShown() or ghost:GetScript("OnUpdate")) then
-            Raider.dragRaidIndex=nil;Raider.raidDropSlot=nil;Raider.raidDragStarted=nil
-            ghost:SetScript("OnUpdate",nil);ghost:Hide()
-        end
-        RaidManagement.HideSoftReserveWarnings(options.page)
-        local detached = options.isDetachedActive and options.isDetachedActive()
-        if not detached then options.setLiveTracking(false); self:CancelRosterUpdate() end
-        if options.page.filterController then options.page.filterController:Hide() end
-        if options.page.memberMenu then options.page.memberMenu:Hide() end
-        if options.page.memberMenuDismiss then options.page.memberMenuDismiss:Hide() end
-        if not detached and options.page.softReserveImportDialog then options.page.softReserveImportDialog:Hide() end
-        if options.page.raidTypePanel then options.page.raidTypePanel:Hide() end
-        if options.page.lmConfigSolo then options.page.lmConfigPanel:Hide();options.page.lmConfigOpen=false end
-        if options.page.srEditor then options.page.srEditor:Hide() end
-        if options.page.srReview then options.page.srReview:Hide() end
-        if options.page.softReserveFixDialog and options.page.softReserveFixDialog.Close then options.page.softReserveFixDialog:Close() end
-        if not detached and options.page.lootRulesDialog and options.page.lootRulesDialog.Close then options.page.lootRulesDialog:Close() end
-        if options.page.contestedItemsDialog then options.page.contestedItemsDialog:Hide() end
-        options.page:Hide()
-    end
-
-    function lifecycle:Show()
-        options.page:Show()
-        self:OnWorldContextChanged()
-        self:SyncTrackingSetting()
-    end
-
-    function lifecycle:Refresh()
-        options.refresh()
-    end
-
-    function lifecycle:OnResize()
-        options.refresh()
-    end
-
-    function lifecycle:OnRosterUpdate()
-        if options.page.groupMovePending then
-            options.page.groupMovePending = nil
-            if not options.getTrackingEnabled() and options.isPresentationActive() then options.refresh() end
-        end
-        local inRaid = options.isInRaid()
-        local tracking = options.getTrackingEnabled() and inRaid and options.isPresentationActive()
-        options.setLiveTracking(tracking and true or false)
-        if not inRaid then
-            self:CancelRosterUpdate()
-            options.setLiveTracking(false)
-            if options.isPresentationActive() then options.refresh() end
-            return
-        end
-        if not tracking or not options.isPresentationActive() then
-            self:CancelRosterUpdate()
-            return
-        end
-        -- RAID_ROSTER_UPDATE often arrives in bursts. Restarting this short
-        -- timer coalesces the burst into one roster scan and one UI refresh.
-        self.rosterDebounce.remaining = 0.25
-        self.rosterDebounce:Show()
-    end
-
-    function lifecycle:OnWorldContextChanged()
-        if options.onWorldContextChanged then options.onWorldContextChanged() end
-    end
-
-    options.page.lifecycle = lifecycle
-    return lifecycle
-end
-
 function RaidManagement.CreateLootMasterController(options)
     local UI = Raider.UI.ComponentsAPI
     local window = UI.CreateContainer("BootyRaiderLootMasterMode", UIParent)
@@ -2162,95 +1924,7 @@ function RaidManagement.AttachActionHandlers(options)
     options.openHighlyContestedItems = function() contestedItemsDialog:OpenItems() end
     local importDialog = RaidManagement.CreateSoftReserveImportDialog(options)
     local lootRulesDialog = RaidManagement.CreateLootRulesDialog(options)
-    local selectedRaidName = "Molten Core"
-    local failedCancellationId, failedCancellationToken, failedOperationReason, failedCancellationMessage
-    local function CleanupMessage(reason)
-        return failedOperationReason .. " Cleanup failed: " .. (reason or "Unable to cancel the pending scan. Please try again.")
-    end
-    local function RetryFailedCancellation()
-        if not failedCancellationId then return true end
-        -- Only this dialog's failed rollback is ours to retry. A later session
-        -- may already have committed or replaced the original pending handle.
-        if Raider.pendingRaidSessionId ~= failedCancellationId or options.getPendingRaidToken
-            and options.getPendingRaidToken() ~= failedCancellationToken then
-            failedCancellationId, failedCancellationToken, failedOperationReason, failedCancellationMessage = nil, nil, nil, nil
-            return true
-        end
-        local cancelled, reason = options.cancelPendingRaidScan()
-        if cancelled == false then
-            failedCancellationMessage = CleanupMessage(reason)
-            return false, failedCancellationMessage
-        end
-        failedCancellationId, failedCancellationToken, failedOperationReason, failedCancellationMessage = nil, nil, nil, nil
-        return true
-    end
-    local newRaidDialog
-    newRaidDialog = Raider.UI.ComponentsAPI.CreateTextPrompt("BootyRaiderNewRaidDialog", "Start New Raid", "Unique raid ID", "Start", function(value)
-        local cleaned, cleanupFailure = RetryFailedCancellation()
-        if cleaned == false then return false, cleanupFailure end
-        value = string.gsub(tostring(value or ""), "^%s+", ""); value = string.gsub(value, "%s+$", "")
-        if value == "" then return false, "Raid ID is required." end
-        if options.raidIdExists(value) then return false, "This raid ID already exists." end
-        local priorPendingId = Raider.pendingRaidSessionId
-        local started, startFailure = options.startNewRaid(value, selectedRaidName, newRaidDialog.raidSync:GetChecked() and true or false)
-        if started == false then
-            local message = startFailure or "Finish the current session or scan first."
-            if not priorPendingId and Raider.pendingRaidSessionId == value then
-                failedCancellationId, failedOperationReason, failedCancellationMessage = value, message, message
-                failedCancellationToken = options.getPendingRaidToken and options.getPendingRaidToken()
-            end
-            return false, message
-        end
-        local scanned, scanFailure = options.requestRosterScan("raid")
-        if scanned == false then
-            local message = scanFailure or "The scan could not start. Please try again."
-            if options.cancelPendingRaidScan then
-                local pendingId = Raider.pendingRaidSessionId
-                local cancelled, cancellationFailure = options.cancelPendingRaidScan()
-                if cancelled == false then
-                    failedCancellationId, failedOperationReason = pendingId, message
-                    failedCancellationToken = options.getPendingRaidToken and options.getPendingRaidToken()
-                    failedCancellationMessage = CleanupMessage(cancellationFailure)
-                    message = failedCancellationMessage
-                end
-            end
-            options.refresh()
-            return false, message
-        end
-        controls.scan:Hide(); controls.status:SetText("Scanning raid...")
-        return true
-    end)
-    newRaidDialog:SetScript("OnHide", function()
-        local cleaned, message = RetryFailedCancellation()
-        if cleaned == false then newRaidDialog.message:SetText(message); newRaidDialog.message:SetTextColor(1, 0.25, 0.2) end
-    end)
-    local openNewRaidDialog = newRaidDialog.Open
-    newRaidDialog.Open = function(self)
-        self.raidSync:SetChecked(true)
-        openNewRaidDialog(self)
-        if failedCancellationMessage then self.message:SetText(failedCancellationMessage); self.message:SetTextColor(1, 0.25, 0.2) end
-    end
-    newRaidDialog:SetHeight(220)
-    newRaidDialog.raidSync=Raider.UI.ComponentsAPI.CreateCheckButton(nil,newRaidDialog,"UICheckButtonTemplate")
-    newRaidDialog.raidSync:SetWidth(22);newRaidDialog.raidSync:SetHeight(22);newRaidDialog.raidSync:SetPoint("TOPLEFT",newRaidDialog,"TOPLEFT",18,-142);newRaidDialog.raidSync:SetChecked(true)
-    newRaidDialog.raidSync.label=Raider.UI.ComponentsAPI.CreateLabel(newRaidDialog,nil,"OVERLAY","GameFontHighlightSmall")
-    newRaidDialog.raidSync.label:SetPoint("LEFT",newRaidDialog.raidSync,"RIGHT",3,0);newRaidDialog.raidSync.label:SetText("Raid sync")
-    Raider.UI.ComponentsAPI.AttachTooltip(newRaidDialog.raidSync,"Raid sync","Share this raid and its CSR data with authorized officers. Uncheck to keep it local. You can enable synchronization later.")
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(newRaidDialog, options.page) end
-    Raider.UI.ComponentsAPI.SetHeadingIcon(newRaidDialog.title,"raids")
-    newRaidDialog.raidLabel = Raider.UI.ComponentsAPI.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
-    newRaidDialog.raidLabel:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", 18, -91); newRaidDialog.raidLabel:SetText("Raid Type")
-    newRaidDialog.raidSelect = Raider.UI.ComponentsAPI.CreateDropdownButton(newRaidDialog, nil, selectedRaidName, 180)
-    newRaidDialog.raidSelect:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", 18, -108)
-    newRaidDialog.raidPanel = Raider.UI.ComponentsAPI.CreateDropdownPanel(newRaidDialog, newRaidDialog.raidSelect, 180, 148, 10)
-    local raidNames = Raider.Services.RaidStatistics.GetRaidNames()
-    local raidNameIndex
-    for raidNameIndex = 1, table.getn(raidNames) do
-        local option = Raider.UI.ComponentsAPI.CreateButton(newRaidDialog.raidPanel, nil, raidNames[raidNameIndex], 164, 20)
-        option:SetPoint("TOPLEFT", newRaidDialog.raidPanel, "TOPLEFT", 8, -8 - ((raidNameIndex - 1) * 22)); option.raidName = raidNames[raidNameIndex]
-        option:SetScript("OnClick", function() selectedRaidName = this.raidName; newRaidDialog.raidSelect.label:SetText(selectedRaidName); newRaidDialog.raidPanel:Hide() end)
-    end
-    newRaidDialog.raidSelect:SetScript("OnClick", function() if newRaidDialog.raidPanel:IsVisible() then newRaidDialog.raidPanel:Hide() else newRaidDialog.raidPanel:Show() end end)
+    local newRaidDialog = Session.CreateStartDialog(options, controls)
     local pendingShareAction = nil
     local shareSrDialog = Raider.UI.ComponentsAPI.CreateTextPrompt("BootyRaiderShareSrDialog", "Share SR Link", "SR URL", "Save", function(value)
         value = string.gsub(tostring(value or ""), "^%s+", ""); value = string.gsub(value, "%s+$", "")
@@ -2285,116 +1959,7 @@ function RaidManagement.AttachActionHandlers(options)
     options.page.lootRulesDialog = lootRulesDialog
     options.page.contestedItemsDialog = contestedItemsDialog
     options.page.softReserveImportDialog = importDialog
-    options.page.getRaidHistory = options.getRaidHistory
-    local editRaidDialog = Raider.Modules.RaidEdit.Create("BootyRaiderEditRaidDialog", options.page, options.updateRaidMetadata,
-        function(previousId, nextId)
-            if options.page.selectedRaidHistoryId == previousId then options.page.selectedRaidHistoryId = nextId end
-            RaidManagement.ShowRaidHistoryControls(options.page, controls, options.isInRaid())
-            options.refresh()
-        end, options.showSavedPopup)
-    options.page.editRaidDialog = editRaidDialog
-    local pendingDeleteRaidId = nil
-    StaticPopupDialogs["BOOTY_RAIDER_DELETE_RAID_SNAPSHOT"] = {
-        bootyProjectTitle = "Delete Raid", bootyProjectOwner = options.page,
-        text = "Delete this saved raid snapshot?", button1 = "Delete", button2 = "Cancel",
-        OnAccept = function()
-            if pendingDeleteRaidId and options.deleteRaidSnapshot(pendingDeleteRaidId) then
-                if options.page.selectedRaidHistoryId == pendingDeleteRaidId then options.page.selectedRaidHistoryId = nil end
-                RaidManagement.ShowRaidHistoryControls(options.page, controls, options.isInRaid())
-            end
-            pendingDeleteRaidId = nil
-        end,
-        OnCancel = function() pendingDeleteRaidId = nil end,
-        timeout = 0, whileDead = 1, hideOnEscape = 1,
-    }
-    local historyIndex
-    for historyIndex = 1, 10 do
-        controls.historyButtons[historyIndex]:SetScript("OnClick", function()
-            local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
-            local snapshotId = snapshot and snapshot.id or nil
-            if options.page.selectedRaidHistoryId == snapshotId then options.page.selectedRaidHistoryId = nil
-            else options.page.selectedRaidHistoryId = snapshotId end
-            RaidManagement.ShowRaidHistoryControls(options.page, controls, options.isInRaid())
-        end)
-        controls.historyDeleteButtons[historyIndex]:SetScript("OnClick", function()
-            local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
-            if not snapshot then return end
-            pendingDeleteRaidId = snapshot.id
-            Raider.UI.ComponentsAPI.ShowOpaquePopup("BOOTY_RAIDER_DELETE_RAID_SNAPSHOT")
-        end)
-        controls.historyEditButtons[historyIndex]:SetScript("OnClick", function()
-            if not Raider.Services.RankPolicy.CanManageHistory() then return end
-            local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
-            if snapshot then editRaidDialog:Open(snapshot) end
-        end)
-        controls.historyLogButtons[historyIndex]:SetScript("OnClick", function()
-            local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
-            if snapshot and options.page.OpenRaidLog then options.page.OpenRaidLog(snapshot) end
-        end)
-    end
-    local liveLoadDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderLiveLoad", "Live Tracking", "Yes", "refresh")
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(liveLoadDialog, options.page) end
-    liveLoadDialog.no:SetText("No")
-    liveLoadDialog.close:Hide()
-    local function StopLoadedTracking()
-        options.setLiveTracking(false)
-        if Raider.Database.SetSetting then Raider.Database.SetSetting("raidLiveTrackingEnabled", false) end
-        controls.refreshButton:SetInactive(false)
-        options.refresh()
-    end
-    local function OfferCurrentRaidRefresh()
-        if not options.isInRaid() or (options.getAttendance() and options.getAttendance().syncEnded) then return end
-        liveLoadDialog:Open("Refresh members from your current raid? This replaces the member list. Matching members keep their loot and SR. Choose No to keep the current data.", function()
-            if options.acceptLoadedRaid and options.acceptLoadedRaid()==false then
-                if Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print("The current raid roster is not ready. Try Record raid events again in a moment.") end
-                return
-            end
-            local updated
-            if options.refreshCurrentRaid then updated = options.refreshCurrentRaid()
-            else options.saveRaidRoster(); options.setHistoricalLoaded(false); updated = true end
-            if updated == false then
-                if Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print("The current raid roster is not ready. Try Record raid events again in a moment.") end
-                return
-            end
-            Raider.Database.SetSetting("raidLiveTrackingEnabled", true); options.setLiveTracking(true); options.refresh()
-        end, StopLoadedTracking)
-    end
-    options.page.OfferCurrentRaidRefresh = OfferCurrentRaidRefresh
-    local function LoadSelectedRaid()
-        if not options.page.selectedRaidHistoryId then return false end
-        local resumeTracking = Raider.Database.GetSetting("raidLiveTrackingEnabled")
-        local function Loaded(attendance,reason)
-            if not attendance then if reason and Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print(reason) end;options.refresh();return end
-            if resumeTracking then Raider.Database.SetSetting("raidLiveTrackingEnabled", false); options.setLiveTracking(false) end
-            RaidManagement.ResetIssueAttention(options.page)
-            options.beginRaidSession()
-            if options.acceptLoadedRaid then options.acceptLoadedRaid() end
-            options.setHistoricalLoaded(true); options.setScanReady(true); options.refresh()
-            if resumeTracking and not (options.getAttendance() and options.getAttendance().syncEnded) and not (options.hasPendingRaidTransition and options.hasPendingRaidTransition()) then
-                options.setLiveTracking(false)
-                liveLoadDialog:Open("Do you want to refresh saved raid data with current raid? Pressing No turns off Live Tracking option in Settings. Remember to turn it on if desired.", function()
-                    options.saveRaidRoster(); options.setHistoricalLoaded(false); Raider.Database.SetSetting("raidLiveTrackingEnabled", true); options.setLiveTracking(true); options.refresh()
-                end, StopLoadedTracking)
-            end
-        end
-        if options.beginLoadRaidSnapshot then
-            local started,reason=options.beginLoadRaidSnapshot(options.page.selectedRaidHistoryId,Loaded)
-            if not started then Loaded(nil,reason) end
-            return started
-        end
-        local attendance=options.loadRaidSnapshot(options.page.selectedRaidHistoryId)
-        if attendance then Loaded(attendance);return true end
-        return false
-    end
-    controls.loadRaid:SetScript("OnClick", LoadSelectedRaid)
-    for _, button in ipairs(controls.historyLoadButtons) do
-        button:SetScript("OnClick", function()
-            local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
-            if not snapshot then return end
-            options.page.selectedRaidHistoryId = snapshot.id
-            LoadSelectedRaid()
-        end)
-    end
+    local loadSelectedRaid, offerCurrentRaidRefresh, stopLoadedTracking = Session.AttachHistoryActions(options, controls, RaidManagement.ResetIssueAttention)
     controls.searchBox:SetScript("OnTextChanged", function() options.refresh() end)
     Raider.UI.ComponentsAPI.AttachPlaceholder(controls.searchBox,"Search...")
     controls.refreshButton:SetScript("OnClick", function()
@@ -2414,266 +1979,7 @@ function RaidManagement.AttachActionHandlers(options)
     controls.testRaid:SetScript("OnClick", function()
         options.startTestRaid(); options.beginRaidSession(); options.setHistoricalLoaded(false); options.setScanReady(true); options.refresh()
     end)
-    local sessionPrompt
-    local saveDialog = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderSaveRaidSessionDialog", UIParent)
-    saveDialog:SetWidth(340); saveDialog:SetHeight(250); saveDialog:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
-    saveDialog:EnableMouse(true)
-    Raider.UI.ComponentsAPI.ApplyInsetSurface(saveDialog, "dialog")
-    if saveDialog.SetClampedToScreen then saveDialog:SetClampedToScreen(true) end
-    saveDialog.title = Raider.UI.ComponentsAPI.CreateHeading(saveDialog, "", 1, "gold", "save")
-    saveDialog.title:SetPoint("TOPLEFT", saveDialog, "TOPLEFT", 18, -17); saveDialog.title:SetText("Save Raid")
-    local function CreateSaveCheckbox(label, y)
-        local checkbox = Raider.UI.ComponentsAPI.CreateCheckButton(nil, saveDialog, "UICheckButtonTemplate")
-        checkbox:SetPoint("TOPLEFT", saveDialog, "TOPLEFT", 18, y); checkbox:SetWidth(22); checkbox:SetHeight(22)
-        checkbox.label = Raider.UI.ComponentsAPI.CreateLabel(saveDialog, nil, "OVERLAY", "GameFontHighlightSmall")
-        checkbox.label:SetPoint("LEFT", checkbox, "RIGHT", 3, 0); checkbox.label:SetText(label)
-        return checkbox
-    end
-    Raider.UI.ComponentsAPI.Window.StyleProjectDialog(saveDialog)
-    saveDialog.idLabel=Raider.UI.ComponentsAPI.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall");saveDialog.idLabel:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-42);saveDialog.idLabel:SetText("Raid ID")
-    saveDialog.raidId=Raider.UI.ComponentsAPI.CreateFramedEditBox(saveDialog,nil,190);saveDialog.raidId:SetPoint("LEFT",saveDialog.idLabel,"RIGHT",8,0);saveDialog.raidId:SetMaxLetters(80)
-    saveDialog.error=Raider.UI.ComponentsAPI.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall");saveDialog.error:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-68);saveDialog.error:SetWidth(264);saveDialog.error:SetTextColor(1,0.35,0.30);saveDialog.error:Hide()
-    saveDialog.statistics = CreateSaveCheckbox("Save raid statistics", -88)
-    saveDialog.attendance = CreateSaveCheckbox("Save attendance", -116)
-    saveDialog.csr = CreateSaveCheckbox("Save CSR", -144)
-    saveDialog.endTimeLabel = Raider.UI.ComponentsAPI.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall")
-    saveDialog.endTimeLabel:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-70); saveDialog.endTimeLabel:SetText("Raid end time:")
-    saveDialog.raidEndTime = Raider.UI.ComponentsAPI.CreateFramedEditBox(saveDialog,nil,180)
-    saveDialog.raidEndTime:SetPoint("LEFT",saveDialog.endTimeLabel,"RIGHT",8,0);saveDialog.raidEndTime:SetMaxLetters(19);saveDialog.raidEndTime:SetAutoFocus(false)
-    saveDialog.endTimeCheck = CreateSaveCheckbox("Save raid end time", -70)
-    local function SyncEndTimeInput()
-        local editable = saveDialog.hasEndTime and saveDialog.endTimeCheck:GetChecked()
-        Raider.UI.ComponentsAPI.Settings.SetTextFieldEnabled(saveDialog.raidEndTime,editable)
-        if saveDialog.hasEndTime and not editable then saveDialog.raidEndTime:SetText(Raider.Services.RaidRes.FormatRaidEndTime(saveDialog.originalEndTime)) end
-    end
-    saveDialog.endTimeCheck:SetScript("OnClick",SyncEndTimeInput)
-    local function SyncAttendanceOption()
-        if saveDialog.statistics:GetChecked() then
-            saveDialog.attendance:Enable(); saveDialog.attendance.label:SetTextColor(1, 1, 1)
-        else
-            saveDialog.attendance:Disable(); saveDialog.attendance.label:SetTextColor(0.5, 0.5, 0.5)
-        end
-    end
-    saveDialog.statistics:SetScript("OnClick", SyncAttendanceOption)
-    saveDialog.cancel = Raider.UI.ComponentsAPI.CreateButton(saveDialog, nil, "Cancel", 90, 24)
-    saveDialog.cancel:SetPoint("BOTTOMLEFT", saveDialog, "BOTTOMLEFT", 12, 12)
-    saveDialog.save = Raider.UI.ComponentsAPI.CreateButton(saveDialog, nil, "Save Raid", 112, 24)
-    saveDialog.save:SetPoint("BOTTOMRIGHT", saveDialog, "BOTTOMRIGHT", -12, 12)
-    local pendingSaveRequest
-    local overwriteDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderOverwriteRaid", "Replace Saved Raid", "Replace", "save")
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(overwriteDialog, saveDialog) end
-    saveDialog.overwriteDialog = overwriteDialog
-    local function CancelPreparedSave()
-        if pendingSaveRequest and options.cancelRaidSave then options.cancelRaidSave(pendingSaveRequest.confirmation) end
-        pendingSaveRequest = nil
-    end
-    options.page.CancelSessionSave = function()
-        saveDialog.transitionContext = nil
-        CancelPreparedSave(); overwriteDialog:Hide(); saveDialog:Hide()
-        saveDialog.attendanceOwner = nil
-    end
-    local function StopEndedTransition()
-        if not HandleEndedSession(options, options.getAttendance()) then return false end
-        if sessionPrompt then sessionPrompt:Hide() end
-        options.page.CancelSessionSave()
-        return true
-    end
-    local overwriteHide = overwriteDialog:GetScript("OnHide")
-    overwriteDialog:SetScript("OnHide", function()
-        if overwriteHide then overwriteHide() end
-        if not overwriteDialog.accepting then CancelPreparedSave() end
-    end)
-    overwriteDialog.yes:SetScript("OnClick", function()
-        local callback = overwriteDialog.onYes
-        overwriteDialog.accepting = true; overwriteDialog:Hide(); overwriteDialog.accepting = nil
-        if callback then callback() end
-    end)
-    local function SaveFailure(message)
-        saveDialog.error:SetText(message or "The raid could not be saved."); saveDialog.error:Show()
-    end
-    local function SubmitSave(request)
-        if StopEndedTransition() then return end
-        pendingSaveRequest = nil
-        local saved, failure = options.saveRaidSession(request)
-        if saved == true then saveDialog.transitionContext = nil; saveDialog:Hide()
-        else
-            if options.cancelRaidSave then options.cancelRaidSave(request.confirmation) end
-            SaveFailure(failure)
-        end
-    end
-    local saveHide = saveDialog:GetScript("OnHide")
-    saveDialog:SetScript("OnHide", function()
-        if saveHide then saveHide() end
-        CancelPreparedSave(); overwriteDialog:Hide(); saveDialog.attendanceOwner = nil
-    end)
-    saveDialog.cancel:SetScript("OnClick", function()
-        local transitionContext = saveDialog.transitionContext
-        saveDialog:Hide()
-        saveDialog.transitionContext = nil
-        if transitionContext and not StopEndedTransition() then options.page.ShowSessionTransitionPrompt(transitionContext) end
-    end)
-    saveDialog.save:SetScript("OnClick", function()
-        if StopEndedTransition() then return end
-        local raidId=string.gsub(tostring(saveDialog.raidId:GetText() or ""),"^%s+","");raidId=string.gsub(raidId,"%s+$","")
-        if raidId=="" then saveDialog.error:SetText("Raid ID is required.");saveDialog.error:Show();return end
-        if not Raider.Services.RaidSession.IsSameRecording(saveDialog.attendanceOwner, options.getAttendance()) then
-            SaveFailure("The active raid changed. Reopen Save Raid before saving."); return
-        end
-        local saveStatistics = saveDialog.statistics:GetChecked() and true or false
-        local saveAttendance = saveStatistics and saveDialog.attendance:GetChecked() and true or false
-        local saveCSR = saveDialog.csr:GetChecked() and true or false
-        local modifyEnd = saveDialog.hasEndTime and saveDialog.endTimeCheck:GetChecked() and true or false
-        local endedAt
-        if modifyEnd then
-            local message
-            endedAt,message = Raider.Services.RaidRes.ParseRaidEndTime(saveDialog.raidEndTime:GetText())
-            if not endedAt then SaveFailure(message);return end
-        end
-        CancelPreparedSave()
-        local request, exists = options.prepareRaidSave({raidId=raidId,saveRaidStatistics=saveStatistics,saveAttendance=saveAttendance,saveCSR=saveCSR,
-            saveRaidEndTime=not saveDialog.hasEndTime and saveDialog.endTimeCheck:GetChecked() and true or false,
-            modifyRaidEndTime=modifyEnd,endedAt=endedAt,endSession=saveDialog.endSession})
-        if not request then SaveFailure(exists); return end
-        pendingSaveRequest = request
-        if exists then
-            overwriteDialog:Open("Raid with '" .. request.raidId .. "' already exists. Are you sure you want to override it?", function()
-                local confirmed = pendingSaveRequest
-                if not confirmed then return end
-                confirmed.overwrite = true; SubmitSave(confirmed)
-            end, CancelPreparedSave)
-        else SubmitSave(request) end
-    end)
-    saveDialog.Open = function(self)
-        self.save:SetText(self.endSession and "End & Save" or "Save")
-        self.title:SetText(self.endSession and "End & Save" or "Save Raid")
-        CancelPreparedSave(); overwriteDialog:Hide()
-        local attendance=options.getAttendance and options.getAttendance()
-        self.attendanceOwner=attendance
-        local flags=attendance and attendance.saveOptions
-        self.originalEndTime=attendance and tonumber(attendance.endedAt)
-        self.hasEndTime=not self.endSession and self.originalEndTime~=nil
-        local offset=self.hasEndTime and 28 or 0
-        self:SetHeight(250+offset)
-        self.endTimeCheck:ClearAllPoints();self.endTimeCheck:SetPoint("TOPLEFT",self,"TOPLEFT",18,-70-offset)
-        self.endTimeCheck.label:SetText(self.endSession and "End session for all officers" or self.hasEndTime and "Modify raid end time" or "Save raid end time")
-        self.endTimeCheck:SetChecked(self.endSession or not self.hasEndTime and attendance and not attendance._loadedSnapshotId)
-        Raider.UI.ComponentsAPI.SetButtonEnabled(self.endTimeCheck,not self.endSession)
-        if self.hasEndTime then self.endTimeLabel:Show();self.raidEndTime:Show() else self.endTimeLabel:Hide();self.raidEndTime:Hide() end
-        self.error:ClearAllPoints();self.error:SetPoint("TOPLEFT",self,"TOPLEFT",18,-98-offset);self.error:SetWidth(304);self.error:SetHeight(22)
-        self.statistics:ClearAllPoints();self.statistics:SetPoint("TOPLEFT",self,"TOPLEFT",18,-126-offset)
-        self.attendance:ClearAllPoints();self.attendance:SetPoint("TOPLEFT",self,"TOPLEFT",18,-154-offset)
-        self.csr:ClearAllPoints();self.csr:SetPoint("TOPLEFT",self,"TOPLEFT",18,-182-offset)
-        SyncEndTimeInput()
-        self.statistics:SetChecked(not flags or flags.saveRaidStatistics); self.attendance:SetChecked(not flags or flags.saveAttendance); self.csr:SetChecked(not flags or flags.saveCSR)
-        self.raidId:SetText(attendance and (attendance.snapshotId or (attendance.softReserveImport and attendance.softReserveImport.id)) or "")
-        self.error:Hide();SyncAttendanceOption(); self:Show();self.raidId:SetFocus();self.raidId:HighlightText()
-    end
-    options.page.OpenSaveDialog = function(contextKey, endSession)
-        if StopEndedTransition() then return end
-        saveDialog.transitionContext=contextKey;saveDialog.endSession=endSession==true;saveDialog:Open()
-    end
-    saveDialog:Hide()
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.Register(saveDialog, {owner = options.page}) end
-    options.page.saveSessionDialog = saveDialog
-    controls.export:SetScript("OnClick", function()
-        if options.isTestRaid and options.isTestRaid() then return end
-        options.page.OpenSaveDialog(nil,false)
-    end)
-    controls.addStatistics:Hide()
-    local leaveDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderLeaveSessionDialog", "Leave Session", "Leave", "quit")
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(leaveDialog, options.page) end
-    options.page.quitDialog = leaveDialog
-    controls.leave:SetScript("OnClick", function()
-        leaveDialog:Open("Leave this session on your character? Other officers can continue. No new snapshot will be created.", function()
-            local ok,reason=options.quitRaidSession(true)
-            if ok==false then Raider.Runtime.Print(reason or "Could not leave the session.");return end
-            RaidManagement.ResetIssueAttention(options.page);options.refresh()
-        end)
-    end)
-    controls.quit:SetScript("OnClick", function()
-        if options.isTestRaid and options.isTestRaid() then options.quitRaidSession(true);options.refresh();return end
-        options.page.OpenSaveDialog(nil,true)
-    end)
-
-    sessionPrompt = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderRaidSessionPrompt", UIParent)
-    sessionPrompt:SetWidth(390); sessionPrompt:SetHeight(150); sessionPrompt:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
-    sessionPrompt:EnableMouse(true)
-    Raider.UI.ComponentsAPI.ApplyInsetSurface(sessionPrompt, "dialog")
-    if sessionPrompt.SetClampedToScreen then sessionPrompt:SetClampedToScreen(true) end
-    local promptTitle = Raider.UI.ComponentsAPI.CreateHeading(sessionPrompt, "", 1, "gold", "raids")
-    sessionPrompt.title = promptTitle
-    promptTitle:SetPoint("TOPLEFT", sessionPrompt, "TOPLEFT", 18, -16); promptTitle:SetText("Raid session is still active")
-    local promptText = Raider.UI.ComponentsAPI.CreateLabel(sessionPrompt, nil, "OVERLAY", "GameFontHighlight")
-    promptText:SetPoint("TOPLEFT", promptTitle, "BOTTOMLEFT", 0, -12); promptText:SetWidth(350); promptText:SetJustifyH("LEFT")
-    promptText:SetText("You left the raid context. Do you want to continue this session or end and save it?")
-    local continueButton = Raider.UI.ComponentsAPI.CreateButton(sessionPrompt, nil, "Continue Session", 132, 24)
-    local saveButton = Raider.UI.ComponentsAPI.CreateButton(sessionPrompt, nil, "End & Save", 112, 24)
-    saveButton:SetPoint("BOTTOMLEFT", sessionPrompt, "BOTTOMLEFT", 48, 18)
-    continueButton:SetPoint("LEFT", saveButton, "RIGHT", 18, 0)
-    local closeButton = Raider.UI.ComponentsAPI.CreateWindowButton(sessionPrompt, nil, "close")
-    sessionPrompt.close = closeButton
-    closeButton:SetPoint("TOPRIGHT", sessionPrompt, "TOPRIGHT", -10, -10)
-    Raider.UI.ComponentsAPI.AttachTooltip(closeButton, "Not now", "Keep the session data and pause tracking until you choose what to do.")
-    Raider.UI.ComponentsAPI.Window.StyleProjectDialog(sessionPrompt)
-    promptTitle:SetHeight(16); promptTitle:SetJustifyV("MIDDLE")
-    promptText:ClearAllPoints(); promptText:SetPoint("TOPLEFT", sessionPrompt.projectDivider, "BOTTOMLEFT", 6, -10)
-    promptText:SetPoint("TOPRIGHT", sessionPrompt.projectDivider, "BOTTOMRIGHT", -6, -10)
-    promptText:SetHeight(48); promptText:SetJustifyV("TOP")
-    sessionPrompt.continueButton, sessionPrompt.saveButton, sessionPrompt.closeButton = continueButton, saveButton, closeButton
-    sessionPrompt:Hide()
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.Register(sessionPrompt, {owner = options.page}) end
-    continueButton:SetScript("OnClick", function()
-        if StopEndedTransition() then return end
-        sessionPrompt:Hide()
-        if options.continueRaidSession then options.continueRaidSession(sessionPrompt.contextKey) end
-        if sessionPrompt.contextKey and string.find(sessionPrompt.contextKey, "different-raid-context|", 1, true) == 1 then OfferCurrentRaidRefresh() end
-    end)
-    saveButton:SetScript("OnClick", function()
-        if StopEndedTransition() then return end
-        sessionPrompt:Hide()
-        options.page.OpenSaveDialog(sessionPrompt.contextKey,true)
-    end)
-    closeButton:SetScript("OnClick", function()
-        if StopEndedTransition() then return end
-        sessionPrompt:Hide()
-        if options.dismissRaidSessionTransition then options.dismissRaidSessionTransition(sessionPrompt.contextKey) end
-        options.refresh()
-    end)
-    options.page.ShowSessionTransitionPrompt = function(contextKey)
-        if StopEndedTransition() then return end
-        if sessionPrompt:IsVisible() then return end
-        sessionPrompt.contextKey = contextKey
-        if contextKey and string.find(contextKey, "different-raid-context|", 1, true) == 1 then
-            promptText:SetText("You joined a different raid. Continue this session, or save and end it before starting a new one?")
-        else promptText:SetText("You left the raid context. Continue this session, or save and end it?") end
-        sessionPrompt:Show()
-    end
-    options.page.HideSessionTransitionPrompt = function() sessionPrompt:Hide() end
-
-    -- The native world event can show this prompt before the Raid view exists.
-    -- Keep its pooled window while installing the page-specific callbacks.
-    local previousRaidReminder = StaticPopupDialogs["BOOTY_RAIDER_START_RAID_REMINDER"]
-    StaticPopupDialogs["BOOTY_RAIDER_START_RAID_REMINDER"] = {
-        bootyProjectTitle = "Start Raid", bootyProjectOwner = options.page,
-        bootyProjectFrame = previousRaidReminder and previousRaidReminder.bootyProjectFrame,
-        text = "You entered a raid instance without an active Raider raid session.",
-        button1 = "No", button2 = "Start New Raid",
-        OnAccept = function()
-            if options.dismissRaidStartReminder then options.dismissRaidStartReminder(options.page.raidStartReminderContext) end
-        end,
-        OnCancel = function()
-            if options.dismissRaidStartReminder then options.dismissRaidStartReminder(options.page.raidStartReminderContext) end
-            if options.openRaidManagement then options.openRaidManagement() end
-        end,
-        timeout = 0, whileDead = 1,
-    }
-    options.page.ShowRaidStartReminder = function(contextKey)
-        options.page.raidStartReminderContext = contextKey
-        Raider.UI.ComponentsAPI.ShowOpaquePopup("BOOTY_RAIDER_START_RAID_REMINDER")
-    end
-    options.page.HideRaidStartReminder = function()
-        Raider.UI.ComponentsAPI.HideOpaquePopup("BOOTY_RAIDER_START_RAID_REMINDER")
-    end
+    Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, RaidManagement.ResetIssueAttention)
     controls.session:SetScript("OnClick",function()
         options.page.activeToolMenu=options.page.activeToolMenu~="session" and "session" or nil;options.refresh()
     end)
@@ -2700,10 +2006,10 @@ function RaidManagement.AttachActionHandlers(options)
     controls.live:SetScript("OnClick", function()
         if options.isTestRaid and options.isTestRaid() then return end
         local historical=Raider.Runtime and Raider.Runtime.historicalLoaded
-        if not historical and options.getLiveTracking() then StopLoadedTracking()
-        elseif options.isInRaid() then OfferCurrentRaidRefresh() end
+        if not historical and options.getLiveTracking() then stopLoadedTracking()
+        elseif options.isInRaid() then offerCurrentRaidRefresh() end
     end)
-    return RaidManagement.CreateQuickActions(options, LoadSelectedRaid)
+    return RaidManagement.CreateQuickActions(options, loadSelectedRaid)
 end
 
 function RaidManagement.CreateAutoLootControls(page, view)

@@ -1,12 +1,11 @@
 local Raider = BootyRaider
 
-Raider.Modules.RaidManagement = Raider.Modules.RaidManagement or {}
-local RaidManagement = Raider.Modules.RaidManagement
+local Session = Raider.Modules.RaidSession
 local UI=Raider.UI.ComponentsAPI
 local function ShortRaid(name) return Raider.Services.RaidRes.ShortRaidName(name) end
 local function Stamp(value) return value and date("%Y-%m-%d %H:%M",value) or "Not saved yet" end
 
-function RaidManagement.RefreshSyncStatus(page)
+function Session.RefreshSyncStatus(page)
     local controls=page.syncHistoryControls
     if not controls or not controls.syncStatus or not controls.syncStatus:IsShown() then return end
     local replica=Raider.Runtime and Raider.Runtime.replica
@@ -18,7 +17,7 @@ function RaidManagement.RefreshSyncStatus(page)
     UI.SetButtonEnabled(controls.scan,controls.canStartRaid and canJoin)
 end
 
-function RaidManagement.ToggleRaidSync(id)
+function Session.ToggleRaidSync(id)
     local api=Raider.Runtime.replica
     local ok,reason=api.SetRaidSyncEnabled(id,not api.IsRaidSyncEnabled(id))
     if not ok then Raider.Runtime.Print(reason) end
@@ -45,7 +44,7 @@ local function FitColumns(page,controls,headers,values,available,actionWidth)
     return widths
 end
 
-RaidManagement.FitRaidColumns=FitColumns
+Session.FitRaidColumns=FitColumns
 
 local function ActiveSessions(page,controls,width,y)
     local api=Raider.Runtime and Raider.Runtime.replica
@@ -72,7 +71,7 @@ local function ActiveSessions(page,controls,width,y)
             end)
             row.sync=UI.CreateGoldToolbarButton(row,"refresh");row.sync:SetWidth(24);row.sync:SetHeight(24)
             UI.AttachTooltip(row.sync,"Raid sync","Toggle synchronization on this character. Stopping does not remove copies already shared with other officers.")
-            row.sync:SetScript("OnClick",function() RaidManagement.ToggleRaidSync(row.raidId) end)
+            row.sync:SetScript("OnClick",function() Session.ToggleRaidSync(row.raidId) end)
             row.delete=UI.CreateGoldToolbarButton(row,"trash");row.delete:SetWidth(24);row.delete:SetHeight(24)
             UI.AttachTooltip(row.delete,"Delete active session","Remove this active session for synchronizing officers. Saved snapshots are preserved.")
             row.delete:SetScript("OnClick",function()
@@ -138,7 +137,7 @@ local function ActiveSessions(page,controls,width,y)
     return total==0 and y-86 or rowY+22
 end
 
-function RaidManagement.HideRaidHistoryControls(controls)
+function Session.HideRaidHistoryControls(controls)
     if controls.deleteActiveDialog then controls.deleteActiveDialog:Hide() end
     for _,key in ipairs({"activeTitle","activeEmpty","activePrevious","activeNext","syncStatus","historyToolbar"}) do if controls[key] then controls[key]:Hide() end end
     for _,row in ipairs(controls.activeRows or {}) do row:Hide() end
@@ -200,7 +199,7 @@ local function MeasureHistory(width, controls)
             if not button.sync then
                 button.sync=UI.CreateGoldToolbarButton(controls.historyCanvas,"refresh");button.sync:SetWidth(24);button.sync:SetHeight(24)
                 UI.AttachTooltip(button.sync,"Raid sync","Toggle synchronization on this character. Stopping does not remove previously shared copies.")
-                button.sync:SetScript("OnClick",function() RaidManagement.ToggleRaidSync(button.syncRaidId) end)
+                button.sync:SetScript("OnClick",function() Session.ToggleRaidSync(button.syncRaidId) end)
             end
             button.syncRaidId=snapshot.syncRaidId
             local api=Raider.Runtime and Raider.Runtime.replica
@@ -250,7 +249,7 @@ local function MeasureHistory(width, controls)
     return math.max(1, -y - 2)
 end
 
-function RaidManagement.ShowRaidHistoryControls(page, controls, canStartRaid)
+function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
     if page.convertRaidButton then page.convertRaidButton:Hide() end
     page.syncHistoryControls=controls;controls.canStartRaid=canStartRaid
     local fullWidth = math.max(1, Raider.UI.ComponentsAPI.GetFrameSpan(page) - 16)
@@ -294,7 +293,7 @@ function RaidManagement.ShowRaidHistoryControls(page, controls, canStartRaid)
     controls.syncStatus:ClearAllPoints();controls.syncStatus:SetPoint("TOPRIGHT",page,"TOPRIGHT",-40,actionY-4)
     controls.syncStatus:SetWidth(statusWidth);controls.syncStatus:SetJustifyH("RIGHT");controls.syncStatus:Show()
     if controls.syncStatus.SetWordWrap then controls.syncStatus:SetWordWrap(true) end
-    controls.syncStatus:SetHeight(0);RaidManagement.RefreshSyncStatus(page)
+    controls.syncStatus:SetHeight(0);Session.RefreshSyncStatus(page)
     local rowHeight=math.max(22,UI.MeasureTextHeight(controls.syncStatus,statusWidth,true)+4)
     controls.historyToolbar:ClearAllPoints()
     controls.historyToolbar:SetPoint("TOPLEFT",page,"TOPLEFT",0,actionY+8)
@@ -329,4 +328,118 @@ function RaidManagement.ShowRaidHistoryControls(page, controls, canStartRaid)
     if table.getn(snapshots) == 0 then
         controls.historyEmpty:ClearAllPoints(); controls.historyEmpty:SetPoint("TOPLEFT", page, "TOPLEFT", 8, actionY - 86); controls.historyEmpty:Show()
     else controls.historyEmpty:Hide() end
+end
+
+function Session.AttachHistoryActions(options, controls, resetIssueAttention)
+    options.page.getRaidHistory = options.getRaidHistory
+    local editRaidDialog = Raider.Modules.RaidEdit.Create("BootyRaiderEditRaidDialog", options.page, options.updateRaidMetadata,
+        function(previousId, nextId)
+            if options.page.selectedRaidHistoryId == previousId then options.page.selectedRaidHistoryId = nextId end
+            Session.ShowRaidHistoryControls(options.page, controls, options.isInRaid())
+            options.refresh()
+        end, options.showSavedPopup)
+    options.page.editRaidDialog = editRaidDialog
+    local pendingDeleteRaidId = nil
+    StaticPopupDialogs["BOOTY_RAIDER_DELETE_RAID_SNAPSHOT"] = {
+        bootyProjectTitle = "Delete Raid", bootyProjectOwner = options.page,
+        text = "Delete this saved raid snapshot?", button1 = "Delete", button2 = "Cancel",
+        OnAccept = function()
+            if pendingDeleteRaidId and options.deleteRaidSnapshot(pendingDeleteRaidId) then
+                if options.page.selectedRaidHistoryId == pendingDeleteRaidId then options.page.selectedRaidHistoryId = nil end
+                Session.ShowRaidHistoryControls(options.page, controls, options.isInRaid())
+            end
+            pendingDeleteRaidId = nil
+        end,
+        OnCancel = function() pendingDeleteRaidId = nil end,
+        timeout = 0, whileDead = 1, hideOnEscape = 1,
+    }
+    local historyIndex
+    for historyIndex = 1, 10 do
+        controls.historyButtons[historyIndex]:SetScript("OnClick", function()
+            local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
+            local snapshotId = snapshot and snapshot.id or nil
+            if options.page.selectedRaidHistoryId == snapshotId then options.page.selectedRaidHistoryId = nil
+            else options.page.selectedRaidHistoryId = snapshotId end
+            Session.ShowRaidHistoryControls(options.page, controls, options.isInRaid())
+        end)
+        controls.historyDeleteButtons[historyIndex]:SetScript("OnClick", function()
+            local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
+            if not snapshot then return end
+            pendingDeleteRaidId = snapshot.id
+            Raider.UI.ComponentsAPI.ShowOpaquePopup("BOOTY_RAIDER_DELETE_RAID_SNAPSHOT")
+        end)
+        controls.historyEditButtons[historyIndex]:SetScript("OnClick", function()
+            if not Raider.Services.RankPolicy.CanManageHistory() then return end
+            local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
+            if snapshot then editRaidDialog:Open(snapshot) end
+        end)
+        controls.historyLogButtons[historyIndex]:SetScript("OnClick", function()
+            local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
+            if snapshot and options.page.OpenRaidLog then options.page.OpenRaidLog(snapshot) end
+        end)
+    end
+    local liveLoadDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderLiveLoad", "Live Tracking", "Yes", "refresh")
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(liveLoadDialog, options.page) end
+    liveLoadDialog.no:SetText("No")
+    liveLoadDialog.close:Hide()
+    local function StopLoadedTracking()
+        options.setLiveTracking(false)
+        if Raider.Database.SetSetting then Raider.Database.SetSetting("raidLiveTrackingEnabled", false) end
+        controls.refreshButton:SetInactive(false)
+        options.refresh()
+    end
+    local function OfferCurrentRaidRefresh()
+        if not options.isInRaid() or (options.getAttendance() and options.getAttendance().syncEnded) then return end
+        liveLoadDialog:Open("Refresh members from your current raid? This replaces the member list. Matching members keep their loot and SR. Choose No to keep the current data.", function()
+            if options.acceptLoadedRaid and options.acceptLoadedRaid()==false then
+                if Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print("The current raid roster is not ready. Try Record raid events again in a moment.") end
+                return
+            end
+            local updated
+            if options.refreshCurrentRaid then updated = options.refreshCurrentRaid()
+            else options.saveRaidRoster(); options.setHistoricalLoaded(false); updated = true end
+            if updated == false then
+                if Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print("The current raid roster is not ready. Try Record raid events again in a moment.") end
+                return
+            end
+            Raider.Database.SetSetting("raidLiveTrackingEnabled", true); options.setLiveTracking(true); options.refresh()
+        end, StopLoadedTracking)
+    end
+    options.page.OfferCurrentRaidRefresh = OfferCurrentRaidRefresh
+    local function LoadSelectedRaid()
+        if not options.page.selectedRaidHistoryId then return false end
+        local resumeTracking = Raider.Database.GetSetting("raidLiveTrackingEnabled")
+        local function Loaded(attendance,reason)
+            if not attendance then if reason and Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print(reason) end;options.refresh();return end
+            if resumeTracking then Raider.Database.SetSetting("raidLiveTrackingEnabled", false); options.setLiveTracking(false) end
+            resetIssueAttention(options.page)
+            options.beginRaidSession()
+            if options.acceptLoadedRaid then options.acceptLoadedRaid() end
+            options.setHistoricalLoaded(true); options.setScanReady(true); options.refresh()
+            if resumeTracking and not (options.getAttendance() and options.getAttendance().syncEnded) and not (options.hasPendingRaidTransition and options.hasPendingRaidTransition()) then
+                options.setLiveTracking(false)
+                liveLoadDialog:Open("Do you want to refresh saved raid data with current raid? Pressing No turns off Live Tracking option in Settings. Remember to turn it on if desired.", function()
+                    options.saveRaidRoster(); options.setHistoricalLoaded(false); Raider.Database.SetSetting("raidLiveTrackingEnabled", true); options.setLiveTracking(true); options.refresh()
+                end, StopLoadedTracking)
+            end
+        end
+        if options.beginLoadRaidSnapshot then
+            local started,reason=options.beginLoadRaidSnapshot(options.page.selectedRaidHistoryId,Loaded)
+            if not started then Loaded(nil,reason) end
+            return started
+        end
+        local attendance=options.loadRaidSnapshot(options.page.selectedRaidHistoryId)
+        if attendance then Loaded(attendance);return true end
+        return false
+    end
+    controls.loadRaid:SetScript("OnClick", LoadSelectedRaid)
+    for _, button in ipairs(controls.historyLoadButtons) do
+        button:SetScript("OnClick", function()
+            local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
+            if not snapshot then return end
+            options.page.selectedRaidHistoryId = snapshot.id
+            LoadSelectedRaid()
+        end)
+    end
+    return LoadSelectedRaid, OfferCurrentRaidRefresh, StopLoadedTracking
 end
