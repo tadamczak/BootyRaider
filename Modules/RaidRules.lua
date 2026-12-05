@@ -45,7 +45,8 @@ function RaidManagement.CreateLootRulesDialog(options)
     local checkX = { 257, 356, 455, 587 }
     for index = 1, 10 do
         local row = Raider.UI.Components.CreateContainer(nil, content); row:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -60 - ((index - 1) * 27)); row:SetWidth(674); row:SetHeight(24)
-        row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" }); local shade = math.mod(index, 2) == 0 and 0.13 or 0.085; row:SetBackdropColor(shade, shade, shade, 1)
+        Raider.UI.Components.ApplyInsetSurface(row, "ruleRow")
+        Raider.UI.Components.SetAlternatingRowColor(row, {0.085, 0.085, 0.085, 1}, index, 4.92)
         row.rank = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.rank:SetPoint("LEFT", row, "LEFT", 5, 0); row.rank:SetWidth(190); row.rank:SetJustifyH("LEFT")
         row.checks = {}
         local keyIndex

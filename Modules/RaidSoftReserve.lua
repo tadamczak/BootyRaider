@@ -60,9 +60,7 @@ function RaidManagement.CreateSoftReserveImportDialog(options)
     dialog.exportFrame = Raider.UI.Components.CreateContainer(nil, dialog)
     dialog.exportFrame:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -97)
     dialog.exportFrame:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -28, 38)
-    dialog.exportFrame:SetBackdrop(dialog.scroll:GetBackdrop())
-    dialog.exportFrame:SetBackdropColor(0.02, 0.02, 0.02, 0.96)
-    dialog.scroll:SetBackdrop(nil)
+    Raider.UI.Components.MoveEditorSurface(dialog.scroll, dialog.exportFrame)
     dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint("TOPLEFT", dialog.exportFrame, "TOPLEFT", 6, -6)
     dialog.scroll:SetPoint("BOTTOMRIGHT", dialog.exportFrame, "BOTTOMRIGHT", -6, 6)
     local openEditor = dialog.Open
@@ -326,8 +324,7 @@ function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refre
     dialog:SetWidth(700); dialog:SetHeight(430); dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
     dialog:EnableMouse(true); dialog:Hide()
     if dialog.SetClampedToScreen then dialog:SetClampedToScreen(true) end
-    dialog:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 16, edgeSize = 16, insets = { left = 7, right = 7, top = 7, bottom = 7 } }); dialog:SetBackdropColor(0.018, 0.018, 0.016, 1)
-    Raider.UI.Components.RegisterDialogSurface(dialog, "panel", { 0.018, 0.018, 0.016, 1 })
+    Raider.UI.Components.Window.ApplyPanelSurface(dialog, 1, true)
     dialog.title = Raider.UI.Components.CreateHeading(dialog, "", 1, "gold", "fix"); dialog.title:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -16); dialog.title:SetText("Fix Soft Reserve assignments")
     Raider.UI.Components.Window.StyleProjectDialog(dialog)
     dialog.help = Raider.UI.Components.CreateLabel(dialog, nil, "OVERLAY", "GameFontHighlightSmall"); dialog.help:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -36); dialog.help:SetText("Select a choice, then click players, or drag it onto a player.")
@@ -338,8 +335,8 @@ function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refre
     local panels = { dialog.leftPanel, dialog.rightPanel }
     local panelIndex, rowIndex
     for panelIndex = 1, 2 do
-        panels[panelIndex]:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-        panels[panelIndex]:SetBackdropColor(0.035, 0.035, 0.03, 1); panels[panelIndex]:SetBackdropBorderColor(0.38, 0.34, 0.24, 1); panels[panelIndex]:EnableMouseWheel(true)
+        Raider.UI.Components.ApplyInsetSurface(panels[panelIndex], "inset")
+        panels[panelIndex]:EnableMouseWheel(true)
     end
     dialog.leftRows = {}; dialog.rightRows = {}; dialog.assignments = {}
     for rowIndex = 1, 12 do
@@ -359,7 +356,7 @@ function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refre
     dialog.message:SetJustifyH("LEFT");dialog.message:SetTextColor(1,0.3,0.3)
     dialog.close = Raider.UI.Components.CreateButton(dialog, nil, "Close", 78, 22); dialog.close:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -8, 8)
     dialog.ghost = Raider.UI.Components.CreateContainer(nil, UIParent); dialog.ghost:SetWidth(260); dialog.ghost:SetHeight(22)
-    dialog.ghost:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } }); dialog.ghost:SetBackdropColor(0.12, 0.09, 0.03, 0.98)
+    Raider.UI.Components.ApplyInsetSurface(dialog.ghost, "dropTarget")
     dialog.ghost.text = Raider.UI.Components.CreateLabel(dialog.ghost, nil, "OVERLAY", "GameFontHighlightSmall"); dialog.ghost.text:SetPoint("LEFT", dialog.ghost, "LEFT", 8, 0); dialog.ghost:Hide()
     local function UpdateGhost() local x, y = GetCursorPosition(); local scale = UIParent:GetEffectiveScale(); this:ClearAllPoints(); this:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / scale, y / scale) end
 

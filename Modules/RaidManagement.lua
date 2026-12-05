@@ -69,8 +69,7 @@ function RaidManagement.CreateChrome(page, callbacks)
     page.classicToolbar = view.classicToolbar
     local toolbarInset = page.bootyStandalone and 0 or 4
     view.classicToolbar:SetPoint("TOPLEFT", page, "TOPLEFT", toolbarInset, -48); view.classicToolbar:SetPoint("TOPRIGHT", page, "TOPRIGHT", -toolbarInset, -48); view.classicToolbar:SetHeight(42)
-    view.classicToolbar:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } }); view.classicToolbar:SetBackdropColor(0, 0, 0, 0); view.classicToolbar:SetBackdropBorderColor(0, 0, 0, 0)
-    Raider.UI.Components.RegisterSkinnedSurface(view.classicToolbar, "title", { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }); view.classicToolbar:Hide()
+    Raider.UI.Components.ApplyInsetSurface(view.classicToolbar, "toolbar"); view.classicToolbar:Hide()
     Raider.UI.Components.SetSurfaceHorizontalBorders(view.classicToolbar, true, true)
     view.classicToolbar:SetFrameLevel(page:GetFrameLevel())
     view.classicSummary = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontDisableSmall")
@@ -118,9 +117,7 @@ function RaidManagement.CreateChrome(page, callbacks)
     view.lmConfigPanel:SetWidth(340)
     view.lmConfigPanel:SetPoint("TOPLEFT", page, "TOPRIGHT", 0, 0)
     view.lmConfigPanel:SetPoint("BOTTOMLEFT", page, "BOTTOMRIGHT", 0, 0)
-    view.lmConfigPanel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-    view.lmConfigPanel:SetBackdropColor(0.04, 0.04, 0.04, 0.96)
-    view.lmConfigPanel:SetBackdropBorderColor(0.65, 0.5, 0.2, 0.7)
+    Raider.UI.Components.Window.ApplyPanelSurface(view.lmConfigPanel, 0.96)
     view.lmConfigPanel:SetFrameLevel(page:GetFrameLevel() + 12)
     view.lmConfigPanel:Hide()
     view.lmConfigTitle = Raider.UI.Components.CreateLabel(view.lmConfigPanel, nil, "OVERLAY", "GameFontNormalSmall")
@@ -157,9 +154,7 @@ function RaidManagement.CreateChrome(page, callbacks)
     view.reyCoinPanel:SetWidth(150); view.reyCoinPanel:SetHeight(210)
     view.reyCoinPanel:SetPoint("TOPLEFT", page, "TOPRIGHT", 0, 0)
     view.reyCoinPanel:SetFrameLevel(view.lmConfigPanel:GetFrameLevel() + 1)
-    view.reyCoinPanel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    view.reyCoinPanel:SetBackdropColor(0.025, 0.025, 0.022, 0.98)
-    view.reyCoinPanel:SetBackdropBorderColor(0.7, 0.55, 0.23, 0.9)
+    Raider.UI.Components.Window.ApplyPanelSurface(view.reyCoinPanel, 0.98)
     view.reyCoinPanel:EnableMouse(true)
     view.reyCoinPanel:Hide()
     page.reyCoinPanel = view.reyCoinPanel
@@ -773,13 +768,11 @@ function RaidManagement.CreateListRow(parent, index, controller)
     row.srIcon:SetWidth(16); row.srIcon:SetHeight(16); row.srIcon:SetPoint("LEFT", row.srHit, "LEFT", 20, 0); row.srIcon:Hide()
     row.srHit.iconRegion = row.srIcon
     row.srHit:SetScript("OnEnter", OnSoftReserveEnter); row.srHit:SetScript("OnLeave", OnSoftReserveLeave); row.srHit:SetScript("OnClick", OnSoftReserveClick)
-    row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-    row:SetBackdropColor(0, 0, 0, 0); row:SetBackdropBorderColor(0, 0, 0, 0); row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    Raider.UI.Components.RegisterSkinnedSurface(row, "row", { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 })
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    Raider.UI.Components.ApplyInsetSurface(row, "borderedRow")
     row.lootPanel = Raider.UI.Components.CreateContainer(nil, row)
     row.lootPanel:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -21); row.lootPanel:SetWidth(535); row.lootPanel:SetHeight(106)
-    row.lootPanel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    row.lootPanel:SetBackdropColor(0.07, 0.08, 0.07, 0.94); row.lootPanel:SetBackdropBorderColor(0.30, 0.34, 0.30, 1)
+    Raider.UI.Components.ApplyInsetSurface(row.lootPanel, "inset")
     row.actions = Raider.UI.Components.CreateContainer(nil, row.lootPanel)
     row.actions:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 7, -7); row.actions:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -7, -7); row.actions:SetHeight(22)
     row.actionButtons = {}
@@ -1842,8 +1835,8 @@ function RaidManagement.ApplyGroupTileAppearance(panel, header, height, settings
     local text, background, border = settings.raidGroupHeaderTextColor, settings.raidGroupHeaderBackgroundColor, settings.raidGroupBorderColor
     local hoverText = settings.raidGroupHeaderHoverTextColor or text
     header:SetTextColor(unpack(panel.headerHovered and hoverText or text))
-    panel:SetBackdropBorderColor(0, 0, 0, 0)
     local UI = Raider.UI.Components
+    UI.SetInsetBorder(panel, false)
     -- This stock image contains all five empty slots, including their native
     -- transparent centers. A nine-slice outline discards those authored rows.
     if settings.raidGroupEmptySlotTexture == "game" then
@@ -1896,10 +1889,10 @@ local function ApplyGroupSlotAppearance(slot, settings)
     if slot.bootyTransparentSurface~=stockEmpty then UI.SetSurfaceTransparent(slot,stockEmpty) end
     UI.SetAtlasSurface(slot,style)
     if stockEmpty or style then
-        slot.topEdge:Hide();slot.bottomEdge:Hide();slot:SetBackdropBorderColor(0,0,0,0)
+        slot.topEdge:Hide();slot.bottomEdge:Hide();Raider.UI.Components.SetInsetBorder(slot, false)
         if stockEmpty and slot.bootyRowAlpha~=0 then UI.SetRowColor(slot,settings.raidGroupBackgroundColor,0) end
     else
-        slot.topEdge:Show();slot.bottomEdge:Show();slot:SetBackdropBorderColor(0.42,0.42,0.42,1)
+        slot.topEdge:Show();slot.bottomEdge:Show();Raider.UI.Components.SetInsetBorder(slot, true)
         UI.SetAlternatingRowColor(slot,settings.raidGroupBackgroundColor,slot.slotIndex,settings.raidGroupOddLightness)
         if slot.bootyRaidHovered then UI.SetRowColor(slot,settings.raidGroupHoverColor,0.98) end
     end
@@ -2373,7 +2366,7 @@ function RaidManagement.ExpandListRow(row, member, lootMasterMode, requestedHeig
     row:SetHeight(expandedHeight)
     local pressedColor = BootyRaiderDB.raidListPressedColor
     Raider.UI.Components.SetRowColor(row, pressedColor, 0.98)
-    row:SetBackdropBorderColor(0.7, 0.55, 0.15, 0.9)
+    Raider.UI.Components.SetInsetBorder(row, true, true)
     Raider.UI.Components.SetClassicRowShade(row, false, false, true)
     row.lootPanel:Show()
     row.presence[1].value:SetText(member.joinedAt and date("%Y-%m-%d %H:%M:%S",member.joinedAt) or "Not recorded")
@@ -2422,7 +2415,7 @@ function RaidManagement.CollapseListRow(row, visibleIndex, lootMasterMode, rowSt
     row:SetHeight(lootMasterMode and 20 or (tonumber(BootyRaiderDB.raidListRowHeight) or 20))
     local background = BootyRaiderDB.raidListBackgroundColor
     Raider.UI.Components.SetAlternatingRowColor(row, background, visibleIndex, BootyRaiderDB.raidListOddLightness)
-    row:SetBackdropBorderColor(0, 0, 0, 0)
+    Raider.UI.Components.SetInsetBorder(row, false)
     Raider.UI.Components.SetClassicRowShade(row, math.mod(visibleIndex, 2) == 0, false)
     row.lootPanel:Hide()
     return rowStep
@@ -2879,8 +2872,7 @@ end
 function RaidManagement.CreateDragGhost(page)
     local ghost = Raider.UI.Components.CreateContainer(nil, UIParent)
     ghost:SetWidth(300); ghost:SetHeight(20); ghost:EnableMouse(false)
-    ghost:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 9, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-    ghost:SetBackdropColor(0.025, 0.025, 0.025, 0.98); ghost:SetBackdropBorderColor(0.42, 0.42, 0.42, 1)
+    Raider.UI.Components.ApplyInsetSurface(ghost, "dragPreview")
     ghost.topEdge = Raider.UI.Components.CreateTexture(ghost, nil, "BORDER")
     ghost.topEdge:SetPoint("TOPLEFT", ghost, "TOPLEFT", 3, -2); ghost.topEdge:SetPoint("TOPRIGHT", ghost, "TOPRIGHT", -3, -2); ghost.topEdge:SetHeight(1); ghost.topEdge:SetTexture(0.42, 0.42, 0.42, 0.8)
     ghost.bottomEdge = Raider.UI.Components.CreateTexture(ghost, nil, "BORDER")
@@ -2914,7 +2906,7 @@ function RaidManagement.CreateGroupGrid(page)
     local groupIndex
     for groupIndex = 1, 8 do
         local panel = Raider.UI.Components.CreateContainer(nil, page.groupCanvas)
-        panel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } }); panel:SetBackdropColor(0, 0, 0, 0); panel:SetBackdropBorderColor(0, 0, 0, 0)
+        Raider.UI.Components.SetSurfaceTransparent(panel, true)
         panel.headerBackground = Raider.UI.Components.CreateTexture(panel, nil, "BACKGROUND")
         panel.headerBackground:SetPoint("TOPLEFT", panel, "TOPLEFT", 3, -3)
         panel.headerBackground:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -3, -3)
@@ -2930,9 +2922,7 @@ function RaidManagement.CreateGroupGrid(page)
         for slotIndex = 1, 5 do
             local slot = Raider.UI.Components.CreateControl(nil, page.groupCanvas)
             slot:SetHeight(18)
-            slot:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-            slot:SetBackdropColor(0.025, 0.025, 0.025, 0.98); slot:SetBackdropBorderColor(0.42, 0.42, 0.42, 1)
-            Raider.UI.Components.RegisterSkinnedSurface(slot, "row", { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } }, { 0.025, 0.025, 0.025, 0.98 }, { 0.42, 0.42, 0.42, 1 })
+            Raider.UI.Components.ApplyInsetSurface(slot, "slot")
             slot.topEdge = Raider.UI.Components.CreateTexture(slot, nil, "BORDER"); slot.topEdge:SetPoint("TOPLEFT", slot, "TOPLEFT", 3, -2); slot.topEdge:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -3, -2); slot.topEdge:SetHeight(1); slot.topEdge:SetTexture(0.42, 0.42, 0.42, 0.8)
             slot.bottomEdge = Raider.UI.Components.CreateTexture(slot, nil, "BORDER"); slot.bottomEdge:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 3, 2); slot.bottomEdge:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -3, 2); slot.bottomEdge:SetHeight(1); slot.bottomEdge:SetTexture(0, 0, 0, 1)
             slot.name = Raider.UI.Components.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.name:SetPoint("LEFT", slot, "LEFT", 6, 0); slot.name:SetJustifyH("LEFT")
@@ -2961,8 +2951,7 @@ function RaidManagement.CreateMemberMenu(page, runAction, isIgnored)
 
     local menu = Raider.UI.Components.CreateContainer(nil, UIParent)
     menu:SetWidth(132); menu:SetHeight(168);menu:EnableMouse(true)
-    menu:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    menu:SetBackdropColor(0.03, 0.03, 0.06, 0.98); menu:SetBackdropBorderColor(0.55, 0.55, 0.65, 1)
+    Raider.UI.Components.Window.ApplyPanelSurface(menu, 0.98)
     menu.title = Raider.UI.Components.CreateLabel(menu, nil, "OVERLAY", "GameFontNormalSmall")
     menu.title:SetPoint("TOPLEFT", menu, "TOPLEFT", 10, -9); menu.title:SetWidth(112); menu.title:SetJustifyH("LEFT")
     menu.buttons = {}
@@ -2971,12 +2960,9 @@ function RaidManagement.CreateMemberMenu(page, runAction, isIgnored)
     local menuSpecs = { { "New Leader", "leader" }, { "Promote", "assistant" }, { "Loot Master", "lootmaster" }, { "Remove", "remove" }, { "Report", "report" }, { "Ignore Player", "ignore" } }
     local menuIndex
     for menuIndex = 1, table.getn(menuSpecs) do
-        local button = Raider.UI.Components.CreateControl(nil, menu)
-        button:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -24 - ((menuIndex - 1) * 20)); button:SetWidth(116); button:SetHeight(19)
-        button.label = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlight")
-        button.label:SetPoint("LEFT", button, "LEFT", 4, 0); button.label:SetJustifyH("LEFT"); button.label:SetText(menuSpecs[menuIndex][1])
+        local button = Raider.UI.Components.CreateMenuItem(menu, menuSpecs[menuIndex][1], 116, 19)
+        button:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -24 - ((menuIndex - 1) * 20))
         button.action = menuSpecs[menuIndex][2]
-        button:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         button:SetScript("OnClick", function()
             local member,action=menu.member,this.action
             menu:Hide()
@@ -2988,11 +2974,8 @@ function RaidManagement.CreateMemberMenu(page, runAction, isIgnored)
         menu.buttons[menuIndex] = button
     end
 
-    menu.cancel = Raider.UI.Components.CreateControl(nil, menu)
-    menu.cancel:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -144); menu.cancel:SetWidth(116); menu.cancel:SetHeight(19)
-    menu.cancel.label = Raider.UI.Components.CreateLabel(menu.cancel, nil, "OVERLAY", "GameFontHighlight")
-    menu.cancel.label:SetPoint("LEFT", menu.cancel, "LEFT", 4, 0); menu.cancel.label:SetText("Cancel")
-    menu.cancel:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    menu.cancel = Raider.UI.Components.CreateMenuItem(menu, "Cancel", 116, 19)
+    menu.cancel:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -144)
     menu.cancel:SetScript("OnClick", function() menu:Hide() end)
     dismiss:SetScript("OnClick", function() menu:Hide() end)
     menu:SetScript("OnHide", function()
@@ -3492,8 +3475,7 @@ function RaidManagement.CreateGroupSelector(page, getGroupCounts, moveMember, re
 
     local menu = Raider.UI.Components.CreateContainer(nil, page)
     menu:SetWidth(76); menu:SetHeight(164); menu:SetFrameLevel(page:GetFrameLevel() + 40)
-    menu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    menu:SetBackdropColor(0.025, 0.025, 0.025, 0.98); menu:Hide()
+    Raider.UI.Components.Window.ApplyPanelSurface(menu, 0.98); menu:Hide()
     page.groupSelectMenu = menu
     page.groupSelectButtons = {}
 
@@ -4347,8 +4329,7 @@ function RaidManagement.AttachActionHandlers(options)
     local saveDialog = Raider.UI.Components.CreateContainer("BootyRaiderSaveRaidSessionDialog", UIParent)
     saveDialog:SetWidth(340); saveDialog:SetHeight(250); saveDialog:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
     saveDialog:EnableMouse(true)
-    saveDialog:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 16, edgeSize = 16, insets = { left = 6, right = 6, top = 6, bottom = 6 } })
-    saveDialog:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    Raider.UI.Components.ApplyInsetSurface(saveDialog, "dialog")
     if saveDialog.SetClampedToScreen then saveDialog:SetClampedToScreen(true) end
     saveDialog.title = Raider.UI.Components.CreateHeading(saveDialog, "", 1, "gold", "save")
     saveDialog.title:SetPoint("TOPLEFT", saveDialog, "TOPLEFT", 18, -17); saveDialog.title:SetText("Save Raid")
@@ -4528,8 +4509,7 @@ function RaidManagement.AttachActionHandlers(options)
     sessionPrompt = Raider.UI.Components.CreateContainer("BootyRaiderRaidSessionPrompt", UIParent)
     sessionPrompt:SetWidth(390); sessionPrompt:SetHeight(150); sessionPrompt:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
     sessionPrompt:EnableMouse(true)
-    sessionPrompt:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 16, edgeSize = 16, insets = { left = 6, right = 6, top = 6, bottom = 6 } })
-    sessionPrompt:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    Raider.UI.Components.ApplyInsetSurface(sessionPrompt, "dialog")
     if sessionPrompt.SetClampedToScreen then sessionPrompt:SetClampedToScreen(true) end
     local promptTitle = Raider.UI.Components.CreateHeading(sessionPrompt, "", 1, "gold", "raids")
     sessionPrompt.title = promptTitle

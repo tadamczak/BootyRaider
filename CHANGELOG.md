@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1-dev.1 — 2026-12-05
+
+- Share raid panels, dialogs, menu rows and loot window controls with BootyLib.
+
 ## 2.0.0-dev.4 — 2026-12-04
 
 - List only players with an eligible reserve or explicit item-matching exception in named SR rolls and rerolls.

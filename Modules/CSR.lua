@@ -834,11 +834,9 @@ function CSR.Create(host, getEntries, getRules, getRosterData, openRaidStatistic
         else
             local settings = BootyRaiderDB or {}
             local class = node.player and node.player.class or node.class
-            local coordinates = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[string.upper(tostring(class or ""))]
-            if settings.csrShowClassIcon ~= false and coordinates then
+            if settings.csrShowClassIcon ~= false and UI.SetClassIcon(row.classIcon, class) then
                 row.classIcon:ClearAllPoints(); row.classIcon:SetPoint("LEFT", owner, "LEFT", nextX, 0)
-                row.classIcon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
-                row.classIcon:SetTexCoord(unpack(coordinates)); row.classIcon:Show(); nextX = nextX + 20
+                nextX = nextX + 20
             end
         end
         return nextX

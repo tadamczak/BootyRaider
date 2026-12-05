@@ -8,6 +8,7 @@ function Window.Initialize()
 local Raider = BootyRaider
 local Match = Raider.Core and Raider.Core.Compatibility and Raider.Core.Compatibility.Match or string.match
 local RaidService = Raider.Services.Raid
+local UI = Raider.UI.Components
 
 Raider.Modules.MasterLootWindow = Raider.Modules.MasterLootWindow or {}
 local MasterLootWindow = Raider.Modules.MasterLootWindow
@@ -34,14 +35,11 @@ panel:SetMinResize(360, 180); panel:SetMaxResize(600, 600)
 panel:RegisterForDrag("LeftButton")
 panel:SetScript("OnDragStart", function() this:StartMoving() end)
 panel:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
-panel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
-panel:SetBackdropColor(0.02, 0.02, 0.02, 0.96); panel:SetBackdropBorderColor(0.68, 0.54, 0.27, 1)
-Raider.UI.Components.RegisterSkinnedSurface(panel, "panel", { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12, insets = { left = 4, right = 4, top = 4, bottom = 4 } }, { 0.02, 0.02, 0.02, 0.96 }, { 0.68, 0.54, 0.27, 1 })
+UI.Window.ApplyPanelSurface(panel, 0.96, true)
 local panelBorder = Raider.UI.Components.CreateContainer(nil, panel)
 panelBorder:SetAllPoints(panel); panelBorder:EnableMouse(false)
 panelBorder:SetFrameLevel(panel:GetFrameLevel() + 80)
-panelBorder:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
-panelBorder:SetBackdropBorderColor(0.68, 0.54, 0.27, 1)
+UI.Window.ApplyProjectBorder(panelBorder)
 
 local title = Raider.UI.Components.CreateLabel(panel, nil, "OVERLAY", "GameFontNormalSmall")
 title:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, -12); title:SetText("Master Loot")
@@ -55,26 +53,7 @@ close:SetScript("OnClick", function()
 end)
 
 
-local scaleGrip = Raider.UI.Components.CreateControl(nil, panel)
-scaleGrip:SetWidth(12); scaleGrip:SetHeight(12)
-scaleGrip:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 0)
-scaleGrip:SetFrameLevel(panel:GetFrameLevel() + 100)
-scaleGrip.texture = Raider.UI.Components.CreateTexture(scaleGrip, nil, "OVERLAY")
-scaleGrip.texture:SetAllPoints(scaleGrip)
-scaleGrip.texture:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-Raider.UI.Components.RegisterSkinCallback(function(skin)
-    if skin == "classic" then
-        scaleGrip.texture:SetTexture(Raider.UI.Components.ClassicAsset("Icons\\resize.tga"))
-        scaleGrip.texture:SetVertexColor(1, 0.78, 0.24)
-        scaleGrip.texture:ClearAllPoints()
-        scaleGrip.texture:SetPoint("CENTER", scaleGrip, "CENTER", 0, 0)
-        scaleGrip.texture:SetWidth(9); scaleGrip.texture:SetHeight(9)
-    else
-        scaleGrip.texture:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-        scaleGrip.texture:SetVertexColor(1, 1, 1)
-        scaleGrip.texture:ClearAllPoints(); scaleGrip.texture:SetAllPoints(scaleGrip)
-    end
-end)
+local scaleGrip = UI.CreateResizeGrip(panel, 12, 0, 9, 100)
 scaleGrip:SetScript("OnMouseDown", function()
     local left, top = panel:GetLeft(), panel:GetTop()
     panel:ClearAllPoints()
@@ -474,19 +453,7 @@ local extendButton = Raider.UI.Components.CreateButton(panel, nil, "Extend", 80,
 extendButton:SetPoint("RIGHT", finishButton, "LEFT", -6, 0)
 extendButton:SetScript("OnClick", ExtendRoll)
 extendButton:Hide()
-local restoreButton = Raider.UI.Components.CreateControl(nil, panel)
-restoreButton:SetWidth(96); restoreButton:SetHeight(18)
-restoreButton.label = Raider.UI.Components.CreateLabel(restoreButton, nil, "OVERLAY", "GameFontNormalSmall")
-restoreButton.label:SetAllPoints(restoreButton)
-restoreButton.label:SetJustifyH("CENTER"); restoreButton.label:SetJustifyV("MIDDLE")
-restoreButton.label:SetText("Restore rolls")
-restoreButton:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-restoreButton:SetBackdropColor(0.1, 0.1, 0.1, 0.95)
-restoreButton:SetBackdropBorderColor(0.38, 0.38, 0.38, 0.95)
-local restoreHighlight = Raider.UI.Components.CreateTexture(restoreButton, nil, "HIGHLIGHT")
-restoreHighlight:SetAllPoints(restoreButton)
-restoreHighlight:SetTexture(1, 0.72, 0.12, 0.12)
-Raider.UI.Components.AttachGoldHoverBorder(restoreButton, 0.38, 0.38, 0.38, 0.95)
+local restoreButton = UI.CreateButton(panel, nil, "Restore rolls", 96, 18)
 restoreButton:SetPoint("RIGHT", rollTimeLabel, "LEFT", -8, 0)
 restoreButton:SetScript("OnClick", function() if OpenRestoreMenu then OpenRestoreMenu() end end)
 restoreButton:Hide()
@@ -686,8 +653,7 @@ candidateMenu:SetScript("OnHide", function() candidateDismiss:Hide() end)
 candidateMenu:SetMovable(true); candidateMenu:RegisterForDrag("LeftButton")
 candidateMenu:SetScript("OnDragStart", function() this:StartMoving() end)
 candidateMenu:SetScript("OnDragStop", function() this:StopMovingOrSizing(); this.userMoved = true end)
-candidateMenu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
-candidateMenu:SetBackdropColor(0.02, 0.02, 0.02, 0.98); candidateMenu:SetBackdropBorderColor(0.68, 0.54, 0.27, 1)
+UI.Window.ApplyPanelSurface(candidateMenu, 0.98)
 if Stack then Stack.Register(candidateMenu, {owner = panel, kind = "popup", dismiss = candidateDismiss}) end
 local candidateButtons = {}
 local eligibleCandidates = {}
@@ -701,8 +667,7 @@ if Stack then Stack.Register(restorePicker, {owner = panel}) end
 restorePicker:SetMovable(true); restorePicker:RegisterForDrag("LeftButton")
 restorePicker:SetScript("OnDragStart", function() this:StartMoving() end)
 restorePicker:SetScript("OnDragStop", function() this:StopMovingOrSizing(); this.userMoved = true end)
-restorePicker:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
-restorePicker:SetBackdropColor(0.02, 0.02, 0.02, 0.98); restorePicker:SetBackdropBorderColor(0.68, 0.54, 0.27, 1)
+UI.Window.ApplyPanelSurface(restorePicker, 0.98)
 local restoreTitle = Raider.UI.Components.CreateLabel(restorePicker, nil, "OVERLAY", "GameFontNormalSmall")
 restoreTitle:SetPoint("TOPLEFT", restorePicker, "TOPLEFT", 12, -12)
 restoreTitle:SetText("Choose a prior roll only if this is the same corpse")
@@ -782,20 +747,6 @@ local function UpdateRestoreCandidates()
     if table.getn(restoreCandidates) > 0 then restoreButton:Show() else restoreButton:Hide() end
 end
 
-local function CreateRowActionButton(parent, text, width, height)
-    local button = Raider.UI.Components.CreateControl(nil, parent)
-    button:SetWidth(width); button:SetHeight(height)
-    button.label = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontNormalSmall")
-    button.label:SetAllPoints(button)
-    button.label:SetJustifyH("CENTER"); button.label:SetJustifyV("MIDDLE")
-    button.label:SetText(text)
-    local highlight = Raider.UI.Components.CreateTexture(button, nil, "HIGHLIGHT")
-    highlight:SetAllPoints(button)
-    highlight:SetTexture(1, 0.72, 0.12, 0.12)
-    button.highlight = highlight
-    return button
-end
-
 local function FitLiveItemLink(row, rowWidth)
     if not row:IsVisible() or not row.itemHit:IsShown() or not row.roll or row.roll.raidRoll then return end
     local valueWidth = row.valueText:GetStringWidth() + 2
@@ -828,8 +779,7 @@ local groupIndex, memberPosition
 for groupIndex = 1, 8 do
     local groupPanel = Raider.UI.Components.CreateContainer(nil, candidateMenu)
     groupPanel:SetWidth(100); groupPanel:SetHeight(80)
-    groupPanel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-    groupPanel:SetBackdropColor(0.07, 0.07, 0.07, 0.92); groupPanel:SetBackdropBorderColor(0.30, 0.30, 0.30, 0.85)
+    UI.ApplyListSurface(groupPanel, "group")
     local heading = Raider.UI.Components.CreateLabel(candidateMenu, nil, "OVERLAY", "GameFontNormalSmall")
     heading:SetPoint("BOTTOMLEFT", groupPanel, "TOPLEFT", 7, 2); heading:SetText("Group " .. groupIndex)
     groupPanel.heading = heading
@@ -838,16 +788,12 @@ for groupIndex = 1, 8 do
         local button = Raider.UI.Components.CreateControl(nil, groupPanel)
         button:SetWidth(88); button:SetHeight(13)
         button:SetPoint("TOPLEFT", groupPanel, "TOPLEFT", 7, -4 - (memberPosition - 1) * 14)
-        button:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-        button:SetBackdropColor(0.08, 0.08, 0.08, 0.6)
-        button.hover = Raider.UI.Components.CreateTexture(button, nil, "HIGHLIGHT")
-        button.hover:SetAllPoints(button)
-        button.hover:SetTexture(1, 0.78, 0.28, 0.16)
+        UI.ApplyListSurface(button, "menu")
         button.label = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
         button.label:SetPoint("LEFT", button, "LEFT", 3, 0)
         button.label:SetWidth(82); button.label:SetJustifyH("LEFT")
         button:SetScript("OnEnter", function()
-            this:SetBackdropColor(0.25, 0.20, 0.09, 0.9)
+            UI.SetListSurfaceHovered(this, true)
             if this.unavailableReason then
                 Raider.UI.Components.AnchorTooltip(this)
                 GameTooltip:SetText(this.unavailableReason)
@@ -855,7 +801,7 @@ for groupIndex = 1, 8 do
             end
         end)
         button:SetScript("OnLeave", function()
-            this:SetBackdropColor(0.08, 0.08, 0.08, 0.6)
+            UI.SetListSurfaceHovered(this, false)
             GameTooltip:Hide()
         end)
         button:SetScript("OnClick", function()
@@ -1078,17 +1024,14 @@ RefreshResults = function()
             end
             if result.valid == false then row.text:SetTextColor(1, 0.28, 0.28)
             else row.text:SetTextColor(1, 1, 1) end
-            if activeRoll ~= liveRoll and winningResult then row:SetBackdropBorderColor(1, 0.78, 0.2, 1)
-            else row:SetBackdropBorderColor(0, 0, 0, 0) end
+            BootyRaider.UI.Components.SetListSurfaceAccent(row, activeRoll ~= liveRoll and winningResult)
             if activeRoll or liveRoll.source ~= currentLootSession or liveRoll.manual then
                 row.giveButton:Hide()
             else
                 row.giveButton:Show()
-                if result.valid == false or (liveRoll.raidRoll and not liveRoll.awardable) then
-                    row.giveButton:Disable(); row.giveButton:SetAlpha(0.35)
-                    row.giveButton:SetBackdropBorderColor(0.38, 0.38, 0.38, 0.9)
-                    row.giveButton.highlight:SetAlpha(0)
-                else row.giveButton:Enable(); row.giveButton:SetAlpha(1); row.giveButton.highlight:SetAlpha(1) end
+                local enabled = result.valid ~= false and (not liveRoll.raidRoll or liveRoll.awardable)
+                BootyRaider.UI.Components.SetButtonEnabled(row.giveButton, enabled)
+                row.giveButton:SetAlpha(enabled and 1 or 0.35)
             end
             if not activeRoll and not liveRoll.awarded and liveRoll.source == currentLootSession then
                 for _, group in ipairs(liveRoll.tieGroups or {}) do
@@ -1171,9 +1114,7 @@ local function Refresh()
             row.slot = slot; row.historyKey = entry.historyKey
             row.link = slot and GetLootSlotLink(slot) or entry.link
             local awarded = row.historyKey and completedRolls[row.historyKey]
-            if awarded and awarded.awarded then
-                row:SetBackdropBorderColor(1, 0.78, 0.2, 1)
-            else row:SetBackdropBorderColor(0.28, 0.28, 0.28, 0.8) end
+            BootyRaider.UI.Components.SetListSurfaceAccent(row, awarded and awarded.awarded)
             row.winner:ClearAllPoints()
             if awarded then row.winner:SetPoint("RIGHT", row, "RIGHT", -6, 0)
             else row.winner:SetPoint("RIGHT", row.rollButton, "LEFT", -7, 1) end
@@ -1190,8 +1131,7 @@ local function Refresh()
                     and string.find(equipLocation, "Interface\\", 1, true) then manualTexture = equipLocation end
                 if type(manualTexture) ~= "string" then manualTexture = nil end
             end
-            row.icon:SetVertexColor(1, 1, 1, 1)
-            row.icon:SetTexture(texture or manualTexture or (awarded and awarded.icon) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            BootyRaider.UI.Components.SetItemArtwork(row.icon, texture or manualTexture or (awarded and awarded.icon))
             row.name:SetText(entry.manual and entry.link
                 or (slot and ("[" .. (name or "Loot") .. "]" .. ((quantity or 1) > 1 and " x" .. quantity or "")) or ("Awarded: " .. tostring(entry.link))))
             row.nameHit:SetWidth(math.max(1, math.min(row.name:GetWidth(), row.name:GetStringWidth() + 2)))
@@ -1314,8 +1254,7 @@ tracker:SetMinResize(280, 168); tracker:SetMaxResize(500, 340)
 tracker:RegisterForDrag("LeftButton")
 tracker:SetScript("OnDragStart", function() this:StartMoving() end)
 tracker:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
-tracker:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
-tracker:SetBackdropColor(0.02, 0.02, 0.02, 0.96); tracker:SetBackdropBorderColor(0.68, 0.54, 0.27, 1)
+UI.Window.ApplyPanelSurface(tracker, 0.96)
 local trackerTitle = Raider.UI.Components.CreateLabel(tracker, nil, "OVERLAY", "GameFontNormalSmall")
 trackerTitle:SetPoint("TOPLEFT", tracker, "TOPLEFT", 12, -12); trackerTitle:SetWidth(240); trackerTitle:SetJustifyH("LEFT")
 trackerTitle:SetText("Ongoing rolls"); trackerTitle:SetTextColor(1, 0.82, 0.28)
@@ -1350,25 +1289,7 @@ trackerClose:SetPoint("RIGHT", tracker, "TOPRIGHT", -8, -17)
 trackerClose:SetScript("OnClick", function() tracker:Hide() end)
 
 
-local trackerGrip = Raider.UI.Components.CreateControl(nil, tracker)
-trackerGrip:SetWidth(12); trackerGrip:SetHeight(12)
-trackerGrip:SetPoint("BOTTOMRIGHT", tracker, "BOTTOMRIGHT", 0, 0)
-trackerGrip.texture = Raider.UI.Components.CreateTexture(trackerGrip, nil, "OVERLAY")
-trackerGrip.texture:SetAllPoints(trackerGrip)
-trackerGrip.texture:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-Raider.UI.Components.RegisterSkinCallback(function(skin)
-    if skin == "classic" then
-        trackerGrip.texture:SetTexture(Raider.UI.Components.ClassicAsset("Icons\\resize.tga"))
-        trackerGrip.texture:SetVertexColor(1, 0.78, 0.24)
-        trackerGrip.texture:ClearAllPoints()
-        trackerGrip.texture:SetPoint("CENTER", trackerGrip, "CENTER", 0, 0)
-        trackerGrip.texture:SetWidth(9); trackerGrip.texture:SetHeight(9)
-    else
-        trackerGrip.texture:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-        trackerGrip.texture:SetVertexColor(1, 1, 1)
-        trackerGrip.texture:ClearAllPoints(); trackerGrip.texture:SetAllPoints(trackerGrip)
-    end
-end)
+local trackerGrip = UI.CreateResizeGrip(tracker, 12, 0, 9, false)
 trackerGrip:SetScript("OnMouseDown", function()
     local left, top = tracker:GetLeft(), tracker:GetTop()
     tracker:ClearAllPoints()
@@ -1390,9 +1311,7 @@ for trackerIndex = 1, MAX_LIVE_ROWS do
     local row = Raider.UI.Components.CreateContainer(nil, tracker)
     row:SetPoint("TOPLEFT", tracker, "TOPLEFT", 12, -78 - (trackerIndex - 1) * 23)
     row:SetWidth(276); row:SetHeight(21)
-    row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
-    row:SetBackdropColor(0.08, 0.08, 0.08, 0.8)
-    row:SetBackdropBorderColor(1, 0.78, 0.2, 1)
+    UI.ApplyListSurface(row, "outlined")
     row.text = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.text:SetPoint("LEFT", row, "LEFT", 5, 0); row.text:SetPoint("RIGHT", row, "RIGHT", -5, 0)
     row.text:SetJustifyH("LEFT")
@@ -1408,7 +1327,7 @@ RefreshTracker = function()
     if not tracker:IsShown() then return end
     local roll = activeRoll or lastRoll
     if not roll then tracker:Hide(); return end
-    trackerItemIcon:SetTexture(roll.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+    UI.SetItemArtwork(trackerItemIcon, roll.icon)
     trackerItem.text:SetText(roll.link)
     trackerItem:SetWidth(math.max(1, math.min(tracker:GetWidth() - 62, trackerItem.text:GetStringWidth() + 2)))
     trackerStatus:SetText(activeRoll and ("Current roll - Remaining time: " .. math.max(0, roll.lastRemaining or DEFAULT_ROLL_SECONDS) .. "s.") or "Current roll")
@@ -1736,8 +1655,7 @@ for index = 1, MAX_ROWS do
     row:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -2 - (index - 1) * ROW_HEIGHT)
     row:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -2 - (index - 1) * ROW_HEIGHT)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 8, edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-    row:SetBackdropColor(0.08, 0.08, 0.08, 0.85); row:SetBackdropBorderColor(0.28, 0.28, 0.28, 0.8)
+    UI.ApplyListSurface(row, "interactive")
     row.icon = Raider.UI.Components.CreateTexture(row, nil, "ARTWORK")
     row.icon:SetWidth(17); row.icon:SetHeight(17); row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
     row.name = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1769,16 +1687,15 @@ for index = 1, MAX_ROWS do
     row.historyIndicator = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontNormalSmall")
     row.historyIndicator:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
     row.historyIndicator:SetWidth(10); row.historyIndicator:SetJustifyH("CENTER")
-    row.raidButton = CreateRowActionButton(row, "RR", 24, 18)
+    row.raidButton = UI.CreateMenuItem(row, "RR", 24, 18, true)
     row.raidButton:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -3, 2)
-    row.rollButton = CreateRowActionButton(row, "", 20, 18)
+    row.rollButton = UI.CreateMenuItem(row, "", 20, 18, true)
     row.rollButton:SetPoint("RIGHT", row.raidButton, "LEFT", -4, 0)
     row.rollButton.icon = Raider.UI.Components.CreateTexture(row.rollButton, nil, "ARTWORK")
     row.rollButton.icon:SetWidth(13)
     row.rollButton.icon:SetHeight(13)
     row.rollButton.icon:SetPoint("CENTER", row.rollButton, "CENTER", 0, 0)
-    row.rollButton.icon:SetTexture(ROLL_ICON_PATH)
-    row.rollButton.icon:SetTexCoord(0.11, 0.89, 0.11, 0.89)
+    UI.SetTextureSource(row.rollButton.icon, ROLL_ICON_PATH, 0.11, 0.89, 0.11, 0.89)
     row.rollButton.stopIcon = Raider.UI.Components.CreateLabel(row.rollButton, nil, "OVERLAY", "GameFontNormal")
     row.rollButton.stopIcon:SetPoint("CENTER", row.rollButton, "CENTER", 0, 0)
     row.rollButton.stopIcon:SetText("O")
@@ -1795,7 +1712,7 @@ for index = 1, MAX_ROWS do
     row.winner:SetWidth(112)
     row.winner:SetJustifyH("RIGHT"); row.winner:SetJustifyV("MIDDLE")
     row.rewardIcon = Raider.UI.Components.CreateTexture(row, nil, "OVERLAY")
-    row.rewardIcon:SetTexture("Interface\\Icons\\INV_Box_01")
+    UI.SetItemArtwork(row.rewardIcon, "Interface\\Icons\\INV_Box_01")
     row.rewardIcon:SetWidth(15); row.rewardIcon:SetHeight(15)
     row.rewardIcon:SetPoint("RIGHT", row.winner, "LEFT", -3, 0)
     row.rewardIcon:Hide()
@@ -1811,10 +1728,10 @@ for index = 1, MAX_ROWS do
     end)
     row:SetScript("OnClick", RowClick)
     row:SetScript("OnEnter", function()
-        this:SetBackdropColor(0.1, 0.1, 0.1, 0.9)
+        UI.SetListSurfaceHovered(this, true)
     end)
     row:SetScript("OnLeave", function()
-        this:SetBackdropColor(0.08, 0.08, 0.08, 0.85)
+        UI.SetListSurfaceHovered(this, false)
         GameTooltip:Hide()
     end)
     row:Hide()
@@ -1825,8 +1742,7 @@ for index = 1, MAX_RESULT_ROWS do
     local row = Raider.UI.Components.CreateControl(nil, scrollContent)
     row:SetHeight(21)
     row:SetWidth(scrollContent:GetWidth() - 6)
-    row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-    row:SetBackdropColor(0.08, 0.08, 0.08, 0.8)
+    UI.ApplyListSurface(row, "flat")
     row.text = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.text:SetPoint("LEFT", row, "LEFT", 5, 0); row.text:SetPoint("RIGHT", row, "RIGHT", -5, 0); row.text:SetJustifyH("LEFT")
     row:SetScript("OnClick", function()
@@ -1837,9 +1753,9 @@ for index = 1, MAX_RESULT_ROWS do
         firstResult = 1; RefreshResults()
     end)
     row:SetScript("OnEnter", function()
-        this:SetBackdropColor(0.16, 0.14, 0.08, 0.95)
+        UI.SetListSurfaceHovered(this, true)
     end)
-    row:SetScript("OnLeave", function() this:SetBackdropColor(0.08, 0.08, 0.08, 0.8) end)
+    row:SetScript("OnLeave", function() UI.SetListSurfaceHovered(this, false) end)
     row:Hide(); resultRows[index] = row
 end
 
@@ -1848,15 +1764,13 @@ for index = 1, MAX_LIVE_ROWS do
     row.FitItemLink = FitLiveItemLink
     row:SetHeight(21); row:SetWidth(scrollContent:GetWidth() - 3)
     row:SetPoint("TOPLEFT", liveHeader, "BOTTOMLEFT", 0, -3 - (index - 1) * 23)
-    row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
-    row:SetBackdropColor(0.08, 0.08, 0.08, 0.8)
-    row:SetBackdropBorderColor(0, 0, 0, 0)
+    UI.ApplyListSurface(row, "selectable")
     row:SetScript("OnEnter", function()
         if this.roll and not activeRoll and not this.roll.awarded and this.result and this.result.valid ~= false then
-            this:SetBackdropColor(0.16, 0.14, 0.08, 0.95)
+            UI.SetListSurfaceHovered(this, true)
         end
     end)
-    row:SetScript("OnLeave", function() this:SetBackdropColor(0.08, 0.08, 0.08, 0.8) end)
+    row:SetScript("OnLeave", function() UI.SetListSurfaceHovered(this, false) end)
     row:SetScript("OnClick", function()
         local roll, result = this.roll, this.result
         if not roll or activeRoll or roll.awarded or not result or result.valid == false then return end
@@ -1881,11 +1795,7 @@ for index = 1, MAX_LIVE_ROWS do
     row.itemHit:Hide()
     row.valueText = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.valueText:Hide()
-    row.giveButton = CreateRowActionButton(row, "Give loot", 78, 16)
-    row.giveButton:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-    row.giveButton:SetBackdropColor(0.14, 0.12, 0.08, 0.95)
-    row.giveButton:SetBackdropBorderColor(0.38, 0.38, 0.38, 0.9)
-    Raider.UI.Components.AttachGoldHoverBorder(row.giveButton, 0.38, 0.38, 0.38, 0.9)
+    row.giveButton = UI.CreateButton(row, nil, "Give loot", 78, 16)
     row.giveButton:SetPoint("RIGHT", row, "RIGHT", -5, -1)
     row.giveButton:SetScript("OnClick", function()
         local result = this:GetParent()
@@ -1956,8 +1866,7 @@ if Stack then Stack.Register(historyDialog, {owner = RaidWindowOwner}) end
 historyDialog:SetMovable(true); historyDialog:RegisterForDrag("LeftButton")
 historyDialog:SetScript("OnDragStart", function() this:StartMoving() end)
 historyDialog:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
-historyDialog:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 12, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
-historyDialog:SetBackdropColor(0.02, 0.02, 0.02, 0.98); historyDialog:SetBackdropBorderColor(0.68, 0.54, 0.27, 1)
+UI.Window.ApplyPanelSurface(historyDialog, 0.98)
 local historyDialogTitle = Raider.UI.Components.CreateLabel(historyDialog, nil, "OVERLAY", "GameFontNormalSmall")
 historyDialogTitle:SetPoint("TOPLEFT", historyDialog, "TOPLEFT", 14, -12)
 historyDialogTitle:SetWidth(355); historyDialogTitle:SetJustifyH("LEFT")
