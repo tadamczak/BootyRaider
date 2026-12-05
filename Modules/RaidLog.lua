@@ -1,5 +1,5 @@
 local Raider = BootyRaider
-local UI = Raider.UI.Components
+local UI = Raider.UI.ComponentsAPI
 local Log = {}
 Raider.Modules.RaidLog = Log
 local serial = 0

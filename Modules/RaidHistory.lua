@@ -2,7 +2,7 @@ local Raider = BootyRaider
 
 Raider.Modules.RaidManagement = Raider.Modules.RaidManagement or {}
 local RaidManagement = Raider.Modules.RaidManagement
-local UI=Raider.UI.Components
+local UI=Raider.UI.ComponentsAPI
 local function ShortRaid(name) return Raider.Services.RaidRes.ShortRaidName(name) end
 local function Stamp(value) return value and date("%Y-%m-%d %H:%M",value) or "Not saved yet" end
 
@@ -159,7 +159,7 @@ local function Cell(label, parent, x, width, text)
     if label.SetWordWrap then label:SetWordWrap(true) end
     if label.SetNonSpaceWrap then label:SetNonSpaceWrap(true) end
     label:SetText(text); label:Show()
-    return Raider.UI.Components.MeasureTextHeight(label, width, true) + 10
+    return Raider.UI.ComponentsAPI.MeasureTextHeight(label, width, true) + 10
 end
 
 local function SnapshotStatus(info)
@@ -220,7 +220,7 @@ local function MeasureHistory(width, controls)
                 Cell(button.author,button,dataWidth-authorWidth-statusWidth,authorWidth,info.lastAuthor or "Unknown"),
                 Cell(button.status,button,dataWidth-statusWidth,statusWidth,SnapshotStatus(info)))
             button:SetHeight(height); button:Show()
-            Raider.UI.Components.StyleSelectableTableRow(button, math.mod(index, 2) == 0, page.selectedRaidHistoryId == snapshot.id)
+            Raider.UI.ComponentsAPI.StyleSelectableTableRow(button, math.mod(index, 2) == 0, page.selectedRaidHistoryId == snapshot.id)
             if not button.bootySnapshotTooltip then
                 button.bootySnapshotTooltip=true
                 UI.AttachTooltip(button,function() return button.status:GetText() end,function()
@@ -230,7 +230,7 @@ local function MeasureHistory(width, controls)
                     return "A saved copy of the raid. Load it to continue the session."
                 end)
             end
-            Raider.UI.Components.SetAlternatingRowColor(button, nil, index)
+            Raider.UI.ComponentsAPI.SetAlternatingRowColor(button, nil, index)
             load:SetWidth(24); load:SetHeight(24); deleteButton:SetWidth(24); deleteButton:SetHeight(24)
             load:ClearAllPoints(); load:SetPoint("LEFT", button, "RIGHT", 4, 0); load:Show()
             if edit then
@@ -239,7 +239,7 @@ local function MeasureHistory(width, controls)
             end
             if log then
                 log:SetWidth(24); log:SetHeight(24); log:ClearAllPoints(); log:SetPoint("LEFT", canEdit and edit or load, "RIGHT", 2, 0)
-                Raider.UI.Components.SetButtonEnabled(log,snapshot.syncRaidId~=nil);log:Show()
+                Raider.UI.ComponentsAPI.SetButtonEnabled(log,snapshot.syncRaidId~=nil);log:Show()
             end
             button.sync:ClearAllPoints();button.sync:SetPoint("LEFT",log or canEdit and edit or load,"RIGHT",2,0);button.sync:Show()
             UI.SetButtonEnabled(button.sync,snapshot.syncRaidId~=nil and canEdit);SyncButtonState(button.sync,api and api.IsRaidSyncEnabled(snapshot.syncRaidId) and snapshot.syncRaidId~=nil)
@@ -253,7 +253,7 @@ end
 function RaidManagement.ShowRaidHistoryControls(page, controls, canStartRaid)
     if page.convertRaidButton then page.convertRaidButton:Hide() end
     page.syncHistoryControls=controls;controls.canStartRaid=canStartRaid
-    local fullWidth = math.max(1, Raider.UI.Components.GetFrameSpan(page) - 16)
+    local fullWidth = math.max(1, Raider.UI.ComponentsAPI.GetFrameSpan(page) - 16)
     local width = fullWidth
     local rightInset = 8 + fullWidth - width
     local buttonWidth = math.min(110, width)
@@ -304,13 +304,13 @@ function RaidManagement.ShowRaidHistoryControls(page, controls, canStartRaid)
     actionY=ActiveSessions(page,controls,width,actionY)
     controls.historyTitle:ClearAllPoints(); controls.historyTitle:SetPoint("TOPLEFT", page, "TOPLEFT", 8, actionY - 38); controls.historyTitle:Show()
     local snapshots = page.getRaidHistory and page.getRaidHistory() or {}; page.raidHistorySnapshots = snapshots
-    if not Raider.UI.Components.ApplySelectionListStyle(controls.historyButtons, snapshots, page.selectedRaidHistoryId, controls.loadRaid) then page.selectedRaidHistoryId = nil end
+    if not Raider.UI.ComponentsAPI.ApplySelectionListStyle(controls.historyButtons, snapshots, page.selectedRaidHistoryId, controls.loadRaid) then page.selectedRaidHistoryId = nil end
     controls.historyPage = page; controls.historyActionY = actionY
     page.raidHistoryHeaderY = actionY - 62
     page.raidHistoryRowsY = actionY - 82
-    local _, pageHeight = Raider.UI.Components.GetFrameSpan(page)
+    local _, pageHeight = Raider.UI.ComponentsAPI.GetFrameSpan(page)
     local viewportHeight = math.max(1, pageHeight + actionY - 82 - 8)
-    local contentWidth, contentHeight, overflow, maximum = Raider.UI.Components.ResolveScrollLayout(width, viewportHeight, 20, MeasureHistory, controls)
+    local contentWidth, contentHeight, overflow, maximum = Raider.UI.ComponentsAPI.ResolveScrollLayout(width, viewportHeight, 20, MeasureHistory, controls)
     controls.historyScroll:ClearAllPoints()
     controls.historyScroll:SetPoint("TOPLEFT", page, "TOPLEFT", 8, actionY - 82)
     controls.historyScroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -rightInset - (overflow and 20 or 0), 8)
@@ -324,7 +324,7 @@ function RaidManagement.ShowRaidHistoryControls(page, controls, canStartRaid)
         bar:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -rightInset, 24)
     end
     if controls.historyScroll.UpdateScrollChildRect then controls.historyScroll:UpdateScrollChildRect() end
-    Raider.UI.Components.ApplyScrollRange(controls.historyScroll, bar, maximum)
+    Raider.UI.ComponentsAPI.ApplyScrollRange(controls.historyScroll, bar, maximum)
     controls.historyScroll.bootyScrollGutter = overflow and 20 or 0
     if table.getn(snapshots) == 0 then
         controls.historyEmpty:ClearAllPoints(); controls.historyEmpty:SetPoint("TOPLEFT", page, "TOPLEFT", 8, actionY - 86); controls.historyEmpty:Show()

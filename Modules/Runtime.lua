@@ -1,5 +1,5 @@
 local Raider = BootyRaider
-local UI = Raider.UI.Components
+local UI = Raider.UI.ComponentsAPI
 local Runtime = {views = {}, historicalLoaded = false}
 Raider.Runtime = Runtime
 local function CleanupMessage(value, fallback)

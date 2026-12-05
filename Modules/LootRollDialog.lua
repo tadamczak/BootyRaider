@@ -4,7 +4,7 @@ Raider.Modules.LootRollDialog = Dialog
 
 -- One lazy, compact dialog; its type and player selections are transient.
 function Dialog.Create(options)
-    local UI = Raider.UI.Components
+    local UI = Raider.UI.ComponentsAPI
     local frame = UI.Window.CreateProjectConfirmation("BootyRaiderNewRoll", "New Roll", "Start Roll", "dice", {modal=false})
     if UI.WindowStack then
         UI.WindowStack.SetOwner(frame, function()

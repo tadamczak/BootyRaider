@@ -14,7 +14,7 @@ local buttonArtwork = {
 -- native hit area excludes right30/bottom45 and the tabs sit at bottom47.
 -- Keep the Raider body inside that visible panel rather than filling the canvas.
 function NativeRaidTab.GetContentRect(owner, toolbarHeight, showHeader)
-    local width, height = Raider.UI.Components.GetFrameSpan(owner)
+    local width, height = Raider.UI.ComponentsAPI.GetFrameSpan(owner)
     -- Stock group bodies start at70, with their14px label above the body.
     -- Include that label in the viewport so it is not clipped by ScrollFrame.
     local top = math.max(showHeader == false and 70 or contentTop, headerTop + (toolbarHeight or 0) - 3)
@@ -23,7 +23,7 @@ end
 
 -- Blizzard_RaidUI.xml places three 90x21 actions at 71,-37, with 2px gaps.
 function NativeRaidTab.GetHeaderRect(owner)
-    local width = Raider.UI.Components.GetFrameSpan(owner)
+    local width = Raider.UI.ComponentsAPI.GetFrameSpan(owner)
     return math.max(1, width - headerLeft - headerRight), headerLeft, headerTop, headerRight
 end
 
@@ -31,7 +31,7 @@ end
 -- name. Keep its tab/header selection, replacing only the Raid body.
 function NativeRaidTab.Create(options)
     options = options or {}
-    local UI = Raider.UI.Components
+    local UI = Raider.UI.ComponentsAPI
     local service = options.service or Raider.Services.RaidTab
     local controller = {}
     local panel, groupHost, groups, inviteDialog

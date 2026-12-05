@@ -1,5 +1,5 @@
 local Raider = BootyRaider
-local UI = Raider.UI.Components
+local UI = Raider.UI.ComponentsAPI
 local Management = Raider.Modules.RaidManagement
 
 local function Dialog(name, title, page)

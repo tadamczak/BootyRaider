@@ -1,5 +1,5 @@
 local Raider = BootyRaider
-local UI = Raider.UI.Components
+local UI = Raider.UI.ComponentsAPI
 
 Raider.Modules = Raider.Modules or {}
 local RaidStatistics = {}
@@ -74,7 +74,7 @@ local function OnItemsClick()
 end
 
 local function OnDirectItemEnter()
-    if this.itemId then Raider.UI.Components.ShowItemTooltip(this)
+    if this.itemId then Raider.UI.ComponentsAPI.ShowItemTooltip(this)
     elseif this.itemName then UI.AnchorTooltip(this);GameTooltip:SetText(this.itemName);GameTooltip:Show() end
 end
 
@@ -84,7 +84,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
     local controller = { page = page, getEntries = getEntries, deleteEntry = deleteEntry, updateEntry = updateEntry, selectedHistoryIds = {}, raidButtons = {}, rows = {}, filteredEntries = {}, selectedRaids = {}, visibleHistoryIds = {}, availableHistoryIds = {}, modelDirty = true, summaryDirty = true, emptySummary = { players = {} } }
     page.statisticsController = controller
     host.statisticsController = controller
-    controller.itemDialog = Raider.UI.Components.CreateItemListDialog("BootyRaiderRaidStatisticsItems",{
+    controller.itemDialog = Raider.UI.ComponentsAPI.CreateItemListDialog("BootyRaiderRaidStatisticsItems",{
         getSize=function(kind)
             local sizes=Raider.Database.Ensure().raidStatsItemWindowSizes
             local size=type(sizes)=="table" and sizes[kind]
@@ -99,35 +99,35 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
             size.width=width;size.height=height
         end,
     })
-    controller.title = Raider.UI.Components.CreateHeading(page, "", 1, "gold", "raid_stats"); controller.title:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -10); controller.title:SetText("Raid Statistics")
+    controller.title = Raider.UI.ComponentsAPI.CreateHeading(page, "", 1, "gold", "raid_stats"); controller.title:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -10); controller.title:SetText("Raid Statistics")
     local raidNames = Raider.Services.RaidStatistics.GetRaidNames(); local raidNameIndex
     for raidNameIndex = 1, table.getn(raidNames) do controller.selectedRaids[raidNames[raidNameIndex]] = true end
-    controller.filterPanel = Raider.UI.Components.CreateContainer(nil, page); controller.filterPanel:SetPoint("TOPLEFT", page, "TOPLEFT", 2, -40); controller.filterPanel:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, -40); controller.filterPanel:SetHeight(66)
-    Raider.UI.Components.ApplyInsetSurface(controller.filterPanel, "filter")
-    controller.filterTitle = Raider.UI.Components.CreateLabel(controller.filterPanel, nil, "OVERLAY", "GameFontNormalSmall"); controller.filterTitle:SetPoint("TOPLEFT", controller.filterPanel, "TOPLEFT", 10, -8); controller.filterTitle:SetText("Filters")
-    Raider.UI.Components.SetHeadingIcon(controller.filterTitle,"list")
-    controller.raidFilter = Raider.UI.Components.CreateDropdownButton(controller.filterPanel, nil, "Raid", 140); controller.raidFilter:SetPoint("TOPLEFT", controller.filterPanel, "TOPLEFT", 62, -6)
-    controller.raidPanel = Raider.UI.Components.CreateDropdownPanel(controller.filterPanel, controller.raidFilter, 190, 178, 20)
+    controller.filterPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, page); controller.filterPanel:SetPoint("TOPLEFT", page, "TOPLEFT", 2, -40); controller.filterPanel:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, -40); controller.filterPanel:SetHeight(66)
+    Raider.UI.ComponentsAPI.ApplyInsetSurface(controller.filterPanel, "filter")
+    controller.filterTitle = Raider.UI.ComponentsAPI.CreateLabel(controller.filterPanel, nil, "OVERLAY", "GameFontNormalSmall"); controller.filterTitle:SetPoint("TOPLEFT", controller.filterPanel, "TOPLEFT", 10, -8); controller.filterTitle:SetText("Filters")
+    Raider.UI.ComponentsAPI.SetHeadingIcon(controller.filterTitle,"list")
+    controller.raidFilter = Raider.UI.ComponentsAPI.CreateDropdownButton(controller.filterPanel, nil, "Raid", 140); controller.raidFilter:SetPoint("TOPLEFT", controller.filterPanel, "TOPLEFT", 62, -6)
+    controller.raidPanel = Raider.UI.ComponentsAPI.CreateDropdownPanel(controller.filterPanel, controller.raidFilter, 190, 178, 20)
     controller.raidDismiss = controller.raidPanel.dismiss
     controller.raidFilter:SetScript("OnClick", function() if controller.raidPanel:IsVisible() then controller.raidPanel:Hide() else controller.datePicker:Hide();controller.raidPanel:Show() end end)
     UI.FilterPanel.Refresh(controller.raidPanel,raidNames,controller.selectedRaids,function() controller:Refresh() end,true,true)
     controller.raidChecks=controller.raidPanel.options
-    controller.listTitle = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontNormal"); controller.listTitle:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -120); controller.listTitle:SetText("Raids")
-    Raider.UI.Components.SetHeadingIcon(controller.listTitle,"archive")
-    controller.historyToggle = Raider.UI.Components.CreateButton(page, nil, "", 18, 18)
-    Raider.UI.Components.SetClassicButtonCompact(controller.historyToggle, true); Raider.UI.Components.AttachGoldHoverBorder(controller.historyToggle, 0.35, 0.35, 0.35, 1)
+    controller.listTitle = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormal"); controller.listTitle:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -120); controller.listTitle:SetText("Raids")
+    Raider.UI.ComponentsAPI.SetHeadingIcon(controller.listTitle,"archive")
+    controller.historyToggle = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 18, 18)
+    Raider.UI.ComponentsAPI.SetClassicButtonCompact(controller.historyToggle, true); Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controller.historyToggle, 0.35, 0.35, 0.35, 1)
     UI.SetChevronButtonIcon(controller.historyToggle,"left",11)
-    Raider.UI.Components.AttachTooltip(controller.historyToggle, "Saved raids", "Collapse or restore the saved raid list.")
+    Raider.UI.ComponentsAPI.AttachTooltip(controller.historyToggle, "Saved raids", "Collapse or restore the saved raid list.")
     controller.historyToggle:SetScript("OnClick", function() controller.historyCollapsed = not controller.historyCollapsed; controller:Render() end)
     controller.historyHeaders = {}
     for index, text in ipairs({"Raid ID", "Raid Type", "Time"}) do
-        controller.historyHeaders[index] = Raider.UI.Components.CreateColumnLabel(page, text, "gold")
+        controller.historyHeaders[index] = Raider.UI.ComponentsAPI.CreateColumnLabel(page, text, "gold")
         controller.historyHeaders[index]:SetJustifyH("LEFT")
     end
-    controller.fromLabel = Raider.UI.Components.CreateLabel(controller.filterPanel, nil, "OVERLAY", "GameFontHighlightSmall"); controller.fromLabel:SetPoint("TOPLEFT", controller.filterPanel, "TOPLEFT", 10, -38); controller.fromLabel:SetText("From")
-    controller.fromDate = Raider.UI.Components.CreateFramedEditBox(controller.filterPanel, nil, 80); controller.fromDate:SetPoint("TOPLEFT", controller.filterPanel, "TOPLEFT", 48, -33); controller.fromDate:SetMaxLetters(10); controller.fromDate:EnableKeyboard(false)
-    controller.datePicker = Raider.UI.Components.CreateDatePicker("BootyRaiderRaidStatisticsDatePicker")
-    controller.dateDismiss = Raider.UI.Components.CreateControl(nil, UIParent); controller.dateDismiss:SetAllPoints(UIParent); controller.dateDismiss:Hide()
+    controller.fromLabel = Raider.UI.ComponentsAPI.CreateLabel(controller.filterPanel, nil, "OVERLAY", "GameFontHighlightSmall"); controller.fromLabel:SetPoint("TOPLEFT", controller.filterPanel, "TOPLEFT", 10, -38); controller.fromLabel:SetText("From")
+    controller.fromDate = Raider.UI.ComponentsAPI.CreateFramedEditBox(controller.filterPanel, nil, 80); controller.fromDate:SetPoint("TOPLEFT", controller.filterPanel, "TOPLEFT", 48, -33); controller.fromDate:SetMaxLetters(10); controller.fromDate:EnableKeyboard(false)
+    controller.datePicker = Raider.UI.ComponentsAPI.CreateDatePicker("BootyRaiderRaidStatisticsDatePicker")
+    controller.dateDismiss = Raider.UI.ComponentsAPI.CreateControl(nil, UIParent); controller.dateDismiss:SetAllPoints(UIParent); controller.dateDismiss:Hide()
     if UI.WindowStack then
         UI.WindowStack.Register(controller.datePicker, {owner = page, dismiss = controller.dateDismiss})
     end
@@ -141,20 +141,20 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
     controller.dateDismiss:SetScript("OnClick", CloseDatePicker)
     local datePickerOnHide = controller.datePicker:GetScript("OnHide")
     controller.datePicker:SetScript("OnHide", function() if datePickerOnHide then datePickerOnHide() end; controller.dateDismiss:Hide() end)
-    controller.fromPicker = Raider.UI.Components.CreateIconButton(controller.filterPanel, nil, "Interface\\Icons\\INV_Misc_PocketWatch_01", 20, 2); controller.fromPicker:SetPoint("LEFT", controller.fromDate, "RIGHT", 2, 0)
+    controller.fromPicker = Raider.UI.ComponentsAPI.CreateIconButton(controller.filterPanel, nil, "Interface\\Icons\\INV_Misc_PocketWatch_01", 20, 2); controller.fromPicker:SetPoint("LEFT", controller.fromDate, "RIGHT", 2, 0)
     controller.fromPicker:SetScript("OnClick", function() ToggleDatePicker(this, controller.fromDate) end)
-    controller.toLabel = Raider.UI.Components.CreateLabel(controller.filterPanel, nil, "OVERLAY", "GameFontHighlightSmall"); controller.toLabel:SetPoint("LEFT", controller.fromPicker, "RIGHT", 7, 0); controller.toLabel:SetText("To")
-    controller.toDate = Raider.UI.Components.CreateFramedEditBox(controller.filterPanel, nil, 80); controller.toDate:SetPoint("LEFT", controller.toLabel, "RIGHT", 7, 0); controller.toDate:SetMaxLetters(10); controller.toDate:EnableKeyboard(false)
-    controller.toPicker = Raider.UI.Components.CreateIconButton(controller.filterPanel, nil, "Interface\\Icons\\INV_Misc_PocketWatch_01", 20, 2); controller.toPicker:SetPoint("LEFT", controller.toDate, "RIGHT", 2, 0)
+    controller.toLabel = Raider.UI.ComponentsAPI.CreateLabel(controller.filterPanel, nil, "OVERLAY", "GameFontHighlightSmall"); controller.toLabel:SetPoint("LEFT", controller.fromPicker, "RIGHT", 7, 0); controller.toLabel:SetText("To")
+    controller.toDate = Raider.UI.ComponentsAPI.CreateFramedEditBox(controller.filterPanel, nil, 80); controller.toDate:SetPoint("LEFT", controller.toLabel, "RIGHT", 7, 0); controller.toDate:SetMaxLetters(10); controller.toDate:EnableKeyboard(false)
+    controller.toPicker = Raider.UI.ComponentsAPI.CreateIconButton(controller.filterPanel, nil, "Interface\\Icons\\INV_Misc_PocketWatch_01", 20, 2); controller.toPicker:SetPoint("LEFT", controller.toDate, "RIGHT", 2, 0)
     controller.toPicker:SetScript("OnClick", function() ToggleDatePicker(this, controller.toDate) end)
-    controller.searchLabel = Raider.UI.Components.CreateLabel(controller.filterPanel, nil, "OVERLAY", "GameFontHighlightSmall"); controller.searchLabel:SetPoint("LEFT", controller.raidFilter, "RIGHT", 14, 0); controller.searchLabel:SetText("Search")
-    controller.search = Raider.UI.Components.CreateFramedEditBox(controller.filterPanel, nil, 160); controller.search:SetPoint("LEFT", controller.searchLabel, "RIGHT", 6, 0); controller.search:SetScript("OnTextChanged", function() controller:Refresh() end);Raider.UI.Components.AttachPlaceholder(controller.search,"Search...");controller.searchLabel:SetText("");controller.searchLabel:Hide()
+    controller.searchLabel = Raider.UI.ComponentsAPI.CreateLabel(controller.filterPanel, nil, "OVERLAY", "GameFontHighlightSmall"); controller.searchLabel:SetPoint("LEFT", controller.raidFilter, "RIGHT", 14, 0); controller.searchLabel:SetText("Search")
+    controller.search = Raider.UI.ComponentsAPI.CreateFramedEditBox(controller.filterPanel, nil, 160); controller.search:SetPoint("LEFT", controller.searchLabel, "RIGHT", 6, 0); controller.search:SetScript("OnTextChanged", function() controller:Refresh() end);Raider.UI.ComponentsAPI.AttachPlaceholder(controller.search,"Search...");controller.searchLabel:SetText("");controller.searchLabel:Hide()
     controller.fromDate:SetScript("OnMouseDown", function() ToggleDatePicker(this, controller.fromDate) end); controller.toDate:SetScript("OnMouseDown", function() ToggleDatePicker(this, controller.toDate) end)
-    Raider.UI.Components.AttachTooltip(controller.fromDate, "From date", "Optional date in YYYY-MM-DD format."); Raider.UI.Components.AttachTooltip(controller.toDate, "To date", "Optional date in YYYY-MM-DD format.")
-    Raider.UI.Components.AttachTooltip(controller.fromPicker, "Choose From date", "Open the calendar."); Raider.UI.Components.AttachTooltip(controller.toPicker, "Choose To date", "Open the calendar.")
-    controller.filterStatus = Raider.UI.Components.CreateHeading(page, "", 1, "gold", "raid_stats"); controller.filterStatus:SetPoint("TOPLEFT", page, "TOPLEFT", 260, -120); controller.filterStatus:SetPoint("TOPRIGHT", page, "TOPRIGHT", -72, -120); controller.filterStatus:SetJustifyH("LEFT")
-    controller.headerRemove = Raider.UI.Components.CreateDeleteButton(page, nil, 22, 2); controller.headerRemove:SetPoint("TOPRIGHT", page, "TOPRIGHT", -6, -115); controller.headerRemove.statisticsController = controller; Raider.UI.Components.AttachGoldHoverBorder(controller.headerRemove, 0.35, 0.35, 0.35, 1); Raider.UI.Components.AttachTooltip(controller.headerRemove, "Remove raid", "Remove the selected raid from Raid Statistics and CSR history."); controller.headerRemove:Hide()
-    controller.headerEdit = Raider.UI.Components.CreateGoldToolbarButton(page, "fix"); controller.headerEdit:SetPoint("RIGHT", controller.headerRemove, "LEFT", -5, 0); controller.headerEdit.statisticsController = controller; Raider.UI.Components.AttachGoldHoverBorder(controller.headerEdit, 0.35, 0.35, 0.35, 1); Raider.UI.Components.AttachTooltip(controller.headerEdit, "Edit raid", "Edit statistics options for the selected raid."); controller.headerEdit:Hide()
+    Raider.UI.ComponentsAPI.AttachTooltip(controller.fromDate, "From date", "Optional date in YYYY-MM-DD format."); Raider.UI.ComponentsAPI.AttachTooltip(controller.toDate, "To date", "Optional date in YYYY-MM-DD format.")
+    Raider.UI.ComponentsAPI.AttachTooltip(controller.fromPicker, "Choose From date", "Open the calendar."); Raider.UI.ComponentsAPI.AttachTooltip(controller.toPicker, "Choose To date", "Open the calendar.")
+    controller.filterStatus = Raider.UI.ComponentsAPI.CreateHeading(page, "", 1, "gold", "raid_stats"); controller.filterStatus:SetPoint("TOPLEFT", page, "TOPLEFT", 260, -120); controller.filterStatus:SetPoint("TOPRIGHT", page, "TOPRIGHT", -72, -120); controller.filterStatus:SetJustifyH("LEFT")
+    controller.headerRemove = Raider.UI.ComponentsAPI.CreateDeleteButton(page, nil, 22, 2); controller.headerRemove:SetPoint("TOPRIGHT", page, "TOPRIGHT", -6, -115); controller.headerRemove.statisticsController = controller; Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controller.headerRemove, 0.35, 0.35, 0.35, 1); Raider.UI.ComponentsAPI.AttachTooltip(controller.headerRemove, "Remove raid", "Remove the selected raid from Raid Statistics and CSR history."); controller.headerRemove:Hide()
+    controller.headerEdit = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(page, "fix"); controller.headerEdit:SetPoint("RIGHT", controller.headerRemove, "LEFT", -5, 0); controller.headerEdit.statisticsController = controller; Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controller.headerEdit, 0.35, 0.35, 0.35, 1); Raider.UI.ComponentsAPI.AttachTooltip(controller.headerEdit, "Edit raid", "Edit statistics options for the selected raid."); controller.headerEdit:Hide()
     controller.editToolbar=UI.CreateToolbarSurface(page,true,true);controller.editToolbar:Hide()
     controller.editAdd=UI.CreateGoldToolbarButton(controller.editToolbar,"plus");controller.editAdd:SetText("Add Entry")
     UI.SetClassicButtonCompact(controller.editAdd,false)
@@ -169,35 +169,35 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         button.bootyFlowWidth=math.max(74,button.label:GetStringWidth()+34);button.bootyFlowLabelPadding=34;button:Hide()
     end
     controller.editError=UI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall");controller.editError:SetTextColor(1,0.35,0.30);controller.editError:SetJustifyH("RIGHT");controller.editError:Hide()
-    controller.raidScroll = Raider.UI.Components.CreateScrollFrame("BootyRaiderRaidStatisticsHistoryScroll", page, "FauxScrollFrameTemplate"); controller.raidScroll:SetPoint("TOPLEFT", page, "TOPLEFT", 2, -140); controller.raidScroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMLEFT", 246, 5)
-    Raider.UI.Components.RegisterSkinnedScrollBar(getglobal("BootyRaiderRaidStatisticsHistoryScrollScrollBar"))
+    controller.raidScroll = Raider.UI.ComponentsAPI.CreateScrollFrame("BootyRaiderRaidStatisticsHistoryScroll", page, "FauxScrollFrameTemplate"); controller.raidScroll:SetPoint("TOPLEFT", page, "TOPLEFT", 2, -140); controller.raidScroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMLEFT", 246, 5)
+    Raider.UI.ComponentsAPI.RegisterSkinnedScrollBar(getglobal("BootyRaiderRaidStatisticsHistoryScrollScrollBar"))
     controller.raidScroll.refreshCallback = function() controller:RenderHistory() end; controller.raidScroll:SetScript("OnVerticalScroll", function() FauxScrollFrame_OnVerticalScroll(28, this.refreshCallback) end)
     local index
     for index = 1, 20 do
-        local button = Raider.UI.Components.CreateSelectionButton(page, nil, "", 234, 26); button:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -144 - ((index - 1) * 28)); button.statisticsController = controller; button:SetScript("OnClick", OnRaidSelect); button.label:Hide()
-        button.allText = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall"); button.allText:SetPoint("LEFT", button, "LEFT", 8, 0); button.allText:SetPoint("RIGHT", button, "RIGHT", -8, 0); button.allText:SetJustifyH("LEFT")
-        button.idText = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall"); button.idText:SetPoint("LEFT", button, "LEFT", 8, 0); button.idText:SetWidth(42); button.idText:SetJustifyH("LEFT")
-        button.zoneText = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall"); button.zoneText:SetPoint("LEFT", button, "LEFT", 51, 0); button.zoneText:SetWidth(57); button.zoneText:SetJustifyH("LEFT")
-        button.dateText = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontDisableSmall"); button.dateText:SetPoint("RIGHT", button, "RIGHT", -91, 0); button.dateText:SetWidth(55); button.dateText:SetJustifyH("RIGHT")
+        local button = Raider.UI.ComponentsAPI.CreateSelectionButton(page, nil, "", 234, 26); button:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -144 - ((index - 1) * 28)); button.statisticsController = controller; button:SetScript("OnClick", OnRaidSelect); button.label:Hide()
+        button.allText = Raider.UI.ComponentsAPI.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall"); button.allText:SetPoint("LEFT", button, "LEFT", 8, 0); button.allText:SetPoint("RIGHT", button, "RIGHT", -8, 0); button.allText:SetJustifyH("LEFT")
+        button.idText = Raider.UI.ComponentsAPI.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall"); button.idText:SetPoint("LEFT", button, "LEFT", 8, 0); button.idText:SetWidth(42); button.idText:SetJustifyH("LEFT")
+        button.zoneText = Raider.UI.ComponentsAPI.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall"); button.zoneText:SetPoint("LEFT", button, "LEFT", 51, 0); button.zoneText:SetWidth(57); button.zoneText:SetJustifyH("LEFT")
+        button.dateText = Raider.UI.ComponentsAPI.CreateLabel(button, nil, "OVERLAY", "GameFontDisableSmall"); button.dateText:SetPoint("RIGHT", button, "RIGHT", -91, 0); button.dateText:SetWidth(55); button.dateText:SetJustifyH("RIGHT")
         UI.AttachTooltip(button,"Saved raid",function() return this.allText:GetText() end)
         button:Hide(); controller.raidButtons[index] = button
     end
     local function CreateModal(name, title, height)
-        local dialog = Raider.UI.Components.CreateContainer(name, UIParent)
+        local dialog = Raider.UI.ComponentsAPI.CreateContainer(name, UIParent)
         dialog:SetWidth(360); dialog:SetHeight(height); dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
         dialog:EnableMouse(true)
-        Raider.UI.Components.ApplyInsetSurface(dialog, "dialog")
+        Raider.UI.ComponentsAPI.ApplyInsetSurface(dialog, "dialog")
         if dialog.SetClampedToScreen then dialog:SetClampedToScreen(true) end
-        dialog.title = Raider.UI.Components.CreateHeading(dialog, "", 1, "gold", "raid_stats"); dialog.title:SetPoint("TOPLEFT", dialog, "TOPLEFT", 18, -17); dialog.title:SetText(title)
+        dialog.title = Raider.UI.ComponentsAPI.CreateHeading(dialog, "", 1, "gold", "raid_stats"); dialog.title:SetPoint("TOPLEFT", dialog, "TOPLEFT", 18, -17); dialog.title:SetText(title)
         dialog:Hide()
         if UI.WindowStack then UI.WindowStack.Register(dialog, {owner = page}) end
         return dialog
     end
     controller.removeDialog = CreateModal("BootyRaiderRemoveRaidStatisticDialog", "Remove raid from history?", 145)
-    controller.removeDialog.message = Raider.UI.Components.CreateLabel(controller.removeDialog, nil, "OVERLAY", "GameFontHighlight")
+    controller.removeDialog.message = Raider.UI.ComponentsAPI.CreateLabel(controller.removeDialog, nil, "OVERLAY", "GameFontHighlight")
     controller.removeDialog.message:SetPoint("TOPLEFT", controller.removeDialog, "TOPLEFT", 18, -50); controller.removeDialog.message:SetWidth(324); controller.removeDialog.message:SetJustifyH("LEFT")
-    controller.removeDialog.cancel = Raider.UI.Components.CreateButton(controller.removeDialog, nil, "Cancel", 86, 24); controller.removeDialog.cancel:SetPoint("BOTTOMLEFT", controller.removeDialog, "BOTTOMLEFT", 72, 18)
-    controller.removeDialog.remove = Raider.UI.Components.CreateButton(controller.removeDialog, nil, "Remove", 86, 24); controller.removeDialog.remove:SetPoint("BOTTOMRIGHT", controller.removeDialog, "BOTTOMRIGHT", -72, 18)
+    controller.removeDialog.cancel = Raider.UI.ComponentsAPI.CreateButton(controller.removeDialog, nil, "Cancel", 86, 24); controller.removeDialog.cancel:SetPoint("BOTTOMLEFT", controller.removeDialog, "BOTTOMLEFT", 72, 18)
+    controller.removeDialog.remove = Raider.UI.ComponentsAPI.CreateButton(controller.removeDialog, nil, "Remove", 86, 24); controller.removeDialog.remove:SetPoint("BOTTOMRIGHT", controller.removeDialog, "BOTTOMRIGHT", -72, 18)
     controller.removeDialog.cancel:SetScript("OnClick", function() controller.removeDialog:Hide() end)
     controller.removeDialog.remove:SetScript("OnClick", function()
         if not CanManageHistory() then controller.removeDialog:Hide(); controller:Refresh(); return end
@@ -210,17 +210,17 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
     end)
     controller.editDialog = CreateModal("BootyRaiderEditRaidStatisticDialog", "Save raid changes", 275)
     local function CreateEditCheckbox(label, y)
-        local checkbox = Raider.UI.Components.CreateCheckButton(nil, controller.editDialog, "UICheckButtonTemplate")
+        local checkbox = Raider.UI.ComponentsAPI.CreateCheckButton(nil, controller.editDialog, "UICheckButtonTemplate")
         checkbox:SetPoint("TOPLEFT", controller.editDialog, "TOPLEFT", 18, y); checkbox:SetWidth(22); checkbox:SetHeight(22)
-        checkbox.label = Raider.UI.Components.CreateLabel(controller.editDialog, nil, "OVERLAY", "GameFontHighlightSmall"); checkbox.label:SetPoint("LEFT", checkbox, "RIGHT", 3, 0); checkbox.label:SetText(label)
+        checkbox.label = Raider.UI.ComponentsAPI.CreateLabel(controller.editDialog, nil, "OVERLAY", "GameFontHighlightSmall"); checkbox.label:SetPoint("LEFT", checkbox, "RIGHT", 3, 0); checkbox.label:SetText(label)
         return checkbox
     end
     controller.editDialog.message=UI.CreateLabel(controller.editDialog,nil,"OVERLAY","GameFontHighlightSmall");controller.editDialog.message:SetPoint("TOPLEFT",controller.editDialog,"TOPLEFT",18,-46);controller.editDialog.message:SetWidth(324);controller.editDialog.message:SetText("Save the edited attendance and Soft Reserve values for this raid?")
     controller.editDialog.attendance = CreateEditCheckbox("Save Attendance", -86)
     controller.editDialog.csr = CreateEditCheckbox("Save CSR", -116)
     Raider.Modules.RaidEdit.AttachRaidSelector(controller.editDialog, -150, -169)
-    controller.editDialog.cancel = Raider.UI.Components.CreateButton(controller.editDialog, nil, "Cancel", 86, 24); controller.editDialog.cancel:SetPoint("BOTTOMLEFT", controller.editDialog, "BOTTOMLEFT", 72, 18)
-    controller.editDialog.save = Raider.UI.Components.CreateButton(controller.editDialog, nil, "Save", 86, 24); controller.editDialog.save:SetPoint("BOTTOMRIGHT", controller.editDialog, "BOTTOMRIGHT", -72, 18)
+    controller.editDialog.cancel = Raider.UI.ComponentsAPI.CreateButton(controller.editDialog, nil, "Cancel", 86, 24); controller.editDialog.cancel:SetPoint("BOTTOMLEFT", controller.editDialog, "BOTTOMLEFT", 72, 18)
+    controller.editDialog.save = Raider.UI.ComponentsAPI.CreateButton(controller.editDialog, nil, "Save", 86, 24); controller.editDialog.save:SetPoint("BOTTOMRIGHT", controller.editDialog, "BOTTOMRIGHT", -72, 18)
     local function LayoutEditDialog()
         local dialog=controller.editDialog
         local width=dialog:GetWidth()-16
@@ -345,31 +345,31 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         controller.editDialog:SetRaidType(controller.editingEntry.raidName);controller.editDialog.message:SetText("Save changes to this raid, its attendance, Soft Reserves and loot rules?");LayoutEditDialog();controller.editDialog:Show()
     end)
     UI.Window.StyleProjectDialog(controller.removeDialog); UI.Window.StyleProjectDialog(controller.editDialog)
-    controller.playerHeader = Raider.UI.Components.Table.CreateHeader(page, nil, "Player", 264, -150, 120, nil, false)
-    controller.attendanceHeader = Raider.UI.Components.Table.CreateHeader(page, nil, "Attendance", 386, -150, 66, nil, false)
-    controller.srHeader = Raider.UI.Components.Table.CreateHeader(page, nil, "SR", 454, -150, 50, nil, false)
-    controller.lootHeader = Raider.UI.Components.Table.CreateHeader(page, nil, "Loot", 0, -150, 28, nil, false)
+    controller.playerHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "Player", 264, -150, 120, nil, false)
+    controller.attendanceHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "Attendance", 386, -150, 66, nil, false)
+    controller.srHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "SR", 454, -150, 50, nil, false)
+    controller.lootHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "Loot", 0, -150, 28, nil, false)
     controller.lootHeader:ClearAllPoints(); controller.lootHeader:SetPoint("TOPRIGHT", page, "TOPRIGHT", -32, -150)
     controller.playerHeader:SetHeight(18); controller.attendanceHeader:SetHeight(18); controller.srHeader:SetHeight(18); controller.lootHeader:SetHeight(18)
-    controller.scroll = Raider.UI.Components.CreateScrollFrame("BootyRaiderRaidStatisticsScroll", page, "FauxScrollFrameTemplate"); controller.scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 260, -166); controller.scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -22, 5)
-    Raider.UI.Components.RegisterSkinnedScrollBar(getglobal("BootyRaiderRaidStatisticsScrollScrollBar"))
+    controller.scroll = Raider.UI.ComponentsAPI.CreateScrollFrame("BootyRaiderRaidStatisticsScroll", page, "FauxScrollFrameTemplate"); controller.scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 260, -166); controller.scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -22, 5)
+    Raider.UI.ComponentsAPI.RegisterSkinnedScrollBar(getglobal("BootyRaiderRaidStatisticsScrollScrollBar"))
     controller.scroll.refreshCallback = function() controller:RenderRows() end; controller.scroll:SetScript("OnVerticalScroll", function() FauxScrollFrame_OnVerticalScroll(24, this.refreshCallback) end)
     for index = 1, 25 do
-        local row = Raider.UI.Components.CreateContainer(nil, page); row:SetPoint("TOPLEFT", page, "TOPLEFT", 264, -170 - ((index - 1) * 24)); row:SetPoint("RIGHT", page, "RIGHT", -26, 0); row:SetHeight(23)
-        Raider.UI.Components.ApplyInsetSurface(row, "row")
-        row.name = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row, "LEFT", 0, 0); row.name:SetWidth(112); row.name:SetJustifyH("LEFT")
-        row.attendance = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.attendance:SetPoint("LEFT", row, "LEFT", 122, 0); row.attendance:SetWidth(58)
-        row.sr = Raider.UI.Components.CreateIconButton(row, nil, "Interface\\Icons\\INV_Misc_Note_01", 20, 2); row.sr:SetPoint("LEFT", row, "LEFT", 190, 0); row.sr.ownerRow = row; row.sr.itemKind = "sr"; row.sr.statisticsController = controller; row.sr:SetScript("OnClick", OnItemsClick)
-        row.srDirect = Raider.UI.Components.CreateControl(nil, row); row.srDirect:SetPoint("LEFT", row, "LEFT", 190, 0); row.srDirect:SetPoint("RIGHT", row, "RIGHT", -42, 0); row.srDirect:SetHeight(22)
-        row.srDirect.iconRegion = Raider.UI.Components.CreateTexture(row.srDirect, nil, "ARTWORK"); row.srDirect.iconRegion:SetPoint("LEFT", row.srDirect, "LEFT", 0, 0); row.srDirect.iconRegion:SetWidth(19); row.srDirect.iconRegion:SetHeight(19)
-        row.srDirect.label = Raider.UI.Components.CreateLabel(row.srDirect, nil, "OVERLAY", "GameFontHighlightSmall"); row.srDirect.label:SetPoint("LEFT", row.srDirect.iconRegion, "RIGHT", 5, 0); row.srDirect.label:SetPoint("RIGHT", row.srDirect, "RIGHT", 0, 0); row.srDirect.label:SetJustifyH("LEFT")
-        row.srDirect:SetScript("OnEnter", OnDirectItemEnter); row.srDirect:SetScript("OnLeave", function() GameTooltip:Hide() end); row.srDirect:SetScript("OnClick", function() Raider.UI.Components.HandleItemClick(this) end); row.srDirect:Hide()
-        row.srMissing = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.srMissing:SetPoint("LEFT", row, "LEFT", 190, 0); row.srMissing:SetText("-"); row.srMissing:Hide()
-        row.loot = Raider.UI.Components.CreateIconButton(row, nil, "Interface\\Icons\\INV_Misc_Bag_10", 20, 2); row.loot:SetPoint("RIGHT", row, "RIGHT", -8, 0); row.loot.ownerRow = row; row.loot.itemKind = "loot"; row.loot.statisticsController = controller; row.loot:SetScript("OnClick", OnItemsClick)
+        local row = Raider.UI.ComponentsAPI.CreateContainer(nil, page); row:SetPoint("TOPLEFT", page, "TOPLEFT", 264, -170 - ((index - 1) * 24)); row:SetPoint("RIGHT", page, "RIGHT", -26, 0); row:SetHeight(23)
+        Raider.UI.ComponentsAPI.ApplyInsetSurface(row, "row")
+        row.name = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row, "LEFT", 0, 0); row.name:SetWidth(112); row.name:SetJustifyH("LEFT")
+        row.attendance = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.attendance:SetPoint("LEFT", row, "LEFT", 122, 0); row.attendance:SetWidth(58)
+        row.sr = Raider.UI.ComponentsAPI.CreateIconButton(row, nil, "Interface\\Icons\\INV_Misc_Note_01", 20, 2); row.sr:SetPoint("LEFT", row, "LEFT", 190, 0); row.sr.ownerRow = row; row.sr.itemKind = "sr"; row.sr.statisticsController = controller; row.sr:SetScript("OnClick", OnItemsClick)
+        row.srDirect = Raider.UI.ComponentsAPI.CreateControl(nil, row); row.srDirect:SetPoint("LEFT", row, "LEFT", 190, 0); row.srDirect:SetPoint("RIGHT", row, "RIGHT", -42, 0); row.srDirect:SetHeight(22)
+        row.srDirect.iconRegion = Raider.UI.ComponentsAPI.CreateTexture(row.srDirect, nil, "ARTWORK"); row.srDirect.iconRegion:SetPoint("LEFT", row.srDirect, "LEFT", 0, 0); row.srDirect.iconRegion:SetWidth(19); row.srDirect.iconRegion:SetHeight(19)
+        row.srDirect.label = Raider.UI.ComponentsAPI.CreateLabel(row.srDirect, nil, "OVERLAY", "GameFontHighlightSmall"); row.srDirect.label:SetPoint("LEFT", row.srDirect.iconRegion, "RIGHT", 5, 0); row.srDirect.label:SetPoint("RIGHT", row.srDirect, "RIGHT", 0, 0); row.srDirect.label:SetJustifyH("LEFT")
+        row.srDirect:SetScript("OnEnter", OnDirectItemEnter); row.srDirect:SetScript("OnLeave", function() GameTooltip:Hide() end); row.srDirect:SetScript("OnClick", function() Raider.UI.ComponentsAPI.HandleItemClick(this) end); row.srDirect:Hide()
+        row.srMissing = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.srMissing:SetPoint("LEFT", row, "LEFT", 190, 0); row.srMissing:SetText("-"); row.srMissing:Hide()
+        row.loot = Raider.UI.ComponentsAPI.CreateIconButton(row, nil, "Interface\\Icons\\INV_Misc_Bag_10", 20, 2); row.loot:SetPoint("RIGHT", row, "RIGHT", -8, 0); row.loot.ownerRow = row; row.loot.itemKind = "loot"; row.loot.statisticsController = controller; row.loot:SetScript("OnClick", OnItemsClick)
         row.nameEdit=UI.CreateFramedEditBox(row,nil,110);row.nameEdit.ownerRow=row;row.nameEdit:SetScript("OnTextChanged",function() UpdateEditMember(this.ownerRow) end);row.nameEdit:Hide()
         row.attendanceEdit=UI.CreateFramedEditBox(row,nil,54);row.attendanceEdit.ownerRow=row;row.attendanceEdit:SetMaxLetters(8);row.attendanceEdit:SetScript("OnTextChanged",function() UpdateEditMember(this.ownerRow) end);row.attendanceEdit:Hide()
         row.srEdit=UI.CreateFramedEditBox(row,nil,70);row.srEdit.ownerRow=row;row.srEdit:SetMaxLetters(120);row.srEdit:SetScript("OnTextChanged",function() UpdateEditMember(this.ownerRow) end);row.srEdit:Hide()
-        Raider.UI.Components.AttachTooltip(row.sr, "Soft Reserves", "Show every item reserved by this player in the selected raids."); Raider.UI.Components.AttachTooltip(row.loot, "Loot received", "Show every recorded item received by this player in the selected raids.")
+        Raider.UI.ComponentsAPI.AttachTooltip(row.sr, "Soft Reserves", "Show every item reserved by this player in the selected raids."); Raider.UI.ComponentsAPI.AttachTooltip(row.loot, "Loot received", "Show every recorded item received by this player in the selected raids.")
         row:Hide(); controller.rows[index] = row
     end
     UI.StyleProjectPopup(controller.raidPanel); UI.StyleProjectPopup(controller.datePicker)
@@ -640,8 +640,8 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
                 button.allText:SetText(tostring(raid.id) .. " | " .. tostring(raid.raidName or "Unknown") .. " | " .. date("%Y-%m-%d",tonumber(raid.savedAt) or 0))
                 local selected = self.selectedHistoryIds[raid.id] and true or false; button:Show()
                 button.bootyClassicSelected=false
-                Raider.UI.Components.StyleSelectableTableRow(button,math.mod(logicalIndex,2)==0,selected)
-                Raider.UI.Components.SetAlternatingRowColor(button,nil,logicalIndex)
+                Raider.UI.ComponentsAPI.StyleSelectableTableRow(button,math.mod(logicalIndex,2)==0,selected)
+                Raider.UI.ComponentsAPI.SetAlternatingRowColor(button,nil,logicalIndex)
             else button.bootyClassicSelected=false;button.bootyTableRowSelected=false;UI.SetProjectButtonOutline(button,false);button:Hide() end
         end
         self.emptyHistory:ClearAllPoints();self.emptyHistory:SetPoint("TOPLEFT",page,"TOPLEFT",rect.x,-rect.y-4);self.emptyHistory:SetWidth(historyWidth)
@@ -667,7 +667,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         for index = 1, table.getn(self.rows) do
             local row, player = self.rows[index], displayPlayers[offset + index]
             if player and index <= visible then
-                Raider.UI.Components.SetAlternatingRowColor(row,nil,offset+index)
+                Raider.UI.ComponentsAPI.SetAlternatingRowColor(row,nil,offset+index)
                 row:ClearAllPoints();row:SetPoint("TOPLEFT",page,"TOPLEFT",body.x,-body.y-(index-1)*24);row:SetWidth(rowWidth)
                 UI.ApplyRowBackground(row,offset+index,false)
                 row.player = player
@@ -687,7 +687,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
                 if not self.showSR then row.srDirect.itemId=nil;row.srDirect:Hide();row.sr:Hide()
                 elseif singleRaid and self.directItemLabel and player.srItems and player.srItems[1] and (player.srItems[1].itemId or player.srItems[1].name) and not player.srItems[1].missing then
                     local item = player.srItems[1]; row.sr:Hide(); row.srDirect.itemId = item.itemId; row.srDirect.itemName = item.name
-                    row.srDirect.label:SetText((item.itemId and Raider.UI.Components.GetItemLabel(item.itemId) or item.name) .. (table.getn(player.srItems) > 1 and (" +" .. (table.getn(player.srItems) - 1)) or "")); row.srDirect:Show()
+                    row.srDirect.label:SetText((item.itemId and Raider.UI.ComponentsAPI.GetItemLabel(item.itemId) or item.name) .. (table.getn(player.srItems) > 1 and (" +" .. (table.getn(player.srItems) - 1)) or "")); row.srDirect:Show()
                     local texture = item.itemId and BootyLib.Core.Compatibility.ItemIcon(item.itemId) or nil; row.srDirect.iconRegion:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
                 elseif singleRaid then row.srDirect.itemId = nil; row.srDirect:Hide(); row.sr:Hide(); row.srMissing:Show()
                 else row.srDirect.itemId = nil; row.srDirect:Hide(); row.sr:SetInactive(table.getn(player.srItems or {}) == 0); row.sr:Show() end

@@ -1,5 +1,5 @@
 local Raider = BootyRaider
-local UI = Raider.UI.Components
+local UI = Raider.UI.ComponentsAPI
 local Sync = {}
 Raider.Modules.RaidSync = Sync
 local pageSize, serial = 8, 0

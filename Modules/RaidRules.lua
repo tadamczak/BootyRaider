@@ -4,14 +4,14 @@ Raider.Modules.RaidManagement = Raider.Modules.RaidManagement or {}
 local RaidManagement = Raider.Modules.RaidManagement
 
 function RaidManagement.CreateLootRulesDialog(options)
-    local frame = Raider.UI.Components.CreateContainer(options.name or "BootyRaiderLootRulesDialog", UIParent)
+    local frame = Raider.UI.ComponentsAPI.CreateContainer(options.name or "BootyRaiderLootRulesDialog", UIParent)
     local referenceName = options.name and options.name .. "ReferenceScroll" or "BootyRaiderLootRulesReferenceScroll"
     frame:SetWidth(690); frame:SetHeight(560); frame:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
     frame:EnableMouse(true); frame:Hide()
     frame:SetMovable(true); frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", function() this:StartMoving() end); frame:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
     if frame.SetClampedToScreen then frame:SetClampedToScreen(true) end
-    local UI = Raider.UI.Components
+    local UI = Raider.UI.ComponentsAPI
     UI.Window.ApplyProjectSurface(frame)
     UI.RegisterSkinCallback(function() UI.Window.ApplyProjectSurface(frame) end)
     frame.title = UI.CreateHeading(frame, "Set Loot Rules", 3, "gold", "rules")
@@ -38,43 +38,43 @@ function RaidManagement.CreateLootRulesDialog(options)
     local headers = { { "Guild rank", 8, 190 }, { "SR", 224, 66 }, { "Reycoin", 310, 92 }, { "CSR", 422, 66 }, { "Highly Contested Items", 508, 158 } }
     local index
     for index = 1, table.getn(headers) do
-        local header = Raider.UI.Components.CreateColumnLabel(content, "", "orange"); header:SetPoint("TOPLEFT", frame, "TOPLEFT", headers[index][2], -40); header:SetWidth(headers[index][3]); header:SetJustifyH(index == 1 and "LEFT" or "CENTER"); header:SetText(headers[index][1])
+        local header = Raider.UI.ComponentsAPI.CreateColumnLabel(content, "", "orange"); header:SetPoint("TOPLEFT", frame, "TOPLEFT", headers[index][2], -40); header:SetWidth(headers[index][3]); header:SetJustifyH(index == 1 and "LEFT" or "CENTER"); header:SetText(headers[index][1])
     end
     frame.rows = {}; frame.working = {}
     local keys = { "sr", "reyCoin", "csr", "highlyContested" }
     local checkX = { 257, 356, 455, 587 }
     for index = 1, 10 do
-        local row = Raider.UI.Components.CreateContainer(nil, content); row:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -60 - ((index - 1) * 27)); row:SetWidth(674); row:SetHeight(24)
-        Raider.UI.Components.ApplyInsetSurface(row, "ruleRow")
-        Raider.UI.Components.SetAlternatingRowColor(row, {0.085, 0.085, 0.085, 1}, index, 4.92)
-        row.rank = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.rank:SetPoint("LEFT", row, "LEFT", 5, 0); row.rank:SetWidth(190); row.rank:SetJustifyH("LEFT")
+        local row = Raider.UI.ComponentsAPI.CreateContainer(nil, content); row:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -60 - ((index - 1) * 27)); row:SetWidth(674); row:SetHeight(24)
+        Raider.UI.ComponentsAPI.ApplyInsetSurface(row, "ruleRow")
+        Raider.UI.ComponentsAPI.SetAlternatingRowColor(row, {0.085, 0.085, 0.085, 1}, index, 4.92)
+        row.rank = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.rank:SetPoint("LEFT", row, "LEFT", 5, 0); row.rank:SetWidth(190); row.rank:SetJustifyH("LEFT")
         row.checks = {}
         local keyIndex
         for keyIndex = 1, 4 do
-            local check = Raider.UI.Components.CreateCheckButton(nil, row, "UICheckButtonTemplate"); check:SetWidth(22); check:SetHeight(22); check:SetPoint("CENTER", frame, "TOPLEFT", checkX[keyIndex], -72 - ((index - 1) * 27)); check.ruleKey = keys[keyIndex]; check.ownerRow = row
+            local check = Raider.UI.ComponentsAPI.CreateCheckButton(nil, row, "UICheckButtonTemplate"); check:SetWidth(22); check:SetHeight(22); check:SetPoint("CENTER", frame, "TOPLEFT", checkX[keyIndex], -72 - ((index - 1) * 27)); check.ruleKey = keys[keyIndex]; check.ownerRow = row
             check:SetScript("OnClick", function() if this.ownerRow.rankIndex then frame.working[this.ownerRow.rankIndex][this.ruleKey] = this:GetChecked() and true or false end end)
             row.checks[keyIndex] = check
         end
         frame.rows[index] = row
     end
-    frame.empty = Raider.UI.Components.CreateLabel(content, nil, "OVERLAY", "GameFontDisable"); frame.empty:SetPoint("CENTER", frame, "CENTER", 0, 0); frame.empty:SetText("Refresh the guild roster before setting loot rules."); frame.empty:Hide()
-    frame.rulesTitle = Raider.UI.Components.CreateColumnLabel(content, "", "orange"); frame.rulesTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -236); frame.rulesTitle:SetText("Loot rights reference")
-    frame.rulesPanel = Raider.UI.Components.CreateContainer(nil, content); frame.rulesPanel:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -254); frame.rulesPanel:SetWidth(682); frame.rulesPanel:SetHeight(268)
+    frame.empty = Raider.UI.ComponentsAPI.CreateLabel(content, nil, "OVERLAY", "GameFontDisable"); frame.empty:SetPoint("CENTER", frame, "CENTER", 0, 0); frame.empty:SetText("Refresh the guild roster before setting loot rules."); frame.empty:Hide()
+    frame.rulesTitle = Raider.UI.ComponentsAPI.CreateColumnLabel(content, "", "orange"); frame.rulesTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -236); frame.rulesTitle:SetText("Loot rights reference")
+    frame.rulesPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, content); frame.rulesPanel:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -254); frame.rulesPanel:SetWidth(682); frame.rulesPanel:SetHeight(268)
     UI.RegisterSkinnedSurface(frame.rulesPanel, "content", nil, {0,0,0,0}, {0.68,0.54,0.27,1})
     UI.SetSurfaceHorizontalBorders(frame.rulesPanel, true, true)
-    frame.rulesScroll = Raider.UI.Components.CreateScrollFrame(referenceName, frame.rulesPanel, "UIPanelScrollFrameTemplate")
-    Raider.UI.Components.RegisterSkinnedScrollBar(getglobal(referenceName .. "ScrollBar"))
+    frame.rulesScroll = Raider.UI.ComponentsAPI.CreateScrollFrame(referenceName, frame.rulesPanel, "UIPanelScrollFrameTemplate")
+    Raider.UI.ComponentsAPI.RegisterSkinnedScrollBar(getglobal(referenceName .. "ScrollBar"))
     frame.rulesScroll:SetPoint("TOPLEFT", frame.rulesPanel, "TOPLEFT", 4, -8); frame.rulesScroll:SetPoint("BOTTOMRIGHT", frame.rulesPanel, "BOTTOMRIGHT", -28, 7)
-    frame.rulesCanvas = Raider.UI.Components.CreateContainer(nil, frame.rulesScroll); frame.rulesCanvas:SetWidth(604); frame.rulesCanvas:SetHeight(280); frame.rulesScroll:SetScrollChild(frame.rulesCanvas)
-    frame.rulesText = Raider.UI.Components.CreateLabel(frame.rulesCanvas, nil, "OVERLAY", "GameFontHighlightSmall"); frame.rulesText:SetPoint("TOPLEFT", frame.rulesCanvas, "TOPLEFT", 0, 0); frame.rulesText:SetWidth(596); frame.rulesText:SetJustifyH("LEFT"); frame.rulesText:SetJustifyV("TOP")
+    frame.rulesCanvas = Raider.UI.ComponentsAPI.CreateContainer(nil, frame.rulesScroll); frame.rulesCanvas:SetWidth(604); frame.rulesCanvas:SetHeight(280); frame.rulesScroll:SetScrollChild(frame.rulesCanvas)
+    frame.rulesText = Raider.UI.ComponentsAPI.CreateLabel(frame.rulesCanvas, nil, "OVERLAY", "GameFontHighlightSmall"); frame.rulesText:SetPoint("TOPLEFT", frame.rulesCanvas, "TOPLEFT", 0, 0); frame.rulesText:SetWidth(596); frame.rulesText:SetJustifyH("LEFT"); frame.rulesText:SetJustifyV("TOP")
     frame.rulesText:SetText("MS / OS / Tmog rolls do not require extra loot rights. Checkboxes grant additional rights.\n\nMACAQUE\nNo extra loot rights. Lower raid priority than other ranks and may not be selected for the raid.\n\nGUEST\nStarts with Macaque rights and may earn Baboon or Chimp rights under the same requirements as guild members. Silverback rights are unavailable.\n\nALT\nAn alt requested by the raid leader receives the main character's loot rights. A voluntary alt has no extra loot rights and receives loot after mains. Rights may change with progression and guild needs.\n\nBABOON\nLoot rights: SR excluding Highly Contested Items, plus Reycoin.\n\nCHIMP\nLoot rights: SR plus Reycoin.\n\nSILVERBACK\nLoot rights: CSR, SR and Reycoin. CSR points per unsuccessful SR follow the configured rank rules.")
     frame.rulesCanvas:SetHeight(math.max(280, UI.MeasureTextHeight(frame.rulesText, 596) + 8))
-    frame.contestedItems = Raider.UI.Components.CreateButton(content, nil, "Set Highly Contested Items", 154, 22)
+    frame.contestedItems = Raider.UI.ComponentsAPI.CreateButton(content, nil, "Set Highly Contested Items", 154, 22)
     frame.contestedItems:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 8, 8)
     if options.openHighlyContestedItems then frame.contestedItems:SetScript("OnClick", function() options.openHighlyContestedItems() end)
     else frame.contestedItems:Hide() end
-    frame.save = Raider.UI.Components.CreateButton(content, nil, "Save", 78, 22); frame.save:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -94, 8)
-    frame.cancel = Raider.UI.Components.CreateButton(content, nil, "Cancel", 78, 22); frame.cancel:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -8, 8)
+    frame.save = Raider.UI.ComponentsAPI.CreateButton(content, nil, "Save", 78, 22); frame.save:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -94, 8)
+    frame.cancel = Raider.UI.ComponentsAPI.CreateButton(content, nil, "Cancel", 78, 22); frame.cancel:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -8, 8)
     local function Close() frame:Hide() end
     frame.Close = Close
     frame.close:SetScript("OnClick", Close); frame.cancel:SetScript("OnClick", Close)
@@ -131,7 +131,7 @@ end
 
 function RaidManagement.CreateHighlyContestedItemsDialog(options)
     local dialog
-    dialog = Raider.UI.Components.CreateTextEditor("BootyRaiderHighlyContestedItemsDialog", "Set Highly Contested Items", 8000, function(value)
+    dialog = Raider.UI.ComponentsAPI.CreateTextEditor("BootyRaiderHighlyContestedItemsDialog", "Set Highly Contested Items", 8000, function(value)
         local items = {}
         for line in string.gfind((value or "") .. "\n", "([^\r\n]*)[\r\n]") do table.insert(items, line) end
         local count = options.saveHighlyContestedItems(items)
@@ -140,8 +140,8 @@ function RaidManagement.CreateHighlyContestedItemsDialog(options)
         return true
     end)
     dialog:SetWidth(560); dialog:SetHeight(400); dialog.save:SetText("Save"); dialog.cancel:SetText("Close")
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(dialog, options.page) end
-    dialog.description = Raider.UI.Components.CreateLabel(dialog, nil, "OVERLAY", "GameFontHighlightSmall")
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(dialog, options.page) end
+    dialog.description = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontHighlightSmall")
     dialog.description:SetPoint("TOPLEFT", dialog, "TOPLEFT", 16, -39); dialog.description:SetWidth(528); dialog.description:SetJustifyH("LEFT")
     dialog.description:SetText("Enter one exact item name per line. Empty and duplicate lines are removed when saved.")
     dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint("TOPLEFT", dialog, "TOPLEFT", 16, -68); dialog.scroll:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -32, 52)

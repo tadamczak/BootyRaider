@@ -6,10 +6,10 @@ local MasterLootEvents = Raider.Modules.MasterLootEvents
 
 -- WoW event subscriptions live here; award state belongs to RaidService.
 function MasterLootEvents.Create(raid, announce)
-    local lootEvents = Raider.UI.Components.CreateContainer(nil, UIParent)
-    local bagEvents = Raider.UI.Components.CreateContainer(nil, UIParent)
-    local messageEvents = Raider.UI.Components.CreateContainer(nil, UIParent)
-    local expiryTimer = Raider.UI.Components.CreateContainer(nil, UIParent)
+    local lootEvents = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
+    local bagEvents = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
+    local messageEvents = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
+    local expiryTimer = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
     expiryTimer:Hide()
     local pendingBagLink, pendingBagCount, pendingLocalTrade
     local listeningForLoot, listeningForTrade, listeningForSay = false, false, false

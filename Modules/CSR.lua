@@ -1,5 +1,5 @@
 local Raider = BootyRaider
-local UI = Raider.UI.Components
+local UI = Raider.UI.ComponentsAPI
 
 local function ItemLabel(reference, name)
     if type(reference) == "number" then return UI.GetItemLabel(reference) end

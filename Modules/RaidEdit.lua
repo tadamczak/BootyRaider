@@ -1,5 +1,5 @@
 local Raider = BootyRaider
-local UI = Raider.UI.Components
+local UI = Raider.UI.ComponentsAPI
 local RaidEdit = {}
 Raider.Modules = Raider.Modules or {}
 Raider.Modules.RaidEdit = RaidEdit

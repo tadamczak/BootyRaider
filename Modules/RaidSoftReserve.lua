@@ -9,13 +9,13 @@ function RaidManagement.ReportSoftReserveFailure(reason)
 end
 
 local function ShowItemTooltip()
-    if this.itemId then Raider.UI.Components.ShowItemTooltip(this)
+    if this.itemId then Raider.UI.ComponentsAPI.ShowItemTooltip(this)
     elseif this.itemName then
-        Raider.UI.Components.AnchorTooltip(this); GameTooltip:SetText(this.itemName); GameTooltip:Show()
+        Raider.UI.ComponentsAPI.AnchorTooltip(this); GameTooltip:SetText(this.itemName); GameTooltip:Show()
     end
 end
 local function HideItemTooltip() GameTooltip:Hide() end
-local function HandleItemClick() Raider.UI.Components.HandleItemClick(this) end
+local function HandleItemClick() Raider.UI.ComponentsAPI.HandleItemClick(this) end
 local warningRowColor = {0.10, 0.085, 0.055}
 
 local function CenterOnScreen(frame)
@@ -33,7 +33,7 @@ end
 
 function RaidManagement.CreateSoftReserveImportDialog(options)
     local dialog
-    dialog = Raider.UI.Components.CreateTextEditor("BootyRaiderSoftReserveImport", "Import Soft Reserves", 16000, function(value)
+    dialog = Raider.UI.ComponentsAPI.CreateTextEditor("BootyRaiderSoftReserveImport", "Import Soft Reserves", 16000, function(value)
         if options.isTestRaid and options.isTestRaid() then
             local url = dialog.url:GetText() or ""
             if not options.setSrUrl(url) then dialog:SetMessage("SR URL is required.", true); return false end
@@ -47,20 +47,20 @@ function RaidManagement.CreateSoftReserveImportDialog(options)
         options.printMessage("Soft Reserves imported. Matched: " .. result.matched .. ", outside raid: " .. result.unmatched .. ", raid members without SR: " .. result.missing .. ".")
         return true
     end)
-    dialog.close = Raider.UI.Components.CreateWindowButton(dialog, nil, "close")
+    dialog.close = Raider.UI.ComponentsAPI.CreateWindowButton(dialog, nil, "close")
     dialog.close:SetScript("OnClick", function() dialog:Hide() end)
-    Raider.UI.Components.Window.StyleProjectDialog(dialog)
+    Raider.UI.ComponentsAPI.Window.StyleProjectDialog(dialog)
     dialog:SetWidth(620); dialog:SetHeight(360); dialog.save:SetText("Import"); dialog.cancel:SetText("Cancel")
-    dialog.urlLabel = Raider.UI.Components.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormalSmall")
+    dialog.urlLabel = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormalSmall")
     dialog.urlLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -36); dialog.urlLabel:SetText("SR URL")
-    dialog.url = Raider.UI.Components.CreateFramedEditBox(dialog, nil, 580)
+    dialog.url = Raider.UI.ComponentsAPI.CreateFramedEditBox(dialog, nil, 580)
     dialog.url:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -52); dialog.url:SetPoint("TOPRIGHT", dialog, "TOPRIGHT", -8, -52); dialog.url:SetMaxLetters(500)
-    dialog.exportLabel = Raider.UI.Components.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormalSmall")
+    dialog.exportLabel = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormalSmall")
     dialog.exportLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -80); dialog.exportLabel:SetText("RollFor export")
-    dialog.exportFrame = Raider.UI.Components.CreateContainer(nil, dialog)
+    dialog.exportFrame = Raider.UI.ComponentsAPI.CreateContainer(nil, dialog)
     dialog.exportFrame:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -97)
     dialog.exportFrame:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -28, 38)
-    Raider.UI.Components.MoveEditorSurface(dialog.scroll, dialog.exportFrame)
+    Raider.UI.ComponentsAPI.MoveEditorSurface(dialog.scroll, dialog.exportFrame)
     dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint("TOPLEFT", dialog.exportFrame, "TOPLEFT", 6, -6)
     dialog.scroll:SetPoint("BOTTOMRIGHT", dialog.exportFrame, "BOTTOMRIGHT", -6, 6)
     local openEditor = dialog.Open
@@ -76,13 +76,13 @@ function RaidManagement.CreateSoftReserveImportDialog(options)
         if testMode then self.url:SetFocus() end
     end
     dialog.cancel:ClearAllPoints(); dialog.cancel:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -86, 8)
-    dialog.review = Raider.UI.Components.CreateButton(dialog, nil, "Review custom changes", 180, 22)
+    dialog.review = Raider.UI.ComponentsAPI.CreateButton(dialog, nil, "Review custom changes", 180, 22)
     dialog.review:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 8, 8)
     dialog.review:SetScript("OnClick", function()
         if options.page and options.page.OpenSRReview and not options.page.OpenSRReview() then dialog:SetMessage("No custom changes are awaiting review.", false) end
     end)
     dialog.save:ClearAllPoints(); dialog.save:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -8, 8)
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(dialog, options.page) end
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(dialog, options.page) end
     return dialog
 end
 
@@ -101,32 +101,32 @@ local function HideWarning(warning)
 end
 
 local function CreateWarningCard(page, dialogName, dialogTitle, background, border, textColor)
-    local warning = Raider.UI.Components.CreateControl(nil, page)
+    local warning = Raider.UI.ComponentsAPI.CreateControl(nil, page)
     warning:SetHeight(58)
     warning:EnableMouse(true)
-    Raider.UI.Components.Window.ApplyProjectSurface(warning)
-    warning.badge = Raider.UI.Components.CreateLabel(warning, nil, "OVERLAY", "GameFontDisableSmall")
+    Raider.UI.ComponentsAPI.Window.ApplyProjectSurface(warning)
+    warning.badge = Raider.UI.ComponentsAPI.CreateLabel(warning, nil, "OVERLAY", "GameFontDisableSmall")
     warning.badge:SetPoint("TOPLEFT", warning, "TOPLEFT", 8, -5); warning.badge:SetText("Warning")
     warning.badge:SetTextColor(textColor[1], textColor[2], textColor[3])
-    warning.classicHeader = Raider.UI.Components.CreateContainer(nil, warning)
+    warning.classicHeader = Raider.UI.ComponentsAPI.CreateContainer(nil, warning)
     warning.classicHeader:SetPoint("TOPLEFT", warning, "TOPLEFT", 4, -4); warning.classicHeader:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -4, -4); warning.classicHeader:SetHeight(22)
-    warning.classicHeader.divider = Raider.UI.Components.CreateContainer(nil, warning)
+    warning.classicHeader.divider = Raider.UI.ComponentsAPI.CreateContainer(nil, warning)
     local divider = warning.classicHeader.divider
     divider:SetPoint("TOPLEFT", warning, "TOPLEFT", 4, -28)
     divider:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -4, -28); divider:SetHeight(4)
-    Raider.UI.Components.RegisterSkinnedSurface(divider, "content", nil, {0,0,0,0}, {0.68,0.54,0.27,1})
-    Raider.UI.Components.JoinSurfaceEdges(divider, true, false)
-    warning.classicHeader.icon = Raider.UI.Components.CreateTexture(warning.classicHeader, nil, "ARTWORK")
-    warning.classicHeader.icon:SetTexture(Raider.UI.Components.ClassicAsset("Icons\\warning_triangle.tga")); warning.classicHeader.icon:SetWidth(12); warning.classicHeader.icon:SetHeight(12)
+    Raider.UI.ComponentsAPI.RegisterSkinnedSurface(divider, "content", nil, {0,0,0,0}, {0.68,0.54,0.27,1})
+    Raider.UI.ComponentsAPI.JoinSurfaceEdges(divider, true, false)
+    warning.classicHeader.icon = Raider.UI.ComponentsAPI.CreateTexture(warning.classicHeader, nil, "ARTWORK")
+    warning.classicHeader.icon:SetTexture(Raider.UI.ComponentsAPI.ClassicAsset("Icons\\warning_triangle.tga")); warning.classicHeader.icon:SetWidth(12); warning.classicHeader.icon:SetHeight(12)
     warning.classicHeader.icon:SetPoint("LEFT", warning.classicHeader, "LEFT", 4, 0); warning.classicHeader.icon:SetVertexColor(1, 0.82, 0.28)
-    warning.classicHeader.title = Raider.UI.Components.CreateLabel(warning.classicHeader, nil, "OVERLAY", "GameFontNormalSmall")
+    warning.classicHeader.title = Raider.UI.ComponentsAPI.CreateLabel(warning.classicHeader, nil, "OVERLAY", "GameFontNormalSmall")
     warning.classicHeader.title:SetPoint("LEFT", warning.classicHeader.icon, "RIGHT", 6, 0); warning.classicHeader.title:SetText("Warning")
     warning.classicHeader.title:SetTextColor(1, 0.82, 0.28)
     local _, warningFontSize = warning.classicHeader.title:GetFont()
     warning.classicHeader.icon:SetWidth(warningFontSize); warning.classicHeader.icon:SetHeight(warningFontSize)
-    warning.classicHeader.close = Raider.UI.Components.CreateWindowButton(warning.classicHeader, nil, "close")
+    warning.classicHeader.close = Raider.UI.ComponentsAPI.CreateWindowButton(warning.classicHeader, nil, "close")
     warning.classicHeader.close:SetPoint("RIGHT", warning.classicHeader, "RIGHT", -3, 0)
-    warning.classicHeader.minimize = Raider.UI.Components.CreateWindowButton(warning.classicHeader, nil, "minimize")
+    warning.classicHeader.minimize = Raider.UI.ComponentsAPI.CreateWindowButton(warning.classicHeader, nil, "minimize")
     warning.classicHeader.minimize:SetPoint("RIGHT", warning.classicHeader.close, "LEFT", -2, 0)
     warning.classicHeader.title:SetPoint("RIGHT", warning.classicHeader.minimize, "LEFT", -4, 0)
     warning.classicHeader.title:SetJustifyH("LEFT")
@@ -140,30 +140,30 @@ local function CreateWarningCard(page, dialogName, dialogTitle, background, bord
         warning:Hide()
         if warning.onDismiss then warning.onDismiss() end
     end)
-    Raider.UI.Components.AttachTooltip(warning.classicHeader.close, "Dismiss warning", "Hide this warning until its data is refreshed.")
+    Raider.UI.ComponentsAPI.AttachTooltip(warning.classicHeader.close, "Dismiss warning", "Hide this warning until its data is refreshed.")
     warning.classicHeader:Hide()
-    warning.text = Raider.UI.Components.CreateLabel(warning, nil, "OVERLAY", "GameFontHighlightSmall")
+    warning.text = Raider.UI.ComponentsAPI.CreateLabel(warning, nil, "OVERLAY", "GameFontHighlightSmall")
     warning.text:SetPoint("LEFT", warning, "LEFT", 9, -5); warning.text:SetPoint("RIGHT", warning, "RIGHT", -9, -5)
     warning.text:SetJustifyH("CENTER"); warning.text:SetTextColor(textColor[1], textColor[2], textColor[3])
-    Raider.UI.Components.RegisterSkinCallback(function()
-        Raider.UI.Components.Window.ApplyProjectSurface(warning)
+    Raider.UI.ComponentsAPI.RegisterSkinCallback(function()
+        Raider.UI.ComponentsAPI.Window.ApplyProjectSurface(warning)
         warning.classicHeader:Show(); warning.badge:Hide()
         warning.text:SetTextColor(0.92, 0.91, 0.87)
     end)
-    warning.dialog = Raider.UI.Components.CreateReadOnlyDialog(dialogName, dialogTitle, 430, 260, background)
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(warning.dialog, warning) end
-    Raider.UI.Components.Window.StyleProjectDialog(warning.dialog, "warning_triangle")
+    warning.dialog = Raider.UI.ComponentsAPI.CreateReadOnlyDialog(dialogName, dialogTitle, 430, 260, background)
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(warning.dialog, warning) end
+    Raider.UI.ComponentsAPI.Window.StyleProjectDialog(warning.dialog, "warning_triangle")
     warning.dialog.title:SetTextColor(1, 1, 1)
     warning.dialog.icon = warning.dialog.title.bootyHeadingIcon
     warning.dialog.ok:ClearAllPoints(); warning.dialog.ok:SetPoint("BOTTOMRIGHT", warning.dialog, "BOTTOMRIGHT", -8, 8)
-    warning.dialog.description = Raider.UI.Components.CreateLabel(warning.dialog, nil, "OVERLAY", "GameFontHighlightSmall")
+    warning.dialog.description = Raider.UI.ComponentsAPI.CreateLabel(warning.dialog, nil, "OVERLAY", "GameFontHighlightSmall")
     warning.dialog.description:SetPoint("TOPLEFT", warning.dialog, "TOPLEFT", 8, -36)
     warning.dialog.description:SetPoint("TOPRIGHT", warning.dialog, "TOPRIGHT", -8, -36)
     warning.dialog.description:SetHeight(20); warning.dialog.description:SetJustifyH("LEFT"); warning.dialog.description:SetJustifyV("TOP")
     warning.dialog:SetScript("OnShow", function() warning.dialog.dismiss:Hide() end)
     warning.dialog:SetScript("OnHide", function() warning.dialog.dismiss:Hide() end)
     warning.dialog.playerRows = {}
-    warning.info = Raider.UI.Components.CreateButton(warning, nil, "INFO", 66, 20)
+    warning.info = Raider.UI.ComponentsAPI.CreateButton(warning, nil, "INFO", 66, 20)
     warning.info:SetPoint("BOTTOMRIGHT", warning, "BOTTOMRIGHT", -8, 6); warning.info:SetFrameLevel(warning:GetFrameLevel() + 2)
     warning.info:SetScript("OnClick", function()
         warning.dialog.title:SetText("|cffffd147Warning:|r " .. (warning.text:GetText() or dialogTitle))
@@ -192,9 +192,9 @@ local function CreateWarningCard(page, dialogName, dialogTitle, background, bord
         for index=1, table.getn(names) do
             local row = dialog.playerRows[index]
             if not row then
-                row = Raider.UI.Components.CreateButton(dialog.canvas, nil, "", width, 22)
-                Raider.UI.Components.SetButtonLabelInsets(row, 6, 6)
-                Raider.UI.Components.SetRowColor(row, warningRowColor, 1)
+                row = Raider.UI.ComponentsAPI.CreateButton(dialog.canvas, nil, "", width, 22)
+                Raider.UI.ComponentsAPI.SetButtonLabelInsets(row, 6, 6)
+                Raider.UI.ComponentsAPI.SetRowColor(row, warningRowColor, 1)
                 dialog.playerRows[index] = row
             end
             row:ClearAllPoints(); row:SetPoint("TOPLEFT", dialog.canvas, "TOPLEFT", 0, -(index-1)*24)
@@ -218,8 +218,8 @@ local function CreateWarningCard(page, dialogName, dialogTitle, background, bord
     warning:Hide()
     -- Cards sit above member content, below interactive dropdowns. Registering
     -- them as popups gives their children the same layer as menu choices.
-    if Raider.UI.Components.WindowStack then
-        Raider.UI.Components.WindowStack.Attach(warning, page, 100)
+    if Raider.UI.ComponentsAPI.WindowStack then
+        Raider.UI.ComponentsAPI.WindowStack.Attach(warning, page, 100)
     end
     return warning
 end
@@ -235,9 +235,9 @@ function RaidManagement.CreateSoftReserveWarnings(page, clearUnmatched, refresh,
     page.softReserveWarning = CreateWarningCard(page, "BootyRaiderSoftReserveWarningDetails", "Soft Reserves outside raid", { 0.18, 0.08, 0.01 }, { 1, 0.55, 0.08 }, { 1, 0.72, 0.18 })
     page.softReserveWarning.onDismiss = refresh
     page.softReserveWarning.text:ClearAllPoints(); page.softReserveWarning.text:SetPoint("LEFT", page.softReserveWarning, "LEFT", 9, -5); page.softReserveWarning.text:SetPoint("RIGHT", page.softReserveWarning, "RIGHT", -84, -5)
-    page.softReserveWarning.fix = Raider.UI.Components.CreateButton(page.softReserveWarning, nil, "FIX SR", 66, 22)
-    Raider.UI.Components.SetClassicButtonVariant(page.softReserveWarning.fix, "red"); Raider.UI.Components.SetClassicButtonVariant(page.softReserveWarning.info, "red")
-    Raider.UI.Components.SetClassicButtonIcon(page.softReserveWarning.fix, "fix", 12); Raider.UI.Components.SetClassicButtonIcon(page.softReserveWarning.info, "info", 12)
+    page.softReserveWarning.fix = Raider.UI.ComponentsAPI.CreateButton(page.softReserveWarning, nil, "FIX SR", 66, 22)
+    Raider.UI.ComponentsAPI.SetClassicButtonVariant(page.softReserveWarning.fix, "red"); Raider.UI.ComponentsAPI.SetClassicButtonVariant(page.softReserveWarning.info, "red")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.softReserveWarning.fix, "fix", 12); Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.softReserveWarning.info, "info", 12)
     page.softReserveWarning.fix:SetPoint("TOPRIGHT", page.softReserveWarning, "TOPRIGHT", -8, -6); page.softReserveWarning.fix:SetHeight(20); page.softReserveWarning.fix:SetFrameLevel(page.softReserveWarning:GetFrameLevel() + 2)
     StaticPopupDialogs["BOOTY_RAIDER_CLEAR_UNMATCHED_SR"] = {
         text = "Remove every unassigned Soft Reserve from the current import? Assigned raid members will not be changed.", button1 = "Remove", button2 = "Cancel",
@@ -248,21 +248,21 @@ function RaidManagement.CreateSoftReserveWarnings(page, clearUnmatched, refresh,
         end,
         timeout = 0, whileDead = 1, hideOnEscape = 1,
     }
-    local confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR = Raider.UI.Components.Window.CreateProjectConfirmation("BOOTY_RAIDER_CLEAR_UNMATCHED_SRDialog", "Fix Soft Reserves", "Remove", "fix")
+    local confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BOOTY_RAIDER_CLEAR_UNMATCHED_SRDialog", "Fix Soft Reserves", "Remove", "fix")
     page.softReserveWarning.fixDialog = confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR, page.softReserveWarning) end
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR, page.softReserveWarning) end
     page.softReserveWarning.fix:SetScript("OnClick", function() local spec=StaticPopupDialogs.BOOTY_RAIDER_CLEAR_UNMATCHED_SR; CenterOnScreen(confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR); confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR:Open(spec.text, spec.OnAccept) end)
     page.missingSoftReserveWarning = CreateWarningCard(page, "BootyRaiderMissingSoftReserveDetails", "Raid members without Soft Reserve", { 0.18, 0.08, 0.01 }, { 1, 0.55, 0.08 }, { 1, 0.72, 0.18 })
     page.missingSoftReserveWarning.onDismiss = refresh
     page.missingSoftReserveWarning.text:ClearAllPoints(); page.missingSoftReserveWarning.text:SetPoint("LEFT", page.missingSoftReserveWarning, "LEFT", 9, -5); page.missingSoftReserveWarning.text:SetPoint("RIGHT", page.missingSoftReserveWarning, "RIGHT", -84, -5)
-    page.missingSoftReserveWarning.fix = Raider.UI.Components.CreateButton(page.missingSoftReserveWarning, nil, "FIX SR", 66, 22)
-    Raider.UI.Components.SetClassicButtonVariant(page.missingSoftReserveWarning.fix, "red"); Raider.UI.Components.SetClassicButtonVariant(page.missingSoftReserveWarning.info, "red")
-    Raider.UI.Components.SetClassicButtonIcon(page.missingSoftReserveWarning.fix, "fix", 10, 5); Raider.UI.Components.SetClassicButtonIcon(page.missingSoftReserveWarning.info, "info", 10, 5)
+    page.missingSoftReserveWarning.fix = Raider.UI.ComponentsAPI.CreateButton(page.missingSoftReserveWarning, nil, "FIX SR", 66, 22)
+    Raider.UI.ComponentsAPI.SetClassicButtonVariant(page.missingSoftReserveWarning.fix, "red"); Raider.UI.ComponentsAPI.SetClassicButtonVariant(page.missingSoftReserveWarning.info, "red")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.missingSoftReserveWarning.fix, "fix", 10, 5); Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.missingSoftReserveWarning.info, "info", 10, 5)
     page.missingSoftReserveWarning.fix:SetPoint("TOPRIGHT", page.missingSoftReserveWarning, "TOPRIGHT", -8, -4); page.missingSoftReserveWarning.fix:SetHeight(14); page.missingSoftReserveWarning.fix:SetFrameLevel(page.missingSoftReserveWarning:GetFrameLevel() + 2)
     page.missingSoftReserveWarning.info:ClearAllPoints(); page.missingSoftReserveWarning.info:SetPoint("TOPRIGHT", page.missingSoftReserveWarning, "TOPRIGHT", -8, -21); page.missingSoftReserveWarning.info:SetHeight(14)
-    page.missingSoftReserveWarning.ping = Raider.UI.Components.CreateButton(page.missingSoftReserveWarning, nil, "PING", 66, 14)
-    Raider.UI.Components.SetClassicButtonVariant(page.missingSoftReserveWarning.ping, "red")
-    Raider.UI.Components.SetClassicButtonIcon(page.missingSoftReserveWarning.ping, "ping", 10, 5)
+    page.missingSoftReserveWarning.ping = Raider.UI.ComponentsAPI.CreateButton(page.missingSoftReserveWarning, nil, "PING", 66, 14)
+    Raider.UI.ComponentsAPI.SetClassicButtonVariant(page.missingSoftReserveWarning.ping, "red")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.missingSoftReserveWarning.ping, "ping", 10, 5)
     page.missingSoftReserveWarning.ping:SetPoint("TOPRIGHT", page.missingSoftReserveWarning, "TOPRIGHT", -8, -38); page.missingSoftReserveWarning.ping:SetFrameLevel(page.missingSoftReserveWarning:GetFrameLevel() + 2)
     page.missingSoftReserveWarning.fix:SetScript("OnClick", function() if page.softReserveFixDialog then CenterOnScreen(page.softReserveFixDialog); page.softReserveFixDialog:Open(getAttendance()) end end)
     page.missingSoftReserveWarning.ping:SetScript("OnClick", function() if page.pingMissingSoftReserves then page.pingMissingSoftReserves() end end)
@@ -270,10 +270,10 @@ function RaidManagement.CreateSoftReserveWarnings(page, clearUnmatched, refresh,
     page.invalidSoftReserveWarning.onDismiss = refresh
     local invalidWarning = page.invalidSoftReserveWarning
     invalidWarning.text:ClearAllPoints(); invalidWarning.text:SetPoint("LEFT", invalidWarning, "LEFT", 9, -5); invalidWarning.text:SetPoint("RIGHT", invalidWarning, "RIGHT", -84, -5)
-    invalidWarning.fix = Raider.UI.Components.CreateButton(invalidWarning, nil, "FIX SR", 66, 14)
-    invalidWarning.ping = Raider.UI.Components.CreateButton(invalidWarning, nil, "PING", 66, 14)
-    Raider.UI.Components.SetClassicButtonVariant(invalidWarning.fix, "red"); Raider.UI.Components.SetClassicButtonVariant(invalidWarning.info, "red"); Raider.UI.Components.SetClassicButtonVariant(invalidWarning.ping, "red")
-    Raider.UI.Components.SetClassicButtonIcon(invalidWarning.fix, "fix", 10, 5); Raider.UI.Components.SetClassicButtonIcon(invalidWarning.info, "info", 10, 5); Raider.UI.Components.SetClassicButtonIcon(invalidWarning.ping, "ping", 10, 5)
+    invalidWarning.fix = Raider.UI.ComponentsAPI.CreateButton(invalidWarning, nil, "FIX SR", 66, 14)
+    invalidWarning.ping = Raider.UI.ComponentsAPI.CreateButton(invalidWarning, nil, "PING", 66, 14)
+    Raider.UI.ComponentsAPI.SetClassicButtonVariant(invalidWarning.fix, "red"); Raider.UI.ComponentsAPI.SetClassicButtonVariant(invalidWarning.info, "red"); Raider.UI.ComponentsAPI.SetClassicButtonVariant(invalidWarning.ping, "red")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(invalidWarning.fix, "fix", 10, 5); Raider.UI.ComponentsAPI.SetClassicButtonIcon(invalidWarning.info, "info", 10, 5); Raider.UI.ComponentsAPI.SetClassicButtonIcon(invalidWarning.ping, "ping", 10, 5)
     invalidWarning.fix:SetPoint("TOPRIGHT", invalidWarning, "TOPRIGHT", -8, -4); invalidWarning.fix:SetFrameLevel(invalidWarning:GetFrameLevel() + 2)
     invalidWarning.info:ClearAllPoints(); invalidWarning.info:SetPoint("TOPRIGHT", invalidWarning, "TOPRIGHT", -8, -21); invalidWarning.info:SetWidth(66); invalidWarning.info:SetHeight(14)
     invalidWarning.ping:SetPoint("TOPRIGHT", invalidWarning, "TOPRIGHT", -8, -38); invalidWarning.ping:SetFrameLevel(invalidWarning:GetFrameLevel() + 2)
@@ -286,9 +286,9 @@ function RaidManagement.CreateSoftReserveWarnings(page, clearUnmatched, refresh,
         end,
         timeout = 0, whileDead = 1, hideOnEscape = 1,
     }
-    local confirmBOOTY_RAIDER_CLEAR_INVALID_SR = Raider.UI.Components.Window.CreateProjectConfirmation("BOOTY_RAIDER_CLEAR_INVALID_SRDialog", "Fix Soft Reserves", "Remove SR", "fix")
+    local confirmBOOTY_RAIDER_CLEAR_INVALID_SR = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BOOTY_RAIDER_CLEAR_INVALID_SRDialog", "Fix Soft Reserves", "Remove SR", "fix")
     invalidWarning.fixDialog = confirmBOOTY_RAIDER_CLEAR_INVALID_SR
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(confirmBOOTY_RAIDER_CLEAR_INVALID_SR, invalidWarning) end
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(confirmBOOTY_RAIDER_CLEAR_INVALID_SR, invalidWarning) end
     confirmBOOTY_RAIDER_CLEAR_INVALID_SR:SetWidth(300)
     invalidWarning.fix:SetScript("OnClick", function() local spec=StaticPopupDialogs.BOOTY_RAIDER_CLEAR_INVALID_SR; CenterOnScreen(confirmBOOTY_RAIDER_CLEAR_INVALID_SR); confirmBOOTY_RAIDER_CLEAR_INVALID_SR:Open(spec.text, spec.OnAccept) end)
     invalidWarning.ping:SetScript("OnClick", function()
@@ -312,52 +312,52 @@ function RaidManagement.SoftReservePlayerLabel(name, attendance, reservation)
         member = Find(roster and roster.members) or member
     end
     local key = string.upper(member and (member.classFile or member.class) or "")
-    local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[key] or Raider.UI.Components.Theme.classColors[key]
+    local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[key] or Raider.UI.ComponentsAPI.Theme.classColors[key]
     if not color then return name or "" end
     return string.format("|cff%02x%02x%02x%s|r", math.floor(color.r*255), math.floor(color.g*255), math.floor(color.b*255), name or "")
 end
 
 function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refresh)
-    local dismiss = Raider.UI.Components.CreateControl(nil, UIParent)
+    local dismiss = Raider.UI.ComponentsAPI.CreateControl(nil, UIParent)
     dismiss:SetAllPoints(UIParent); dismiss:Hide()
-    local dialog = Raider.UI.Components.CreateContainer("BootyRaiderSoftReserveFixDialog", UIParent)
+    local dialog = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderSoftReserveFixDialog", UIParent)
     dialog:SetWidth(700); dialog:SetHeight(430); dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
     dialog:EnableMouse(true); dialog:Hide()
     if dialog.SetClampedToScreen then dialog:SetClampedToScreen(true) end
-    Raider.UI.Components.Window.ApplyPanelSurface(dialog, 1, true)
-    dialog.title = Raider.UI.Components.CreateHeading(dialog, "", 1, "gold", "fix"); dialog.title:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -16); dialog.title:SetText("Fix Soft Reserve assignments")
-    Raider.UI.Components.Window.StyleProjectDialog(dialog)
-    dialog.help = Raider.UI.Components.CreateLabel(dialog, nil, "OVERLAY", "GameFontHighlightSmall"); dialog.help:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -36); dialog.help:SetText("Select a choice, then click players, or drag it onto a player.")
-    dialog.leftTitle = Raider.UI.Components.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormal"); dialog.leftTitle:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -72); dialog.leftTitle:SetText("Raid members without SR")
-    dialog.rightTitle = Raider.UI.Components.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormal"); dialog.rightTitle:SetPoint("TOPLEFT", dialog, "TOPLEFT", 354, -72); dialog.rightTitle:SetText("Available assignments")
-    dialog.leftPanel = Raider.UI.Components.CreateContainer(nil, dialog); dialog.leftPanel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -92); dialog.leftPanel:SetWidth(338); dialog.leftPanel:SetHeight(278)
-    dialog.rightPanel = Raider.UI.Components.CreateContainer(nil, dialog); dialog.rightPanel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 354, -92); dialog.rightPanel:SetWidth(338); dialog.rightPanel:SetHeight(278)
+    Raider.UI.ComponentsAPI.Window.ApplyPanelSurface(dialog, 1, true)
+    dialog.title = Raider.UI.ComponentsAPI.CreateHeading(dialog, "", 1, "gold", "fix"); dialog.title:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -16); dialog.title:SetText("Fix Soft Reserve assignments")
+    Raider.UI.ComponentsAPI.Window.StyleProjectDialog(dialog)
+    dialog.help = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontHighlightSmall"); dialog.help:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -36); dialog.help:SetText("Select a choice, then click players, or drag it onto a player.")
+    dialog.leftTitle = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormal"); dialog.leftTitle:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -72); dialog.leftTitle:SetText("Raid members without SR")
+    dialog.rightTitle = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormal"); dialog.rightTitle:SetPoint("TOPLEFT", dialog, "TOPLEFT", 354, -72); dialog.rightTitle:SetText("Available assignments")
+    dialog.leftPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, dialog); dialog.leftPanel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -92); dialog.leftPanel:SetWidth(338); dialog.leftPanel:SetHeight(278)
+    dialog.rightPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, dialog); dialog.rightPanel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 354, -92); dialog.rightPanel:SetWidth(338); dialog.rightPanel:SetHeight(278)
     local panels = { dialog.leftPanel, dialog.rightPanel }
     local panelIndex, rowIndex
     for panelIndex = 1, 2 do
-        Raider.UI.Components.ApplyInsetSurface(panels[panelIndex], "inset")
+        Raider.UI.ComponentsAPI.ApplyInsetSurface(panels[panelIndex], "inset")
         panels[panelIndex]:EnableMouseWheel(true)
     end
     dialog.leftRows = {}; dialog.rightRows = {}; dialog.assignments = {}
     for rowIndex = 1, 12 do
-        local left = Raider.UI.Components.CreateButton(dialog.leftPanel, nil, "", 324, 20); left:SetPoint("TOPLEFT", dialog.leftPanel, "TOPLEFT", 7, -7 - ((rowIndex - 1) * 22)); left.label:SetJustifyH("LEFT")
-        local right = Raider.UI.Components.CreateButton(dialog.rightPanel, nil, "", 324, 20); right:SetPoint("TOPLEFT", dialog.rightPanel, "TOPLEFT", 7, -7 - ((rowIndex - 1) * 22)); right.label:SetJustifyH("LEFT"); right:RegisterForDrag("LeftButton")
-        Raider.UI.Components.SetRowColor(left, warningRowColor, 1); Raider.UI.Components.SetRowColor(right, warningRowColor, 1)
-        Raider.UI.Components.SetButtonLabelInsets(left, 6, 6); Raider.UI.Components.SetButtonLabelInsets(right, 6, 6)
-        right.itemHit = Raider.UI.Components.CreateControl(nil, right)
+        local left = Raider.UI.ComponentsAPI.CreateButton(dialog.leftPanel, nil, "", 324, 20); left:SetPoint("TOPLEFT", dialog.leftPanel, "TOPLEFT", 7, -7 - ((rowIndex - 1) * 22)); left.label:SetJustifyH("LEFT")
+        local right = Raider.UI.ComponentsAPI.CreateButton(dialog.rightPanel, nil, "", 324, 20); right:SetPoint("TOPLEFT", dialog.rightPanel, "TOPLEFT", 7, -7 - ((rowIndex - 1) * 22)); right.label:SetJustifyH("LEFT"); right:RegisterForDrag("LeftButton")
+        Raider.UI.ComponentsAPI.SetRowColor(left, warningRowColor, 1); Raider.UI.ComponentsAPI.SetRowColor(right, warningRowColor, 1)
+        Raider.UI.ComponentsAPI.SetButtonLabelInsets(left, 6, 6); Raider.UI.ComponentsAPI.SetButtonLabelInsets(right, 6, 6)
+        right.itemHit = Raider.UI.ComponentsAPI.CreateControl(nil, right)
         right.itemHit:SetHeight(20); right.itemHit:RegisterForDrag("LeftButton")
         right.itemHit:SetScript("OnEnter", ShowItemTooltip); right.itemHit:SetScript("OnLeave", HideItemTooltip)
         right.itemHit:SetScript("OnClick", HandleItemClick)
         dialog.leftRows[rowIndex] = left; dialog.rightRows[rowIndex] = right
     end
-    dialog.save = Raider.UI.Components.CreateButton(dialog, nil, "Save", 78, 22); dialog.save:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -94, 8)
-    dialog.message=Raider.UI.Components.CreateLabel(dialog,nil,"OVERLAY","GameFontHighlightSmall")
+    dialog.save = Raider.UI.ComponentsAPI.CreateButton(dialog, nil, "Save", 78, 22); dialog.save:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -94, 8)
+    dialog.message=Raider.UI.ComponentsAPI.CreateLabel(dialog,nil,"OVERLAY","GameFontHighlightSmall")
     dialog.message:SetPoint("TOPLEFT",dialog,"TOPLEFT",8,-374);dialog.message:SetWidth(684);dialog.message:SetHeight(24)
     dialog.message:SetJustifyH("LEFT");dialog.message:SetTextColor(1,0.3,0.3)
-    dialog.close = Raider.UI.Components.CreateButton(dialog, nil, "Close", 78, 22); dialog.close:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -8, 8)
-    dialog.ghost = Raider.UI.Components.CreateContainer(nil, UIParent); dialog.ghost:SetWidth(260); dialog.ghost:SetHeight(22)
-    Raider.UI.Components.ApplyInsetSurface(dialog.ghost, "dropTarget")
-    dialog.ghost.text = Raider.UI.Components.CreateLabel(dialog.ghost, nil, "OVERLAY", "GameFontHighlightSmall"); dialog.ghost.text:SetPoint("LEFT", dialog.ghost, "LEFT", 8, 0); dialog.ghost:Hide()
+    dialog.close = Raider.UI.ComponentsAPI.CreateButton(dialog, nil, "Close", 78, 22); dialog.close:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -8, 8)
+    dialog.ghost = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent); dialog.ghost:SetWidth(260); dialog.ghost:SetHeight(22)
+    Raider.UI.ComponentsAPI.ApplyInsetSurface(dialog.ghost, "dropTarget")
+    dialog.ghost.text = Raider.UI.ComponentsAPI.CreateLabel(dialog.ghost, nil, "OVERLAY", "GameFontHighlightSmall"); dialog.ghost.text:SetPoint("LEFT", dialog.ghost, "LEFT", 8, 0); dialog.ghost:Hide()
     local function UpdateGhost() local x, y = GetCursorPosition(); local scale = UIParent:GetEffectiveScale(); this:ClearAllPoints(); this:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / scale, y / scale) end
 
     local function StopDrag() dialog.ghost:SetScript("OnUpdate",nil); dialog.ghost:Hide(); dialog.dragged=nil end
@@ -384,10 +384,10 @@ function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refre
                 local assigned=dialog.assignments[memberName]
                 local label=assigned==false and "No Soft Reserve" or assigned and RaidManagement.SoftReservePlayerLabel(assigned,dialog.attendance,dialog.reservationByName and dialog.reservationByName[string.lower(assigned)])
                 left.label:SetText(RaidManagement.SoftReservePlayerLabel(memberName,dialog.attendance)..(label and ("  <-  "..label) or ""))
-                Raider.UI.Components.SetClassicButtonSelected(left,assigned~=nil);left:Show()
+                Raider.UI.ComponentsAPI.SetClassicButtonSelected(left,assigned~=nil);left:Show()
             else left:Hide() end
             local reservation = dialog.available[dialog.rightOffset + index]; local right = dialog.rightRows[index]; right.reservation = reservation
-            Raider.UI.Components.SetClassicButtonSelected(right,reservation and reservation==dialog.selectedReservation)
+            Raider.UI.ComponentsAPI.SetClassicButtonSelected(right,reservation and reservation==dialog.selectedReservation)
             if reservation and reservation.noReserve then
                 right.itemId=nil;right.labelPrefix=nil;right.itemHit.itemId=nil;right.itemHit.itemName=nil;right.itemHit:Hide()
                 right.label:SetText("No Soft Reserve");right:Show()
@@ -397,7 +397,7 @@ function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refre
                 right.labelPrefix = RaidManagement.SoftReservePlayerLabel(reservation.name, dialog.attendance, reservation) .. "  -  "
                 right.label:SetText(right.labelPrefix)
                 local inset = math.min(260, right.label:GetStringWidth()) + 6
-                local itemText = right.itemId and Raider.UI.Components.GetItemLabel(right.itemId) or reference or "No item"
+                local itemText = right.itemId and Raider.UI.ComponentsAPI.GetItemLabel(right.itemId) or reference or "No item"
                 right.label:SetText(itemText)
                 local itemWidth = math.min(306 - inset, right.label:GetStringWidth())
                 right.label:SetText(right.labelPrefix .. itemText)
@@ -488,8 +488,8 @@ function RaidManagement.CreateSoftReserveFixDialog(page, applyAssignments, refre
     end
     page.softReserveFixDialog = dialog
     if page.missingSoftReserveWarning then page.missingSoftReserveWarning.fixDialog = dialog end
-    if Raider.UI.Components.WindowStack then
-        local stack = Raider.UI.Components.WindowStack
+    if Raider.UI.ComponentsAPI.WindowStack then
+        local stack = Raider.UI.ComponentsAPI.WindowStack
         stack.Register(dialog, {owner = page.missingSoftReserveWarning or page, dismiss = dismiss})
         stack.Attach(dialog.ghost, dialog, 100)
     end

@@ -8,11 +8,11 @@ function Window.Initialize()
 local Raider = BootyRaider
 local Match = Raider.Core and Raider.Core.Compatibility and Raider.Core.Compatibility.Match or string.match
 local RaidService = Raider.Services.Raid
-local UI = Raider.UI.Components
+local UI = Raider.UI.ComponentsAPI
 
 Raider.Modules.MasterLootWindow = Raider.Modules.MasterLootWindow or {}
 local MasterLootWindow = Raider.Modules.MasterLootWindow
-local Stack = Raider.UI.Components.WindowStack
+local Stack = Raider.UI.ComponentsAPI.WindowStack
 local function RaidWindowOwner()
     local host = Raider.Runtime and Raider.Runtime.host
     return host and (host.windows and host.windows.raid or host.window)
@@ -25,7 +25,7 @@ local ROW_HEIGHT = 24
 local DEFAULT_ROLL_SECONDS = 15
 local ROLL_ICON_PATH = "Interface\\Buttons\\UI-GroupLoot-Dice-Up"
 
-local panel = Raider.UI.Components.CreateContainer("BootyRaiderMasterLootWindow", UIParent)
+local panel = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderMasterLootWindow", UIParent)
 panel:SetWidth(390); panel:SetHeight(94 + MAX_ROWS * ROW_HEIGHT)
 panel:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
 panel:EnableMouse(true); panel:Hide()
@@ -36,16 +36,16 @@ panel:RegisterForDrag("LeftButton")
 panel:SetScript("OnDragStart", function() this:StartMoving() end)
 panel:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
 UI.Window.ApplyPanelSurface(panel, 0.96, true)
-local panelBorder = Raider.UI.Components.CreateContainer(nil, panel)
+local panelBorder = Raider.UI.ComponentsAPI.CreateContainer(nil, panel)
 panelBorder:SetAllPoints(panel); panelBorder:EnableMouse(false)
 panelBorder:SetFrameLevel(panel:GetFrameLevel() + 80)
 UI.Window.ApplyProjectBorder(panelBorder)
 
-local title = Raider.UI.Components.CreateLabel(panel, nil, "OVERLAY", "GameFontNormalSmall")
+local title = Raider.UI.ComponentsAPI.CreateLabel(panel, nil, "OVERLAY", "GameFontNormalSmall")
 title:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, -12); title:SetText("Master Loot")
-title:SetTextColor(unpack(Raider.UI.Components.Theme.colors.goldText))
-Raider.UI.Components.SetHeadingIcon(title, "lootmaster")
-local close = Raider.UI.Components.CreateWindowButton(panel, nil, "close")
+title:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
+Raider.UI.ComponentsAPI.SetHeadingIcon(title, "lootmaster")
+local close = Raider.UI.ComponentsAPI.CreateWindowButton(panel, nil, "close")
 close:SetPoint("RIGHT", panel, "TOPRIGHT", -8, -17)
 close:SetScript("OnClick", function()
     if panel.manualSession then panel:Hide()
@@ -65,12 +65,12 @@ scaleGrip:SetScript("OnMouseUp", function()
     Raider.Database.SetSetting("masterLootWindowWidth", math.floor(panel:GetWidth() + 0.5))
 end)
 scaleGrip:SetScript("OnHide", function() panel:StopMovingOrSizing() end)
-local status = Raider.UI.Components.CreateLabel(panel, nil, "OVERLAY", "GameFontHighlightSmall")
+local status = Raider.UI.ComponentsAPI.CreateLabel(panel, nil, "OVERLAY", "GameFontHighlightSmall")
 status:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 14, 12)
 status:SetWidth(350); status:SetJustifyH("LEFT"); status:SetText("")
 status:Hide()
 
-local rollTime = Raider.UI.Components.CreateFramedEditBox(panel, nil, 32)
+local rollTime = Raider.UI.ComponentsAPI.CreateFramedEditBox(panel, nil, 32)
 rollTime:SetPoint("RIGHT", close, "LEFT", -6, 0)
 rollTime:SetHeight(18)
 rollTime:SetNumeric(true); rollTime:SetMaxLetters(2)
@@ -79,18 +79,18 @@ rollTime:SetScript("OnTextChanged", function()
     if value and value > 60 then this:SetText("60") end
 end)
 rollTime:SetText(tostring(DEFAULT_ROLL_SECONDS))
-local rollTimeLabel = Raider.UI.Components.CreateLabel(panel, nil, "OVERLAY", "GameFontHighlightSmall")
+local rollTimeLabel = Raider.UI.ComponentsAPI.CreateLabel(panel, nil, "OVERLAY", "GameFontHighlightSmall")
 rollTimeLabel:SetPoint("RIGHT", rollTime, "LEFT", -4, 0)
 rollTimeLabel:SetText("Roll time")
 
-local scrollFrame = Raider.UI.Components.CreateScrollFrame(nil, panel)
+local scrollFrame = Raider.UI.ComponentsAPI.CreateScrollFrame(nil, panel)
 scrollFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -32)
 scrollFrame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 8)
-local scrollContent = Raider.UI.Components.CreateContainer(nil, scrollFrame)
+local scrollContent = Raider.UI.ComponentsAPI.CreateContainer(nil, scrollFrame)
 scrollContent:SetWidth(349); scrollContent:SetHeight(200)
 scrollContent:SetPoint("TOPLEFT", scrollFrame, "TOPLEFT", 0, 0)
 scrollFrame:SetScrollChild(scrollContent)
-local scrollBar = Raider.UI.Components.CreateSliderFrame(nil, panel)
+local scrollBar = Raider.UI.ComponentsAPI.CreateSliderFrame(nil, panel)
 scrollBar:SetOrientation("VERTICAL")
 scrollBar:SetWidth(12)
 scrollBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -9, -36)
@@ -376,7 +376,7 @@ local function UpdateClassColors()
         for memberIndex = 1, table.getn(attendance.members) do
             local member = attendance.members[memberIndex]
             local classFile = string.upper(member.classFile or member.class or "")
-            local color = (RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]) or Raider.UI.Components.Theme.classColors[classFile]
+            local color = (RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]) or Raider.UI.ComponentsAPI.Theme.classColors[classFile]
             if member.name and color then
                 playerColors[member.name] = color
                 playerColorCodes[member.name] = string.format("|cff%02x%02x%02x", math.floor(color.r * 255), math.floor(color.g * 255), math.floor(color.b * 255))
@@ -415,7 +415,7 @@ local function ColoredHistoryLine(line)
 end
 local function ShowItemTooltip(owner, slot, link)
     if not link then return end
-    Raider.UI.Components.AnchorTooltip(owner)
+    Raider.UI.ComponentsAPI.AnchorTooltip(owner)
     local shown = false
     if slot and GameTooltip.SetLootItem then
         shown = pcall(GameTooltip.SetLootItem, GameTooltip, slot)
@@ -445,11 +445,11 @@ local function ExtendRoll()
     if panel:IsShown() and RefreshResults then RefreshResults() end
     if RefreshTracker then RefreshTracker() end
 end
-local finishButton = Raider.UI.Components.CreateButton(panel, nil, "Finish", 80, 20)
+local finishButton = Raider.UI.ComponentsAPI.CreateButton(panel, nil, "Finish", 80, 20)
 finishButton:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -13, 8)
 finishButton:SetScript("OnClick", function() if activeRoll then FinishRoll() end end)
 finishButton:Hide()
-local extendButton = Raider.UI.Components.CreateButton(panel, nil, "Extend", 80, 20)
+local extendButton = Raider.UI.ComponentsAPI.CreateButton(panel, nil, "Extend", 80, 20)
 extendButton:SetPoint("RIGHT", finishButton, "LEFT", -6, 0)
 extendButton:SetScript("OnClick", ExtendRoll)
 extendButton:Hide()
@@ -457,7 +457,7 @@ local restoreButton = UI.CreateButton(panel, nil, "Restore rolls", 96, 18)
 restoreButton:SetPoint("RIGHT", rollTimeLabel, "LEFT", -8, 0)
 restoreButton:SetScript("OnClick", function() if OpenRestoreMenu then OpenRestoreMenu() end end)
 restoreButton:Hide()
-local liveHeader = Raider.UI.Components.CreateLabel(scrollContent, nil, "OVERLAY", "GameFontNormalSmall")
+local liveHeader = Raider.UI.ComponentsAPI.CreateLabel(scrollContent, nil, "OVERLAY", "GameFontNormalSmall")
 liveHeader:SetText("Current rolls")
 
 local function FindCandidate(name)
@@ -473,7 +473,7 @@ local function AutoLootEnabled()
 end
 
 local autoLootPendingSlot
-local awardTimeout = Raider.UI.Components.CreateContainer("BootyRaiderAwardTimeout", UIParent)
+local awardTimeout = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderAwardTimeout", UIParent)
 awardTimeout:Hide()
 local function StopAwardTimeout()
     awardTimeout:SetScript("OnUpdate", nil); awardTimeout:Hide()
@@ -494,7 +494,7 @@ local function OnAwardTimeout()
     FailPendingAward(pendingAward and pendingAward.error or "The client did not acknowledge the request.")
 end
 local autoLootFailedSlots = {}
-local autoLootTimeout = Raider.UI.Components.CreateContainer(nil, panel)
+local autoLootTimeout = Raider.UI.ComponentsAPI.CreateContainer(nil, panel)
 autoLootTimeout:Hide()
 local function IsAutoLootQuality(slot)
     local _, name, _, quality = GetLootSlotInfo(slot)
@@ -629,8 +629,8 @@ local function ConfirmGive(roll, name)
         return
     end
     if not giveConfirmation then
-        giveConfirmation = Raider.UI.Components.Window.CreateProjectConfirmation("BootyRaiderGiveLoot", "Give Master Loot", "Give loot", "lootmaster", {modal = false})
-        Raider.UI.Components.RegisterEscapeDialog(giveConfirmation)
+        giveConfirmation = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderGiveLoot", "Give Master Loot", "Give loot", "lootmaster", {modal = false})
+        Raider.UI.ComponentsAPI.RegisterEscapeDialog(giveConfirmation)
         if Stack then Stack.SetOwner(giveConfirmation, panel) end
     end
     giveConfirmation.data = {roll = roll, name = name}
@@ -641,10 +641,10 @@ local function ConfirmGive(roll, name)
     giveConfirmation:ClearAllPoints(); giveConfirmation:SetPoint("BOTTOM", panel, "TOP", 0, 8)
 end
 
-local candidateMenu = Raider.UI.Components.CreateContainer("BootyRaiderLootCandidates", UIParent)
+local candidateMenu = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderLootCandidates", UIParent)
 candidateMenu:SetWidth(220); candidateMenu:SetHeight(360)
 candidateMenu:EnableMouse(true); candidateMenu:Hide()
-local candidateDismiss = Raider.UI.Components.CreateControl(nil, UIParent)
+local candidateDismiss = Raider.UI.ComponentsAPI.CreateControl(nil, UIParent)
 candidateDismiss:SetAllPoints(UIParent)
 candidateDismiss:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 candidateDismiss:SetScript("OnClick", function() candidateMenu:Hide() end)
@@ -659,7 +659,7 @@ local candidateButtons = {}
 local eligibleCandidates = {}
 local groupCounts = {}
 local RestoreSession
-local restorePicker = Raider.UI.Components.CreateContainer("BootyRaiderRestoreRolls", UIParent)
+local restorePicker = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderRestoreRolls", UIParent)
 restorePicker:SetWidth(340); restorePicker:SetHeight(60)
 restorePicker:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 restorePicker:EnableMouse(true); restorePicker:Hide()
@@ -668,10 +668,10 @@ restorePicker:SetMovable(true); restorePicker:RegisterForDrag("LeftButton")
 restorePicker:SetScript("OnDragStart", function() this:StartMoving() end)
 restorePicker:SetScript("OnDragStop", function() this:StopMovingOrSizing(); this.userMoved = true end)
 UI.Window.ApplyPanelSurface(restorePicker, 0.98)
-local restoreTitle = Raider.UI.Components.CreateLabel(restorePicker, nil, "OVERLAY", "GameFontNormalSmall")
+local restoreTitle = Raider.UI.ComponentsAPI.CreateLabel(restorePicker, nil, "OVERLAY", "GameFontNormalSmall")
 restoreTitle:SetPoint("TOPLEFT", restorePicker, "TOPLEFT", 12, -12)
 restoreTitle:SetText("Choose a prior roll only if this is the same corpse")
-local restoreClose = Raider.UI.Components.CreateWindowButton(restorePicker, nil, "close")
+local restoreClose = Raider.UI.ComponentsAPI.CreateWindowButton(restorePicker, nil, "close")
 restoreClose:SetPoint("RIGHT", restorePicker, "TOPRIGHT", -8, -17)
 restoreClose:SetScript("OnClick", function() restorePicker:Hide() end)
 
@@ -679,7 +679,7 @@ restoreClose:SetScript("OnClick", function() restorePicker:Hide() end)
 local restoreRows = {}
 local restoreIndex
 for restoreIndex = 1, 8 do
-    local button = Raider.UI.Components.CreateButton(restorePicker, nil, "", 314, 21)
+    local button = Raider.UI.ComponentsAPI.CreateButton(restorePicker, nil, "", 314, 21)
     button:SetPoint("TOPLEFT", restorePicker, "TOPLEFT", 12, -36 - (restoreIndex - 1) * 24)
     button:SetScript("OnClick", function()
         local source = this.source
@@ -777,25 +777,25 @@ end
 local candidateGroupPanels = {}
 local groupIndex, memberPosition
 for groupIndex = 1, 8 do
-    local groupPanel = Raider.UI.Components.CreateContainer(nil, candidateMenu)
+    local groupPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, candidateMenu)
     groupPanel:SetWidth(100); groupPanel:SetHeight(80)
     UI.ApplyListSurface(groupPanel, "group")
-    local heading = Raider.UI.Components.CreateLabel(candidateMenu, nil, "OVERLAY", "GameFontNormalSmall")
+    local heading = Raider.UI.ComponentsAPI.CreateLabel(candidateMenu, nil, "OVERLAY", "GameFontNormalSmall")
     heading:SetPoint("BOTTOMLEFT", groupPanel, "TOPLEFT", 7, 2); heading:SetText("Group " .. groupIndex)
     groupPanel.heading = heading
     heading:Hide()
     for memberPosition = 1, 5 do
-        local button = Raider.UI.Components.CreateControl(nil, groupPanel)
+        local button = Raider.UI.ComponentsAPI.CreateControl(nil, groupPanel)
         button:SetWidth(88); button:SetHeight(13)
         button:SetPoint("TOPLEFT", groupPanel, "TOPLEFT", 7, -4 - (memberPosition - 1) * 14)
         UI.ApplyListSurface(button, "menu")
-        button.label = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
+        button.label = Raider.UI.ComponentsAPI.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
         button.label:SetPoint("LEFT", button, "LEFT", 3, 0)
         button.label:SetWidth(82); button.label:SetJustifyH("LEFT")
         button:SetScript("OnEnter", function()
             UI.SetListSurfaceHovered(this, true)
             if this.unavailableReason then
-                Raider.UI.Components.AnchorTooltip(this)
+                Raider.UI.ComponentsAPI.AnchorTooltip(this)
                 GameTooltip:SetText(this.unavailableReason)
                 GameTooltip:Show()
             end
@@ -1024,13 +1024,13 @@ RefreshResults = function()
             end
             if result.valid == false then row.text:SetTextColor(1, 0.28, 0.28)
             else row.text:SetTextColor(1, 1, 1) end
-            BootyRaider.UI.Components.SetListSurfaceAccent(row, activeRoll ~= liveRoll and winningResult)
+            BootyRaider.UI.ComponentsAPI.SetListSurfaceAccent(row, activeRoll ~= liveRoll and winningResult)
             if activeRoll or liveRoll.source ~= currentLootSession or liveRoll.manual then
                 row.giveButton:Hide()
             else
                 row.giveButton:Show()
                 local enabled = result.valid ~= false and (not liveRoll.raidRoll or liveRoll.awardable)
-                BootyRaider.UI.Components.SetButtonEnabled(row.giveButton, enabled)
+                BootyRaider.UI.ComponentsAPI.SetButtonEnabled(row.giveButton, enabled)
                 row.giveButton:SetAlpha(enabled and 1 or 0.35)
             end
             if not activeRoll and not liveRoll.awarded and liveRoll.source == currentLootSession then
@@ -1114,7 +1114,7 @@ local function Refresh()
             row.slot = slot; row.historyKey = entry.historyKey
             row.link = slot and GetLootSlotLink(slot) or entry.link
             local awarded = row.historyKey and completedRolls[row.historyKey]
-            BootyRaider.UI.Components.SetListSurfaceAccent(row, awarded and awarded.awarded)
+            BootyRaider.UI.ComponentsAPI.SetListSurfaceAccent(row, awarded and awarded.awarded)
             row.winner:ClearAllPoints()
             if awarded then row.winner:SetPoint("RIGHT", row, "RIGHT", -6, 0)
             else row.winner:SetPoint("RIGHT", row.rollButton, "LEFT", -7, 1) end
@@ -1131,7 +1131,7 @@ local function Refresh()
                     and string.find(equipLocation, "Interface\\", 1, true) then manualTexture = equipLocation end
                 if type(manualTexture) ~= "string" then manualTexture = nil end
             end
-            BootyRaider.UI.Components.SetItemArtwork(row.icon, texture or manualTexture or (awarded and awarded.icon))
+            BootyRaider.UI.ComponentsAPI.SetItemArtwork(row.icon, texture or manualTexture or (awarded and awarded.icon))
             row.name:SetText(entry.manual and entry.link
                 or (slot and ("[" .. (name or "Loot") .. "]" .. ((quantity or 1) > 1 and " x" .. quantity or "")) or ("Awarded: " .. tostring(entry.link))))
             row.nameHit:SetWidth(math.max(1, math.min(row.name:GetWidth(), row.name:GetStringWidth() + 2)))
@@ -1219,9 +1219,9 @@ Announce = function(message, prefix, recipient)
 end
 AnnounceMessage = function(key, values) return Raider.Services.LootMessages.Send(key, values, Announce) end
 
-local timer = Raider.UI.Components.CreateContainer(nil, UIParent)
+local timer = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
 timer:Hide()
-events = Raider.UI.Components.CreateContainer(nil, UIParent)
+events = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
 reyCoinEvents = Raider.Modules.MasterLootEvents.Create(RaidService, function(key, values) AnnounceMessage(key, values) end)
 local previousPendingChanged = RaidService.onReyCoinPendingChanged
 RaidService.onReyCoinPendingChanged = function()
@@ -1244,7 +1244,7 @@ RaidService.onReyCoinTradeConfirmed = function(sender, recipient, link, historyK
     if panel:IsShown() then Refresh() end
 end
 
-tracker = Raider.UI.Components.CreateContainer("BootyRaiderRollTracker", UIParent)
+tracker = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderRollTracker", UIParent)
 tracker:SetWidth(300); tracker:SetHeight(168)
 tracker:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -80, 130)
 tracker:EnableMouse(true); tracker:Hide()
@@ -1255,17 +1255,17 @@ tracker:RegisterForDrag("LeftButton")
 tracker:SetScript("OnDragStart", function() this:StartMoving() end)
 tracker:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
 UI.Window.ApplyPanelSurface(tracker, 0.96)
-local trackerTitle = Raider.UI.Components.CreateLabel(tracker, nil, "OVERLAY", "GameFontNormalSmall")
+local trackerTitle = Raider.UI.ComponentsAPI.CreateLabel(tracker, nil, "OVERLAY", "GameFontNormalSmall")
 trackerTitle:SetPoint("TOPLEFT", tracker, "TOPLEFT", 12, -12); trackerTitle:SetWidth(240); trackerTitle:SetJustifyH("LEFT")
 trackerTitle:SetText("Ongoing rolls"); trackerTitle:SetTextColor(1, 0.82, 0.28)
-local trackerItemIcon = Raider.UI.Components.CreateTexture(tracker, nil, "ARTWORK")
+local trackerItemIcon = Raider.UI.ComponentsAPI.CreateTexture(tracker, nil, "ARTWORK")
 trackerItemIcon:SetWidth(17); trackerItemIcon:SetHeight(17)
 trackerItemIcon:SetPoint("TOPLEFT", tracker, "TOPLEFT", 12, -34)
-local trackerItem = Raider.UI.Components.CreateControl(nil, tracker)
+local trackerItem = Raider.UI.ComponentsAPI.CreateControl(nil, tracker)
 trackerItem:SetHeight(18); trackerItem:SetWidth(1)
 trackerItem:SetPoint("LEFT", trackerItemIcon, "RIGHT", 6, 0)
 trackerItem:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-trackerItem.text = Raider.UI.Components.CreateLabel(trackerItem, nil, "OVERLAY", "GameFontHighlightSmall")
+trackerItem.text = Raider.UI.ComponentsAPI.CreateLabel(trackerItem, nil, "OVERLAY", "GameFontHighlightSmall")
 trackerItem.text:SetAllPoints(trackerItem); trackerItem.text:SetJustifyH("LEFT")
 trackerItem:SetScript("OnEnter", function()
     local roll = activeRoll or lastRoll
@@ -1282,9 +1282,9 @@ trackerItem:SetScript("OnClick", function()
         if DressUpItemLink then DressUpItemLink(roll.link) end
     else ShowItemTooltip(this, nil, roll.link) end
 end)
-local trackerStatus = Raider.UI.Components.CreateLabel(tracker, nil, "OVERLAY", "GameFontHighlightSmall")
+local trackerStatus = Raider.UI.ComponentsAPI.CreateLabel(tracker, nil, "OVERLAY", "GameFontHighlightSmall")
 trackerStatus:SetPoint("TOPLEFT", tracker, "TOPLEFT", 12, -59); trackerStatus:SetWidth(276); trackerStatus:SetJustifyH("LEFT")
-local trackerClose = Raider.UI.Components.CreateWindowButton(tracker, nil, "close")
+local trackerClose = Raider.UI.ComponentsAPI.CreateWindowButton(tracker, nil, "close")
 trackerClose:SetPoint("RIGHT", tracker, "TOPRIGHT", -8, -17)
 trackerClose:SetScript("OnClick", function() tracker:Hide() end)
 
@@ -1298,21 +1298,21 @@ trackerGrip:SetScript("OnMouseDown", function()
 end)
 trackerGrip:SetScript("OnMouseUp", function() tracker:StopMovingOrSizing(); tracker.userSized = true end)
 trackerGrip:SetScript("OnHide", function() tracker:StopMovingOrSizing() end)
-local trackerFinish = Raider.UI.Components.CreateButton(tracker, nil, "Finish", 80, 20)
+local trackerFinish = Raider.UI.ComponentsAPI.CreateButton(tracker, nil, "Finish", 80, 20)
 trackerFinish:SetPoint("BOTTOMRIGHT", tracker, "BOTTOMRIGHT", -13, 15)
 trackerFinish:SetScript("OnClick", function() if activeRoll then FinishRoll() end end)
-local trackerExtend = Raider.UI.Components.CreateButton(tracker, nil, "Extend", 80, 20)
+local trackerExtend = Raider.UI.ComponentsAPI.CreateButton(tracker, nil, "Extend", 80, 20)
 trackerExtend:SetPoint("RIGHT", trackerFinish, "LEFT", -6, 0)
 trackerExtend:SetScript("OnClick", ExtendRoll)
 local trackerRows = {}
 local trackerFirst = 1
 local trackerIndex
 for trackerIndex = 1, MAX_LIVE_ROWS do
-    local row = Raider.UI.Components.CreateContainer(nil, tracker)
+    local row = Raider.UI.ComponentsAPI.CreateContainer(nil, tracker)
     row:SetPoint("TOPLEFT", tracker, "TOPLEFT", 12, -78 - (trackerIndex - 1) * 23)
     row:SetWidth(276); row:SetHeight(21)
     UI.ApplyListSurface(row, "outlined")
-    row.text = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+    row.text = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.text:SetPoint("LEFT", row, "LEFT", 5, 0); row.text:SetPoint("RIGHT", row, "RIGHT", -5, 0)
     row.text:SetJustifyH("LEFT")
     trackerRows[trackerIndex] = row
@@ -1650,19 +1650,19 @@ end
 
 local index
 for index = 1, MAX_ROWS do
-    local row = Raider.UI.Components.CreateControl(nil, scrollContent)
+    local row = Raider.UI.ComponentsAPI.CreateControl(nil, scrollContent)
     row:SetHeight(ROW_HEIGHT - 2)
     row:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -2 - (index - 1) * ROW_HEIGHT)
     row:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -2 - (index - 1) * ROW_HEIGHT)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     UI.ApplyListSurface(row, "interactive")
-    row.icon = Raider.UI.Components.CreateTexture(row, nil, "ARTWORK")
+    row.icon = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "ARTWORK")
     row.icon:SetWidth(17); row.icon:SetHeight(17); row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
-    row.name = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+    row.name = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 7, 0); row.name:SetPoint("RIGHT", row, "RIGHT", -150, 0)
     row.name:SetHeight(18)
     row.name:SetJustifyH("LEFT"); row.name:SetJustifyV("MIDDLE")
-    row.nameHit = Raider.UI.Components.CreateControl(nil, row)
+    row.nameHit = Raider.UI.ComponentsAPI.CreateControl(nil, row)
     row.nameHit:SetWidth(1); row.nameHit:SetHeight(18)
     row.nameHit:SetPoint("LEFT", row.name, "LEFT", 0, 0)
     row.nameHit:SetFrameLevel(row:GetFrameLevel() + 1)
@@ -1684,34 +1684,34 @@ for index = 1, MAX_ROWS do
         end
         RowClick(item)
     end)
-    row.historyIndicator = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontNormalSmall")
+    row.historyIndicator = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontNormalSmall")
     row.historyIndicator:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
     row.historyIndicator:SetWidth(10); row.historyIndicator:SetJustifyH("CENTER")
     row.raidButton = UI.CreateMenuItem(row, "RR", 24, 18, true)
     row.raidButton:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -3, 2)
     row.rollButton = UI.CreateMenuItem(row, "", 20, 18, true)
     row.rollButton:SetPoint("RIGHT", row.raidButton, "LEFT", -4, 0)
-    row.rollButton.icon = Raider.UI.Components.CreateTexture(row.rollButton, nil, "ARTWORK")
+    row.rollButton.icon = Raider.UI.ComponentsAPI.CreateTexture(row.rollButton, nil, "ARTWORK")
     row.rollButton.icon:SetWidth(13)
     row.rollButton.icon:SetHeight(13)
     row.rollButton.icon:SetPoint("CENTER", row.rollButton, "CENTER", 0, 0)
     UI.SetTextureSource(row.rollButton.icon, ROLL_ICON_PATH, 0.11, 0.89, 0.11, 0.89)
-    row.rollButton.stopIcon = Raider.UI.Components.CreateLabel(row.rollButton, nil, "OVERLAY", "GameFontNormal")
+    row.rollButton.stopIcon = Raider.UI.ComponentsAPI.CreateLabel(row.rollButton, nil, "OVERLAY", "GameFontNormal")
     row.rollButton.stopIcon:SetPoint("CENTER", row.rollButton, "CENTER", 0, 0)
     row.rollButton.stopIcon:SetText("O")
     row.rollButton.stopIcon:SetTextColor(1, 0.12, 0.12)
-    row.rollButton.stopSlash = Raider.UI.Components.CreateLabel(row.rollButton, nil, "OVERLAY", "GameFontNormal")
+    row.rollButton.stopSlash = Raider.UI.ComponentsAPI.CreateLabel(row.rollButton, nil, "OVERLAY", "GameFontNormal")
     row.rollButton.stopSlash:SetPoint("CENTER", row.rollButton, "CENTER", 0, 0)
     row.rollButton.stopSlash:SetText("/")
     row.rollButton.stopSlash:SetTextColor(1, 0.12, 0.12)
     row.rollButton.stopIcon:Hide()
     row.rollButton.stopSlash:Hide()
-    row.winner = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontNormalSmall")
+    row.winner = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontNormalSmall")
     row.winner:SetPoint("RIGHT", row.rollButton, "LEFT", -7, 1)
     row.winner:SetHeight(16)
     row.winner:SetWidth(112)
     row.winner:SetJustifyH("RIGHT"); row.winner:SetJustifyV("MIDDLE")
-    row.rewardIcon = Raider.UI.Components.CreateTexture(row, nil, "OVERLAY")
+    row.rewardIcon = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "OVERLAY")
     UI.SetItemArtwork(row.rewardIcon, "Interface\\Icons\\INV_Box_01")
     row.rewardIcon:SetWidth(15); row.rewardIcon:SetHeight(15)
     row.rewardIcon:SetPoint("RIGHT", row.winner, "LEFT", -3, 0)
@@ -1739,11 +1739,11 @@ for index = 1, MAX_ROWS do
 end
 
 for index = 1, MAX_RESULT_ROWS do
-    local row = Raider.UI.Components.CreateControl(nil, scrollContent)
+    local row = Raider.UI.ComponentsAPI.CreateControl(nil, scrollContent)
     row:SetHeight(21)
     row:SetWidth(scrollContent:GetWidth() - 6)
     UI.ApplyListSurface(row, "flat")
-    row.text = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+    row.text = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.text:SetPoint("LEFT", row, "LEFT", 5, 0); row.text:SetPoint("RIGHT", row, "RIGHT", -5, 0); row.text:SetJustifyH("LEFT")
     row:SetScript("OnClick", function()
         if not this.roundNumber or not expandedHistoryKey then return end
@@ -1760,7 +1760,7 @@ for index = 1, MAX_RESULT_ROWS do
 end
 
 for index = 1, MAX_LIVE_ROWS do
-    local row = Raider.UI.Components.CreateControl(nil, scrollContent)
+    local row = Raider.UI.ComponentsAPI.CreateControl(nil, scrollContent)
     row.FitItemLink = FitLiveItemLink
     row:SetHeight(21); row:SetWidth(scrollContent:GetWidth() - 3)
     row:SetPoint("TOPLEFT", liveHeader, "BOTTOMLEFT", 0, -3 - (index - 1) * 23)
@@ -1783,17 +1783,17 @@ for index = 1, MAX_LIVE_ROWS do
         end
         RefreshResults()
     end)
-    row.text = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+    row.text = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.text:SetPoint("LEFT", row, "LEFT", 5, 0); row.text:SetPoint("RIGHT", row, "RIGHT", -85, 0); row.text:SetJustifyH("LEFT")
-    row.itemHit = Raider.UI.Components.CreateControl(nil, row)
+    row.itemHit = Raider.UI.ComponentsAPI.CreateControl(nil, row)
     row.itemHit:SetHeight(19); row.itemHit:SetWidth(1)
-    row.itemHit.text = Raider.UI.Components.CreateLabel(row.itemHit, nil, "OVERLAY", "GameFontHighlightSmall")
+    row.itemHit.text = Raider.UI.ComponentsAPI.CreateLabel(row.itemHit, nil, "OVERLAY", "GameFontHighlightSmall")
     row.itemHit.text:SetAllPoints(row.itemHit); row.itemHit.text:SetJustifyH("LEFT")
-    row.itemHit:SetScript("OnEnter", function() Raider.UI.Components.ShowItemTooltip(this) end)
+    row.itemHit:SetScript("OnEnter", function() Raider.UI.ComponentsAPI.ShowItemTooltip(this) end)
     row.itemHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    row.itemHit:SetScript("OnClick", function() Raider.UI.Components.HandleItemClick(this) end)
+    row.itemHit:SetScript("OnClick", function() Raider.UI.ComponentsAPI.HandleItemClick(this) end)
     row.itemHit:Hide()
-    row.valueText = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+    row.valueText = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.valueText:Hide()
     row.giveButton = UI.CreateButton(row, nil, "Give loot", 78, 16)
     row.giveButton:SetPoint("RIGHT", row, "RIGHT", -5, -1)
@@ -1807,7 +1807,7 @@ for index = 1, MAX_LIVE_ROWS do
             ConfirmGive(result.roll, result.playerName)
         end
     end)
-    row.rerollButton=Raider.UI.Components.CreateButton(row,nil,"Reroll",78,18)
+    row.rerollButton=Raider.UI.ComponentsAPI.CreateButton(row,nil,"Reroll",78,18)
     row.rerollButton:SetPoint("RIGHT",row,"RIGHT",-5,-1)
     row.rerollButton:SetScript("OnClick",function() local owner=this:GetParent();MasterLootWindow.Reroll(owner.roll,owner.rerollRange) end)
     row.rerollButton:Hide()
@@ -1858,7 +1858,7 @@ panel:SetScript("OnMouseWheel", function()
     end
 end)
 
-local historyDialog = Raider.UI.Components.CreateContainer("BootyRaiderRollHistory", UIParent)
+local historyDialog = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderRollHistory", UIParent)
 historyDialog:SetWidth(340); historyDialog:SetHeight(90)
 historyDialog:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 historyDialog:EnableMouse(true); historyDialog:Hide()
@@ -1867,31 +1867,31 @@ historyDialog:SetMovable(true); historyDialog:RegisterForDrag("LeftButton")
 historyDialog:SetScript("OnDragStart", function() this:StartMoving() end)
 historyDialog:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
 UI.Window.ApplyPanelSurface(historyDialog, 0.98)
-local historyDialogTitle = Raider.UI.Components.CreateLabel(historyDialog, nil, "OVERLAY", "GameFontNormalSmall")
+local historyDialogTitle = Raider.UI.ComponentsAPI.CreateLabel(historyDialog, nil, "OVERLAY", "GameFontNormalSmall")
 historyDialogTitle:SetPoint("TOPLEFT", historyDialog, "TOPLEFT", 14, -12)
 historyDialogTitle:SetWidth(355); historyDialogTitle:SetJustifyH("LEFT")
-local historyDialogItem = Raider.UI.Components.CreateControl(nil, historyDialog)
+local historyDialogItem = Raider.UI.ComponentsAPI.CreateControl(nil, historyDialog)
 historyDialogItem:SetHeight(18); historyDialogItem:SetWidth(1)
 historyDialogItem:SetFrameLevel(historyDialog:GetFrameLevel() + 1)
 historyDialogItem:SetPoint("LEFT", historyDialogTitle, "RIGHT", 0, 0)
-historyDialogItem.text = Raider.UI.Components.CreateLabel(historyDialogItem, nil, "OVERLAY", "GameFontNormalSmall")
+historyDialogItem.text = Raider.UI.ComponentsAPI.CreateLabel(historyDialogItem, nil, "OVERLAY", "GameFontNormalSmall")
 historyDialogItem.text:SetAllPoints(historyDialogItem); historyDialogItem.text:SetJustifyH("LEFT")
-historyDialogItem:SetScript("OnEnter", function() Raider.UI.Components.ShowItemTooltip(this) end)
+historyDialogItem:SetScript("OnEnter", function() Raider.UI.ComponentsAPI.ShowItemTooltip(this) end)
 historyDialogItem:SetScript("OnLeave", function() GameTooltip:Hide() end)
-historyDialogItem:SetScript("OnClick", function() Raider.UI.Components.HandleItemClick(this) end)
-local historyDialogClose = Raider.UI.Components.CreateWindowButton(historyDialog, nil, "close")
-Raider.UI.Components.SetClassicButtonCompact(historyDialogClose, true)
-Raider.UI.Components.AttachGoldHoverBorder(historyDialogClose, 0.35, 0.35, 0.35, 1)
+historyDialogItem:SetScript("OnClick", function() Raider.UI.ComponentsAPI.HandleItemClick(this) end)
+local historyDialogClose = Raider.UI.ComponentsAPI.CreateWindowButton(historyDialog, nil, "close")
+Raider.UI.ComponentsAPI.SetClassicButtonCompact(historyDialogClose, true)
+Raider.UI.ComponentsAPI.AttachGoldHoverBorder(historyDialogClose, 0.35, 0.35, 0.35, 1)
 historyDialogClose:SetPoint("TOPRIGHT", historyDialog, "TOPRIGHT", -8, -8)
 historyDialogClose:SetScript("OnClick", function() historyDialog:Hide() end)
 local historyDialogRows = {}
 local RefreshHistoryDialog
 local historyDialogIndex
 for historyDialogIndex = 1, 10 do
-    local row = Raider.UI.Components.CreateControl(nil, historyDialog)
+    local row = Raider.UI.ComponentsAPI.CreateControl(nil, historyDialog)
     row:SetPoint("TOPLEFT", historyDialog, "TOPLEFT", 15, -34 - (historyDialogIndex - 1) * 22)
     row:SetWidth(400); row:SetHeight(21)
-    row.label = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+    row.label = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.label:SetAllPoints(row); row.label:SetJustifyH("LEFT")
     row:SetScript("OnClick", function()
         if not this.round then return end

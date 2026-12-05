@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1-dev.2 — 2026-12-05
+
+- Update shared UI integration. Requires BootyLib 0.2.0-dev.2 or later.
+
 ## 2.0.1-dev.1 — 2026-12-05
 
 - Share raid panels, dialogs, menu rows and loot window controls with BootyLib.

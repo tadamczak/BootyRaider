@@ -19,7 +19,7 @@ function RaidManagement.ResetIssueAttention(page)
     local button = page.classicIssues
     if not button then return end
     button.bootyIssueKeys = nil; button.bootyIssueScratch = nil
-    Raider.UI.Components.SetAttentionPulse(button, false)
+    Raider.UI.ComponentsAPI.SetAttentionPulse(button, false)
 end
 
 function RaidManagement.UpdateIssueAttention(button, issues)
@@ -35,7 +35,7 @@ function RaidManagement.UpdateIssueAttention(button, issues)
         end
     end
     button.bootyIssueKeys = current; button.bootyIssueScratch = previous
-    Raider.UI.Components.SetAttentionPulse(button, count > 0 and (newIssue or button.bootyAttentionPending))
+    Raider.UI.ComponentsAPI.SetAttentionPulse(button, count > 0 and (newIssue or button.bootyAttentionPending))
 end
 
 function RaidManagement.AttachReyCoinAdd(view, refresh)
@@ -65,33 +65,33 @@ end
 
 function RaidManagement.CreateChrome(page, callbacks)
     local view = {}
-    view.classicToolbar = Raider.UI.Components.CreateContainer(nil, page)
+    view.classicToolbar = Raider.UI.ComponentsAPI.CreateContainer(nil, page)
     page.classicToolbar = view.classicToolbar
     local toolbarInset = page.bootyStandalone and 0 or 4
     view.classicToolbar:SetPoint("TOPLEFT", page, "TOPLEFT", toolbarInset, -48); view.classicToolbar:SetPoint("TOPRIGHT", page, "TOPRIGHT", -toolbarInset, -48); view.classicToolbar:SetHeight(42)
-    Raider.UI.Components.ApplyInsetSurface(view.classicToolbar, "toolbar"); view.classicToolbar:Hide()
-    Raider.UI.Components.SetSurfaceHorizontalBorders(view.classicToolbar, true, true)
+    Raider.UI.ComponentsAPI.ApplyInsetSurface(view.classicToolbar, "toolbar"); view.classicToolbar:Hide()
+    Raider.UI.ComponentsAPI.SetSurfaceHorizontalBorders(view.classicToolbar, true, true)
     view.classicToolbar:SetFrameLevel(page:GetFrameLevel())
-    view.classicSummary = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontDisableSmall")
+    view.classicSummary = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontDisableSmall")
     view.classicSummary:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -31); view.classicSummary:SetWidth(245); view.classicSummary:SetHeight(14); view.classicSummary:SetJustifyH("LEFT"); view.classicSummary:Hide()
     page.classicSummary = view.classicSummary
-    view.title = Raider.UI.Components.CreateHeading(page, "", 1, "gold", "raids")
+    view.title = Raider.UI.ComponentsAPI.CreateHeading(page, "", 1, "gold", "raids")
     view.title:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -8); view.title:SetHeight(18); view.title:SetText("Raid")
-    view.classicRaidName = Raider.UI.Components.CreateHeading(page, "", 1, "gold")
+    view.classicRaidName = Raider.UI.ComponentsAPI.CreateHeading(page, "", 1, "gold")
     view.classicRaidName:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -10); view.classicRaidName:SetWidth(120); view.classicRaidName:SetJustifyH("LEFT"); view.classicRaidName:Hide()
-    view.classicMeta = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
+    view.classicMeta = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
     view.classicMeta:SetPoint("LEFT", view.classicRaidName, "RIGHT", 10, 0); view.classicMeta:SetWidth(82); view.classicMeta:SetJustifyH("LEFT"); view.classicMeta:Hide()
-    view.classicSaved = Raider.UI.Components.CreateButton(page, nil, "Not saved yet", 108, 24)
-    view.classicSaved:SetPoint("LEFT", view.classicMeta, "RIGHT", 8, 0); Raider.UI.Components.SetClassicButtonGold(view.classicSaved, true); view.classicSaved:Hide()
-    Raider.UI.Components.AttachTooltip(view.classicSaved, "Raid save status", function() return view.classicSaved.bootyRaidSavedText or view.classicSaved:GetText() end)
-    Raider.UI.Components.SetClassicButtonLabelOffset(view.classicSaved, 2)
-    Raider.UI.Components.SetButtonLabelInsets(view.classicSaved, 8, 4)
-    view.classicIssues = Raider.UI.Components.CreateButton(page, nil, "", 96, 24)
-    view.classicIssues:SetPoint("LEFT", view.classicSaved, "RIGHT", 8, 0); Raider.UI.Components.SetClassicButtonIcon(view.classicIssues, "warning_triangle", 13, 7, 1); Raider.UI.Components.SetClassicButtonGold(view.classicIssues, true); view.classicIssues:Hide()
-    Raider.UI.Components.SetClassicButtonLabelOffset(view.classicIssues, 2, 4)
-    Raider.UI.Components.AttachTooltip(view.classicIssues, "Raid issues", "Review missing, invalid or unmatched Soft Reserves.")
+    view.classicSaved = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Not saved yet", 108, 24)
+    view.classicSaved:SetPoint("LEFT", view.classicMeta, "RIGHT", 8, 0); Raider.UI.ComponentsAPI.SetClassicButtonGold(view.classicSaved, true); view.classicSaved:Hide()
+    Raider.UI.ComponentsAPI.AttachTooltip(view.classicSaved, "Raid save status", function() return view.classicSaved.bootyRaidSavedText or view.classicSaved:GetText() end)
+    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(view.classicSaved, 2)
+    Raider.UI.ComponentsAPI.SetButtonLabelInsets(view.classicSaved, 8, 4)
+    view.classicIssues = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 96, 24)
+    view.classicIssues:SetPoint("LEFT", view.classicSaved, "RIGHT", 8, 0); Raider.UI.ComponentsAPI.SetClassicButtonIcon(view.classicIssues, "warning_triangle", 13, 7, 1); Raider.UI.ComponentsAPI.SetClassicButtonGold(view.classicIssues, true); view.classicIssues:Hide()
+    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(view.classicIssues, 2, 4)
+    Raider.UI.ComponentsAPI.AttachTooltip(view.classicIssues, "Raid issues", "Review missing, invalid or unmatched Soft Reserves.")
     view.classicIssues:SetScript("OnClick", function()
-        Raider.UI.Components.SetAttentionPulse(view.classicIssues, false)
+        Raider.UI.ComponentsAPI.SetAttentionPulse(view.classicIssues, false)
         local collapse = false
         for _, card in ipairs({page.softReserveWarning, page.missingSoftReserveWarning, page.invalidSoftReserveWarning}) do
             if card:IsShown() and not card.docked then collapse=true end
@@ -104,39 +104,39 @@ function RaidManagement.CreateChrome(page, callbacks)
         if page.resizeRefresh then page.resizeRefresh() end
     end)
     page.classicRaidName = view.classicRaidName; page.classicMeta = view.classicMeta; page.classicSaved = view.classicSaved; page.classicIssues = view.classicIssues
-    view.modeButton = Raider.UI.Components.CreateButton(page, "BootyRaiderRaidModeButton", "LM Mode", 96, 22)
+    view.modeButton = Raider.UI.ComponentsAPI.CreateButton(page, "BootyRaiderRaidModeButton", "LM Mode", 96, 22)
     view.modeButton.bootyClassicReserveIconSpace = true
-    Raider.UI.Components.SetClassicButtonIcon(view.modeButton, "loot_tools", 13, 7, 0)
-    Raider.UI.Components.AttachGoldHoverBorder(view.modeButton, 0.35, 0.35, 0.35, 1)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(view.modeButton, "loot_tools", 13, 7, 0)
+    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(view.modeButton, 0.35, 0.35, 0.35, 1)
     view.modeButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -4, -8)
     view.modeButton:SetScript("OnClick", callbacks.toggleLootMaster); view.modeButton:Hide()
-    view.minimizeButton = Raider.UI.Components.CreateWindowButton(page, "BootyRaiderRaidMinimizeButton", "minimize")
+    view.minimizeButton = Raider.UI.ComponentsAPI.CreateWindowButton(page, "BootyRaiderRaidMinimizeButton", "minimize")
     view.minimizeButton:SetScript("OnClick", callbacks.toggleMinimize); view.minimizeButton:Hide()
     page.lmConfigOpen = false
-    view.lmConfigPanel = Raider.UI.Components.CreateContainer(nil, page)
+    view.lmConfigPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, page)
     view.lmConfigPanel:SetWidth(340)
     view.lmConfigPanel:SetPoint("TOPLEFT", page, "TOPRIGHT", 0, 0)
     view.lmConfigPanel:SetPoint("BOTTOMLEFT", page, "BOTTOMRIGHT", 0, 0)
-    Raider.UI.Components.Window.ApplyPanelSurface(view.lmConfigPanel, 0.96)
+    Raider.UI.ComponentsAPI.Window.ApplyPanelSurface(view.lmConfigPanel, 0.96)
     view.lmConfigPanel:SetFrameLevel(page:GetFrameLevel() + 12)
     view.lmConfigPanel:Hide()
-    view.lmConfigTitle = Raider.UI.Components.CreateLabel(view.lmConfigPanel, nil, "OVERLAY", "GameFontNormalSmall")
+    view.lmConfigTitle = Raider.UI.ComponentsAPI.CreateLabel(view.lmConfigPanel, nil, "OVERLAY", "GameFontNormalSmall")
     view.lmConfigTitle:SetPoint("TOPLEFT", view.lmConfigPanel, "TOPLEFT", 8, -8)
     view.lmConfigTitle:SetText("Loot Master Config")
-    view.lmConfigClose = Raider.UI.Components.CreateWindowButton(view.lmConfigPanel, nil, "close")
+    view.lmConfigClose = Raider.UI.ComponentsAPI.CreateWindowButton(view.lmConfigPanel, nil, "close")
     view.lmConfigClose:SetPoint("TOPRIGHT", view.lmConfigPanel, "TOPRIGHT", -6, -6)
     view.lmConfigClose:SetScript("OnClick", function() page.lmConfigOpen = false; view.lmConfigPanel:Hide() end)
     page.lmConfigClose = view.lmConfigClose
-    view.lmConfigTitle:SetTextColor(unpack(Raider.UI.Components.Theme.colors.goldText))
-    Raider.UI.Components.SetHeadingIcon(view.lmConfigTitle,"settings")
+    view.lmConfigTitle:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
+    Raider.UI.ComponentsAPI.SetHeadingIcon(view.lmConfigTitle,"settings")
     view.lmConfigTitle:SetPoint("TOPRIGHT",view.lmConfigPanel,"TOPRIGHT",-34,-8)
     RaidManagement.CreateAutoLootControls(page, view)
-    view.lmConfigToggle = Raider.UI.Components.CreateButton(page, nil, "", 18, 18)
-    Raider.UI.Components.SetClassicButtonCompact(view.lmConfigToggle, true)
-    Raider.UI.Components.AttachGoldHoverBorder(view.lmConfigToggle, 0.35, 0.35, 0.35, 1)
+    view.lmConfigToggle = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 18, 18)
+    Raider.UI.ComponentsAPI.SetClassicButtonCompact(view.lmConfigToggle, true)
+    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(view.lmConfigToggle, 0.35, 0.35, 0.35, 1)
     view.lmConfigToggle:SetPoint("RIGHT", view.minimizeButton, "LEFT", -4, 0)
     view.lmConfigToggle:SetFrameLevel(page:GetFrameLevel() + 13)
-    view.lmConfigIcon = Raider.UI.Components.CreateTexture(view.lmConfigToggle, nil, "OVERLAY")
+    view.lmConfigIcon = Raider.UI.ComponentsAPI.CreateTexture(view.lmConfigToggle, nil, "OVERLAY")
     view.lmConfigIcon:SetWidth(12); view.lmConfigIcon:SetHeight(12)
     view.lmConfigIcon:SetPoint("CENTER", view.lmConfigToggle, "CENTER", 0, 0)
     view.lmConfigIcon:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
@@ -150,24 +150,24 @@ function RaidManagement.CreateChrome(page, callbacks)
     end)
     view.lmConfigToggle:Hide()
     page.lmConfigPanel = view.lmConfigPanel; page.lmConfigToggle = view.lmConfigToggle
-    view.reyCoinPanel = Raider.UI.Components.CreateContainer(nil, page)
+    view.reyCoinPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, page)
     view.reyCoinPanel:SetWidth(150); view.reyCoinPanel:SetHeight(210)
     view.reyCoinPanel:SetPoint("TOPLEFT", page, "TOPRIGHT", 0, 0)
     view.reyCoinPanel:SetFrameLevel(view.lmConfigPanel:GetFrameLevel() + 1)
-    Raider.UI.Components.Window.ApplyPanelSurface(view.reyCoinPanel, 0.98)
+    Raider.UI.ComponentsAPI.Window.ApplyPanelSurface(view.reyCoinPanel, 0.98)
     view.reyCoinPanel:EnableMouse(true)
     view.reyCoinPanel:Hide()
     page.reyCoinPanel = view.reyCoinPanel
-    view.reyCoinTitle = Raider.UI.Components.CreateLabel(view.reyCoinPanel, nil, "OVERLAY", "GameFontNormalSmall")
+    view.reyCoinTitle = Raider.UI.ComponentsAPI.CreateLabel(view.reyCoinPanel, nil, "OVERLAY", "GameFontNormalSmall")
     view.reyCoinTitle:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 8, -8)
     view.reyCoinTitle:SetText("Reycoin list")
-    view.reyCoinTitle:SetTextColor(unpack(Raider.UI.Components.Theme.colors.goldText))
-    Raider.UI.Components.SetHeadingIcon(view.reyCoinTitle,"list")
+    view.reyCoinTitle:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
+    Raider.UI.ComponentsAPI.SetHeadingIcon(view.reyCoinTitle,"list")
     view.reyCoinTitle:SetPoint("TOPRIGHT",view.reyCoinPanel,"TOPRIGHT",-34,-8)
-    view.reyCoinScroll = Raider.UI.Components.CreateScrollFrame(nil, view.reyCoinPanel)
+    view.reyCoinScroll = Raider.UI.ComponentsAPI.CreateScrollFrame(nil, view.reyCoinPanel)
     view.reyCoinScroll:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 6, -29)
     view.reyCoinScroll:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -6, 61)
-    view.reyCoinCanvas = Raider.UI.Components.CreateContainer(nil, view.reyCoinScroll)
+    view.reyCoinCanvas = Raider.UI.ComponentsAPI.CreateContainer(nil, view.reyCoinScroll)
     view.reyCoinCanvas:SetWidth(130); view.reyCoinCanvas:SetHeight(1)
     view.reyCoinScroll:SetScrollChild(view.reyCoinCanvas)
     local function MeasureReyCoin(width)
@@ -177,16 +177,16 @@ function RaidManagement.CreateChrome(page, callbacks)
     local function RenderReyCoinRows()
         if view.reyCoinRendering then return end
         view.reyCoinRendering = true
-        local width, height = Raider.UI.Components.GetFrameSpan(view.reyCoinPanel)
+        local width, height = Raider.UI.ComponentsAPI.GetFrameSpan(view.reyCoinPanel)
         width, height = math.max(1, width - 12), math.max(1, height - 90)
         view.reyCoinScroll:SetWidth(width); view.reyCoinScroll:SetHeight(height)
-        local _, contentHeight = Raider.UI.Components.ResolveScrollLayout(width, height, 0, MeasureReyCoin)
+        local _, contentHeight = Raider.UI.ComponentsAPI.ResolveScrollLayout(width, height, 0, MeasureReyCoin)
         view.reyCoinCanvas:SetHeight(contentHeight)
-        local slots = Raider.UI.Components.CalculateVisibleRows(height, 0, 25, 40, 0)
+        local slots = Raider.UI.ComponentsAPI.CalculateVisibleRows(height, 0, 25, 40, 0)
         local maximum = math.max(0, ((view.reyCoinCount or 0) - slots) * 25)
         local offset = math.min(maximum, math.floor(view.reyCoinScroll:GetVerticalScroll() / 25) * 25)
         view.reyCoinScroll:SetVerticalScroll(offset)
-        Raider.UI.Components.ApplyScrollRange(view.reyCoinScroll, nil, maximum)
+        Raider.UI.ComponentsAPI.ApplyScrollRange(view.reyCoinScroll, nil, maximum)
         view.reyCoinScroll.bootyMaximumScroll = maximum
         for index = 1, table.getn(view.reyCoinRows) do
             local row, top = view.reyCoinRows[index], (index - 1) * 25 - offset
@@ -248,20 +248,20 @@ function RaidManagement.CreateChrome(page, callbacks)
         if view.reyCoinPanel:IsShown() then RefreshReyCoinList() end
     end
     for index = 1, 40 do
-        local row = Raider.UI.Components.CreateContainer(nil, view.reyCoinPanel)
-        row.shade = Raider.UI.Components.CreateTexture(row, nil, "BACKGROUND"); row.shade:SetAllPoints(row)
+        local row = Raider.UI.ComponentsAPI.CreateContainer(nil, view.reyCoinPanel)
+        row.shade = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "BACKGROUND"); row.shade:SetAllPoints(row)
         row.shade:SetTexture(1,1,1, math.mod(index,2)==0 and 0.09 or 0)
         row:SetHeight(24); row:SetPoint("TOPLEFT", view.reyCoinScroll, "TOPLEFT", 0, -(index - 1) * 25)
-        row.label = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+        row.label = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
         row.label:SetPoint("LEFT", row, "LEFT", 2, 0); row.label:SetPoint("RIGHT", row, "RIGHT", -18, 0)
         row.label:SetJustifyH("LEFT")
-        row.remove = Raider.UI.Components.CreateControl(nil, row)
+        row.remove = Raider.UI.ComponentsAPI.CreateControl(nil, row)
         row.remove:SetWidth(16); row.remove:SetHeight(16); row.remove:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-        row.remove.text = Raider.UI.Components.CreateLabel(row.remove, nil, "OVERLAY", "GameFontNormalSmall")
+        row.remove.text = Raider.UI.ComponentsAPI.CreateLabel(row.remove, nil, "OVERLAY", "GameFontNormalSmall")
         row.remove.text:SetAllPoints(row.remove); row.remove.text:SetText("X")
-        Raider.UI.Components.AttachGoldHoverBorder(row.remove, 0, 0, 0, 0)
-        row.remove:SetScript("OnEnter", function() this.text:SetTextColor(1, 0.82, 0.28); Raider.UI.Components.SetProjectButtonOutline(this, true) end)
-        row.remove:SetScript("OnLeave", function() this.text:SetTextColor(1, 1, 1); Raider.UI.Components.SetProjectButtonOutline(this, false) end)
+        Raider.UI.ComponentsAPI.AttachGoldHoverBorder(row.remove, 0, 0, 0, 0)
+        row.remove:SetScript("OnEnter", function() this.text:SetTextColor(1, 0.82, 0.28); Raider.UI.ComponentsAPI.SetProjectButtonOutline(this, true) end)
+        row.remove:SetScript("OnLeave", function() this.text:SetTextColor(1, 1, 1); Raider.UI.ComponentsAPI.SetProjectButtonOutline(this, false) end)
         row.remove:SetScript("OnClick", function()
             local selected = this:GetParent()
             if selected.pendingTransfer then
@@ -277,21 +277,21 @@ function RaidManagement.CreateChrome(page, callbacks)
         end)
         row:Hide(); view.reyCoinRows[index] = row
     end
-    view.reyCoinInput = Raider.UI.Components.CreateFramedEditBox(view.reyCoinPanel, nil, 68)
+    view.reyCoinInput = Raider.UI.ComponentsAPI.CreateFramedEditBox(view.reyCoinPanel, nil, 68)
     view.reyCoinInput:SetHeight(22); view.reyCoinInput:ClearAllPoints(); view.reyCoinInput:SetPoint("BOTTOMLEFT", view.reyCoinPanel, "BOTTOMLEFT", 8, 18); view.reyCoinInput:SetAutoFocus(false)
     view.reyCoinInput:SetScript("OnEscapePressed", function() this:ClearFocus() end); view.reyCoinInput:SetScript("OnEnterPressed", function() this:ClearFocus() end)
-    view.reyCoinItem = Raider.UI.Components.CreateFramedEditBox(view.reyCoinPanel, nil, 68)
+    view.reyCoinItem = Raider.UI.ComponentsAPI.CreateFramedEditBox(view.reyCoinPanel, nil, 68)
     view.reyCoinItem:SetHeight(22); view.reyCoinItem:SetAutoFocus(false)
     view.reyCoinItem:SetPoint("LEFT", view.reyCoinInput, "RIGHT", 4, 0)
     view.reyCoinItem:SetScript("OnEscapePressed", function() this:ClearFocus() end)
-    Raider.UI.Components.AttachPlaceholder(view.reyCoinInput, "Player name")
-    Raider.UI.Components.AttachPlaceholder(view.reyCoinItem, "Item")
+    Raider.UI.ComponentsAPI.AttachPlaceholder(view.reyCoinInput, "Player name")
+    Raider.UI.ComponentsAPI.AttachPlaceholder(view.reyCoinItem, "Item")
     page.reyCoinItem = view.reyCoinItem
-    view.reyCoinAdd = Raider.UI.Components.CreateButton(view.reyCoinPanel, nil, "Add", 40, 22)
+    view.reyCoinAdd = Raider.UI.ComponentsAPI.CreateButton(view.reyCoinPanel, nil, "Add", 40, 22)
     page.reyCoinInput = view.reyCoinInput; page.reyCoinAdd = view.reyCoinAdd
     view.reyCoinAdd:SetPoint("LEFT", view.reyCoinItem, "RIGHT", 4, 0)
     view.reyCoinInput:SetFrameLevel(view.reyCoinPanel:GetFrameLevel() + 3); view.reyCoinAdd:SetFrameLevel(view.reyCoinPanel:GetFrameLevel() + 3)
-    view.reyCoinFeedback = Raider.UI.Components.CreateComponentLabel(view.reyCoinPanel, "", "gold")
+    view.reyCoinFeedback = Raider.UI.ComponentsAPI.CreateComponentLabel(view.reyCoinPanel, "", "gold")
     view.reyCoinFeedback:SetPoint("BOTTOMLEFT", view.reyCoinPanel, "BOTTOMLEFT", 8, 43)
     view.reyCoinFeedback:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -8, 43)
     view.reyCoinFeedback:SetHeight(16); view.reyCoinFeedback:SetJustifyH("LEFT")
@@ -304,16 +304,16 @@ function RaidManagement.CreateChrome(page, callbacks)
         view.reyCoinInput:SetWidth(width); view.reyCoinItem:SetWidth(width)
         RenderReyCoinRows()
     end)
-    view.reyCoinToggle = Raider.UI.Components.CreateButton(page, nil, "", 18, 18)
-    Raider.UI.Components.SetClassicButtonCompact(view.reyCoinToggle, true)
+    view.reyCoinToggle = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 18, 18)
+    Raider.UI.ComponentsAPI.SetClassicButtonCompact(view.reyCoinToggle, true)
     page.reyCoinToggle = view.reyCoinToggle
     view.reyCoinToggle:SetWidth(18); view.reyCoinToggle:SetHeight(18)
     view.reyCoinToggle:SetPoint("RIGHT", view.lmConfigToggle, "LEFT", -4, 0)
-    view.reyCoinToggle.icon = Raider.UI.Components.CreateTexture(view.reyCoinToggle, nil, "ARTWORK")
+    view.reyCoinToggle.icon = Raider.UI.ComponentsAPI.CreateTexture(view.reyCoinToggle, nil, "ARTWORK")
     view.reyCoinToggle.icon:SetPoint("CENTER", view.reyCoinToggle, "CENTER", 0, 0)
     view.reyCoinToggle.icon:SetWidth(12); view.reyCoinToggle.icon:SetHeight(12)
     view.reyCoinToggle.icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
-    Raider.UI.Components.AttachGoldHoverBorder(view.reyCoinToggle, 0.38, 0.38, 0.38, 0.95)
+    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(view.reyCoinToggle, 0.38, 0.38, 0.38, 0.95)
     view.reyCoinToggle:SetScript("OnClick", function()
         if view.reyCoinPanel:IsShown() then view.reyCoinPanel:Hide(); return end
         if view.lmConfigPanel:IsShown() then view.lmConfigToggle:Click() end
@@ -321,58 +321,58 @@ function RaidManagement.CreateChrome(page, callbacks)
         view.reyCoinPanel:Show()
     end)
     view.reyCoinToggle:Hide()
-    view.minimizedLabel = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
-    view.minimizedLabel:SetTextColor(unpack(Raider.UI.Components.Theme.colors.goldText))
+    view.minimizedLabel = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
+    view.minimizedLabel:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
     view.minimizedLabel:SetText("LM Mode"); view.minimizedLabel:SetJustifyH("LEFT"); view.minimizedLabel:Hide()
-    view.info = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontDisableSmall")
+    view.info = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontDisableSmall")
     view.info:SetPoint("TOPRIGHT", page, "TOPRIGHT", -6, -15); view.info:SetText(""); view.info:Hide()
 
-    view.searchLabel = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
+    view.searchLabel = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
     view.searchLabel:SetPoint("TOPRIGHT", page, "TOPRIGHT", -192, -82); view.searchLabel:SetText(""); view.searchLabel:Hide()
-    view.searchBox = Raider.UI.Components.CreateFramedEditBox(page, "BootyRaiderRaidSearch", 178)
+    view.searchBox = Raider.UI.ComponentsAPI.CreateFramedEditBox(page, "BootyRaiderRaidSearch", 178)
     view.searchBox:SetPoint("TOPRIGHT", page, "TOPRIGHT", -4, -76); view.searchBox:Hide()
-    Raider.UI.Components.AttachPlaceholder(view.searchBox,"Search...")
-    view.refreshButton = Raider.UI.Components.CreateIconButton(page, nil, "Interface\\Buttons\\UI-RotationRight-Button-Up", 24)
+    Raider.UI.ComponentsAPI.AttachPlaceholder(view.searchBox,"Search...")
+    view.refreshButton = Raider.UI.ComponentsAPI.CreateIconButton(page, nil, "Interface\\Buttons\\UI-RotationRight-Button-Up", 24)
     view.refreshButton:SetPoint("LEFT", view.searchBox, "RIGHT", 4, 0); view.refreshButton:Hide()
-    Raider.UI.Components.AttachTooltip(view.refreshButton, "Refresh raid data", "Refresh the raid roster now. Disabled while Live tracking is enabled in Settings.")
-    view.filterLabel = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
+    Raider.UI.ComponentsAPI.AttachTooltip(view.refreshButton, "Refresh raid data", "Refresh the raid roster now. Disabled while Live tracking is enabled in Settings.")
+    view.filterLabel = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
     view.filterLabel:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -82); view.filterLabel:SetText(""); view.filterLabel:Hide()
-    view.filterToolbar = Raider.UI.Components.CreateToolbarSurface(page, false, true); page.filterToolbar = view.filterToolbar; view.filterToolbar:Hide()
+    view.filterToolbar = Raider.UI.ComponentsAPI.CreateToolbarSurface(page, false, true); page.filterToolbar = view.filterToolbar; view.filterToolbar:Hide()
     -- Standalone pages already reach the same inner rails as their tab strip.
     local filterOutset = page.bootyStandalone and 0 or 4
     view.filterToolbar.bootyBorderOutsetLeft=filterOutset;view.filterToolbar.bootyBorderOutsetRight=filterOutset
-    Raider.UI.Components.SetSurfaceHorizontalBorders(view.filterToolbar,false,true)
+    Raider.UI.ComponentsAPI.SetSurfaceHorizontalBorders(view.filterToolbar,false,true)
 
     local function CreateFilterButton(text, x)
-        local button = Raider.UI.Components.CreateDropdownButton(page, nil, text, 84)
+        local button = Raider.UI.ComponentsAPI.CreateDropdownButton(page, nil, text, 84)
         button:SetPoint("TOPLEFT", page, "TOPLEFT", x, -76)
         button:Hide()
         return button
     end
     view.classButton = CreateFilterButton("Class", 50)
     view.rankButton = CreateFilterButton("Rank", 142)
-    view.classPanel = Raider.UI.Components.CreateDropdownPanel(page, view.classButton, 130, 80, 25)
-    view.rankPanel = Raider.UI.Components.CreateDropdownPanel(page, view.rankButton, 130, 80, 25)
+    view.classPanel = Raider.UI.ComponentsAPI.CreateDropdownPanel(page, view.classButton, 130, 80, 25)
+    view.rankPanel = Raider.UI.ComponentsAPI.CreateDropdownPanel(page, view.rankButton, 130, 80, 25)
     view.dismiss = view.classPanel.dismiss
     view.classPanel:SetFrameLevel(page:GetFrameLevel() + 30); view.rankPanel:SetFrameLevel(page:GetFrameLevel() + 30)
     view.classButton:SetFrameLevel(page:GetFrameLevel() + 31); view.rankButton:SetFrameLevel(page:GetFrameLevel() + 31)
 
-    view.unavailable = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontHighlight")
+    view.unavailable = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontHighlight")
     view.unavailable:SetPoint("CENTER", page, "CENTER", 0, 12)
     view.unavailable:SetText("You must be in a raid to scan the raid roster.")
-    view.status = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
+    view.status = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
     view.status:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -48); view.status:SetWidth(245); view.status:SetJustifyH("LEFT")
 
-    page.leaderModeButton = Raider.UI.Components.CreateButton(page, nil, "RL Mode", 118, 22)
-    Raider.UI.Components.SetClassicButtonIcon(page.leaderModeButton, "raid_tools")
+    page.leaderModeButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "RL Mode", 118, 22)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.leaderModeButton, "raid_tools")
     page.leaderModeButton:SetPoint("TOPRIGHT", view.modeButton, "BOTTOMRIGHT", 0, -8)
     page.leaderModeButton:Disable(); page.leaderModeButton:Hide()
-    Raider.UI.Components.AttachTooltip(page.leaderModeButton, "Raid Leader Mode", "Reserved for a future raid-leader workspace.")
-    page.resetFiltersButton = Raider.UI.Components.CreateButton(page, nil, "Reset Filters", 104, 22)
-    Raider.UI.Components.SetClassicButtonIcon(page.resetFiltersButton, "reset")
-    Raider.UI.Components.SizeClassicButton(page.resetFiltersButton, 104, 22, 1)
+    Raider.UI.ComponentsAPI.AttachTooltip(page.leaderModeButton, "Raid Leader Mode", "Reserved for a future raid-leader workspace.")
+    page.resetFiltersButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Reset Filters", 104, 22)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.resetFiltersButton, "reset")
+    Raider.UI.ComponentsAPI.SizeClassicButton(page.resetFiltersButton, 104, 22, 1)
     page.resetFiltersButton:SetPoint("TOPLEFT", page, "TOPLEFT", 242, -76); page.resetFiltersButton:Hide()
-    Raider.UI.Components.RegisterSkinCallback(function(skin)
+    Raider.UI.ComponentsAPI.RegisterSkinCallback(function(skin)
         if skin == "classic" then view.classicToolbar:Show()
         else view.classicToolbar:Hide(); view.classicSummary:Hide(); view.classicRaidName:Hide(); view.classicMeta:Hide(); view.classicSaved:Hide(); view.classicIssues:Hide(); view.title:Show() end
     end)
@@ -381,54 +381,54 @@ end
 
 function RaidManagement.CreateActionControls(page)
     local controls = {}
-    controls.readyCheck = Raider.UI.Components.CreateButton(page, nil, "Ready Check", 118, 22)
-    Raider.UI.Components.SetClassicButtonIcon(controls.readyCheck, "check", 13, 7, 2)
+    controls.readyCheck = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Ready Check", 118, 22)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.readyCheck, "check", 13, 7, 2)
     controls.readyCheck:SetScript("OnClick", function()
         if page.isTestRaid and page.isTestRaid() then return end
         if Raider.Services.Raid.ReadyCheck then Raider.Services.Raid.ReadyCheck() end
     end)
     controls.readyCheck:Hide()
-    controls.raidLog = Raider.UI.Components.CreateButton(page, nil, "Raid Log", 118, 22)
-    Raider.UI.Components.SetClassicButtonIcon(controls.raidLog, "rules", 13, 7, 2)
+    controls.raidLog = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Raid Log", 118, 22)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.raidLog, "rules", 13, 7, 2)
     controls.raidLog:SetScript("OnClick", function() if page.OpenRaidLog then page.OpenRaidLog() end end)
     controls.raidLog:Hide()
-    controls.raidSync = Raider.UI.Components.CreateButton(page,nil,"Sync",78,22)
-    Raider.UI.Components.SetClassicButtonIcon(controls.raidSync,"refresh",13,7,2)
+    controls.raidSync = Raider.UI.ComponentsAPI.CreateButton(page,nil,"Sync",78,22)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.raidSync,"refresh",13,7,2)
     controls.raidSync:SetScript("OnClick",function() if page.OpenRaidSync then page.OpenRaidSync() end end)
     controls.raidSync:Hide();page.raidSyncButton=controls.raidSync
-    controls.raidInfo = Raider.UI.Components.CreateIconButton(page, nil, "Interface\\AddOns\\BootyLib\\Assets\\Skins\\Classic\\Icons\\info.tga", 26, 6, Raider.UI.Components.Theme.colors.goldIcon)
-    Raider.UI.Components.ApplyDropdownChoiceSurface(controls.raidInfo)
-    Raider.UI.Components.AttachGoldHoverBorder(controls.raidInfo, 0.35, 0.35, 0.35, 1)
-    Raider.UI.Components.AttachTooltip(controls.raidInfo, "Raid Info", "Your saved instances, raid IDs and time until reset.")
+    controls.raidInfo = Raider.UI.ComponentsAPI.CreateIconButton(page, nil, "Interface\\AddOns\\BootyLib\\Assets\\Skins\\Classic\\Icons\\info.tga", 26, 6, Raider.UI.ComponentsAPI.Theme.colors.goldIcon)
+    Raider.UI.ComponentsAPI.ApplyDropdownChoiceSurface(controls.raidInfo)
+    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.raidInfo, 0.35, 0.35, 0.35, 1)
+    Raider.UI.ComponentsAPI.AttachTooltip(controls.raidInfo, "Raid Info", "Your saved instances, raid IDs and time until reset.")
     controls.raidInfo:SetScript("OnClick", function() if Raider.Modules.RaidInfo then Raider.Modules.RaidInfo.Toggle(this) end end)
     controls.raidInfo:Hide(); page.raidInfoButton = controls.raidInfo
-    page.convertRaidButton = Raider.UI.Components.CreateButton(page, nil, "Convert to Raid", 112, 24)
+    page.convertRaidButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Convert to Raid", 112, 24)
     page.convertRaidButton:SetPoint("RIGHT", controls.raidSync, "LEFT", -6, 0)
-    Raider.UI.Components.AttachTooltip(page.convertRaidButton, "Convert to Raid", "The party leader can convert the current party to a raid.")
+    Raider.UI.ComponentsAPI.AttachTooltip(page.convertRaidButton, "Convert to Raid", "The party leader can convert the current party to a raid.")
     page.convertRaidButton:SetScript("OnClick", function()
         local ok, failure = Raider.Services.Raid.ConvertPartyToRaid()
         if not ok and Raider.Runtime then Raider.Runtime.Print(failure) end
     end)
-    controls.scan = Raider.UI.Components.CreateButton(page, nil, "Scan Raid", 140, 24)
+    controls.scan = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Scan Raid", 140, 24)
     controls.scan:SetPoint("CENTER", page, "CENTER", 0, 12); controls.scan:Hide()
-    controls.loadRaid = Raider.UI.Components.CreateButton(page, nil, "Load", 78, 24); controls.loadRaid:Hide(); Raider.UI.Components.SetButtonEnabled(controls.loadRaid, false)
-    Raider.UI.Components.AttachGoldHoverBorder(controls.scan, 0.35, 0.35, 0.35, 1)
-    Raider.UI.Components.AttachTooltip(controls.scan, "New Raid", "Create a new raid session with a unique ID and scan the current raid roster.")
-    Raider.UI.Components.AttachTooltip(controls.loadRaid, "Load Raid", "Load the selected saved raid snapshot.", true)
-    controls.testRaid = Raider.UI.Components.CreateButton(page, nil, "Test Raid", 88, 24); controls.testRaid:Hide()
-    Raider.UI.Components.AttachTooltip(controls.testRaid, "Test Raid", "Open a transient 40-player raid sandbox. Test data is never saved.")
-    controls.historyTitle = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontNormal"); controls.historyTitle:SetText("Saved raids"); controls.historyTitle:Hide()
-    Raider.UI.Components.SetHeadingIcon(controls.historyTitle,"archive")
-    controls.historyScroll = Raider.UI.Components.CreateScrollFrame("BootyRaiderRaidHistoryScroll", page, "UIPanelScrollFrameTemplate")
-    Raider.UI.Components.RegisterSkinnedScrollBar(getglobal("BootyRaiderRaidHistoryScrollScrollBar"))
-    controls.historyCanvas = Raider.UI.Components.CreateContainer(nil, controls.historyScroll)
+    controls.loadRaid = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Load", 78, 24); controls.loadRaid:Hide(); Raider.UI.ComponentsAPI.SetButtonEnabled(controls.loadRaid, false)
+    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.scan, 0.35, 0.35, 0.35, 1)
+    Raider.UI.ComponentsAPI.AttachTooltip(controls.scan, "New Raid", "Create a new raid session with a unique ID and scan the current raid roster.")
+    Raider.UI.ComponentsAPI.AttachTooltip(controls.loadRaid, "Load Raid", "Load the selected saved raid snapshot.", true)
+    controls.testRaid = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Test Raid", 88, 24); controls.testRaid:Hide()
+    Raider.UI.ComponentsAPI.AttachTooltip(controls.testRaid, "Test Raid", "Open a transient 40-player raid sandbox. Test data is never saved.")
+    controls.historyTitle = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormal"); controls.historyTitle:SetText("Saved raids"); controls.historyTitle:Hide()
+    Raider.UI.ComponentsAPI.SetHeadingIcon(controls.historyTitle,"archive")
+    controls.historyScroll = Raider.UI.ComponentsAPI.CreateScrollFrame("BootyRaiderRaidHistoryScroll", page, "UIPanelScrollFrameTemplate")
+    Raider.UI.ComponentsAPI.RegisterSkinnedScrollBar(getglobal("BootyRaiderRaidHistoryScrollScrollBar"))
+    controls.historyCanvas = Raider.UI.ComponentsAPI.CreateContainer(nil, controls.historyScroll)
     controls.historyCanvas:SetWidth(300); controls.historyCanvas:SetHeight(1)
     controls.historyScroll:SetScrollChild(controls.historyCanvas); controls.historyScroll:Hide()
     -- Native range callbacks can arrive after layout; the measured range owns visibility.
     controls.historyScroll:SetScript("OnScrollRangeChanged",function()
         local bar=getglobal("BootyRaiderRaidHistoryScrollScrollBar")
-        Raider.UI.Components.ApplyScrollRange(this,bar,this.bootyHistoryMaximum or 0)
-        if not this:IsShown() then Raider.UI.Components.SetScrollBarVisible(bar,false) end
+        Raider.UI.ComponentsAPI.ApplyScrollRange(this,bar,this.bootyHistoryMaximum or 0)
+        if not this:IsShown() then Raider.UI.ComponentsAPI.SetScrollBarVisible(bar,false) end
     end)
     controls.historyScroll:EnableMouseWheel(true)
     controls.historyScroll:SetScript("OnMouseWheel", function()
@@ -443,113 +443,113 @@ function RaidManagement.CreateActionControls(page)
     controls.historyEditButtons = {}
     controls.historyLogButtons = {}
     controls.historyHeaders = {}
-    for index, text in ipairs({"#", "Raid ID", "Raid", "Duration", "Created At", "Modified At", "Storage", "Last changed by", "Status"}) do controls.historyHeaders[index] = Raider.UI.Components.CreateColumnLabel(page, text, "gold"); controls.historyHeaders[index]:Hide() end
+    for index, text in ipairs({"#", "Raid ID", "Raid", "Duration", "Created At", "Modified At", "Storage", "Last changed by", "Status"}) do controls.historyHeaders[index] = Raider.UI.ComponentsAPI.CreateColumnLabel(page, text, "gold"); controls.historyHeaders[index]:Hide() end
     local historyIndex
     for historyIndex = 1, 10 do
-        local button = Raider.UI.Components.CreateSelectionButton(controls.historyCanvas, nil, "", 380, 26); button.historyIndex = historyIndex; button:Hide()
-        Raider.UI.Components.SetButtonLabelInsets(button, 8, 126)
-        button.number = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
-        button.savedAt = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
-        button.createdAt = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
-        button.duration = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
-        button.raidName = Raider.UI.Components.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
+        local button = Raider.UI.ComponentsAPI.CreateSelectionButton(controls.historyCanvas, nil, "", 380, 26); button.historyIndex = historyIndex; button:Hide()
+        Raider.UI.ComponentsAPI.SetButtonLabelInsets(button, 8, 126)
+        button.number = Raider.UI.ComponentsAPI.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
+        button.savedAt = Raider.UI.ComponentsAPI.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
+        button.createdAt = Raider.UI.ComponentsAPI.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
+        button.duration = Raider.UI.ComponentsAPI.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
+        button.raidName = Raider.UI.ComponentsAPI.CreateLabel(button, nil, "OVERLAY", "GameFontHighlightSmall")
         button.savedAt:SetPoint("RIGHT", button, "RIGHT", -8, 0); button.savedAt:SetWidth(112); button.savedAt:SetJustifyH("RIGHT"); button.savedAt:SetTextColor(0.78, 0.78, 0.72)
         controls.historyButtons[historyIndex] = button
-        local deleteButton = Raider.UI.Components.CreateGoldToolbarButton(controls.historyCanvas, "trash")
+        local deleteButton = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(controls.historyCanvas, "trash")
         deleteButton.historyIndex = historyIndex; deleteButton:Hide()
-        Raider.UI.Components.AttachTooltip(deleteButton, "Delete saved raid", "Permanently remove this raid snapshot from saved history.")
+        Raider.UI.ComponentsAPI.AttachTooltip(deleteButton, "Delete saved raid", "Permanently remove this raid snapshot from saved history.")
         controls.historyDeleteButtons[historyIndex] = deleteButton
-        local load = Raider.UI.Components.CreateGoldToolbarButton(controls.historyCanvas, "start")
+        local load = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(controls.historyCanvas, "start")
         load.historyIndex = historyIndex; load:Hide()
-        Raider.UI.Components.AttachTooltip(load, "Load raid", "Open this saved raid snapshot.")
+        Raider.UI.ComponentsAPI.AttachTooltip(load, "Load raid", "Open this saved raid snapshot.")
         controls.historyLoadButtons[historyIndex] = load
-        local edit = Raider.UI.Components.CreateGoldToolbarButton(controls.historyCanvas, "fix")
+        local edit = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(controls.historyCanvas, "fix")
         edit.historyIndex = historyIndex; edit:Hide()
-        Raider.UI.Components.AttachTooltip(edit, "Edit raid", "Change this saved raid's ID, name and raid type.")
+        Raider.UI.ComponentsAPI.AttachTooltip(edit, "Edit raid", "Change this saved raid's ID, name and raid type.")
         controls.historyEditButtons[historyIndex] = edit
-        local log = Raider.UI.Components.CreateGoldToolbarButton(controls.historyCanvas, "rules")
+        local log = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(controls.historyCanvas, "rules")
         log.historyIndex = historyIndex; log:Hide()
-        Raider.UI.Components.AttachTooltip(log, "Raid Log", "View officer changes made to this raid.")
+        Raider.UI.ComponentsAPI.AttachTooltip(log, "Raid Log", "View officer changes made to this raid.")
         controls.historyLogButtons[historyIndex] = log
     end
-    controls.historyEmpty = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontDisable"); controls.historyEmpty:SetText("No raids to load"); controls.historyEmpty:Hide()
-    controls.addStatistics = Raider.UI.Components.CreateButton(page, nil, "Add to Raid Statistics", 132, 22); controls.addStatistics:Hide()
-    Raider.UI.Components.SetClassicButtonVariant(controls.addStatistics, "red")
-    Raider.UI.Components.SetClassicButtonIcon(controls.addStatistics, "raid_stats")
+    controls.historyEmpty = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontDisable"); controls.historyEmpty:SetText("No raids to load"); controls.historyEmpty:Hide()
+    controls.addStatistics = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Add to Raid Statistics", 132, 22); controls.addStatistics:Hide()
+    Raider.UI.ComponentsAPI.SetClassicButtonVariant(controls.addStatistics, "red")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.addStatistics, "raid_stats")
     controls.addStatistics.bootyClassicPersistentRed = true
-    Raider.UI.Components.SetClassicButtonGold(controls.addStatistics, true)
-    Raider.UI.Components.AttachTooltip(controls.addStatistics, "Add to Raid Statistics", "Save this session and add its compact result to Raid Statistics.")
-    controls.export = Raider.UI.Components.CreateButton(page, nil, "Save Raid", 88, 22)
-    Raider.UI.Components.SetClassicButtonVariant(controls.export, "red")
-    Raider.UI.Components.SetClassicButtonIcon(controls.export, "save")
+    Raider.UI.ComponentsAPI.SetClassicButtonGold(controls.addStatistics, true)
+    Raider.UI.ComponentsAPI.AttachTooltip(controls.addStatistics, "Add to Raid Statistics", "Save this session and add its compact result to Raid Statistics.")
+    controls.export = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Save Raid", 88, 22)
+    Raider.UI.ComponentsAPI.SetClassicButtonVariant(controls.export, "red")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.export, "save")
     controls.export.bootyClassicPersistentRed = true
-    Raider.UI.Components.SetClassicButtonGold(controls.export, true)
+    Raider.UI.ComponentsAPI.SetClassicButtonGold(controls.export, true)
     controls.export:SetPoint("TOPRIGHT", page, "TOPRIGHT", -110, -42); controls.export:Hide()
-    Raider.UI.Components.AttachTooltip(controls.export, "Save Raid", "Save this raid snapshot.")
-    controls.quit = Raider.UI.Components.CreateButton(page, nil, "End & Save", 110, 22); controls.quit:Hide()
-    Raider.UI.Components.SetClassicButtonVariant(controls.quit, "red")
-    Raider.UI.Components.SetClassicButtonIcon(controls.quit, "quit")
-    Raider.UI.Components.SetClassicButtonGold(controls.quit, true)
-    Raider.UI.Components.AttachTooltip(controls.quit, "End & Save", "Save a snapshot and end the shared session for all officers.")
-    controls.leave = Raider.UI.Components.CreateButton(page, nil, "Leave Session", 120, 22); controls.leave:Hide()
-    Raider.UI.Components.SetClassicButtonIcon(controls.leave, "quit")
-    Raider.UI.Components.AttachTooltip(controls.leave, "Leave Session", "Leave on this character. Other officers can continue the raid.")
+    Raider.UI.ComponentsAPI.AttachTooltip(controls.export, "Save Raid", "Save this raid snapshot.")
+    controls.quit = Raider.UI.ComponentsAPI.CreateButton(page, nil, "End & Save", 110, 22); controls.quit:Hide()
+    Raider.UI.ComponentsAPI.SetClassicButtonVariant(controls.quit, "red")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.quit, "quit")
+    Raider.UI.ComponentsAPI.SetClassicButtonGold(controls.quit, true)
+    Raider.UI.ComponentsAPI.AttachTooltip(controls.quit, "End & Save", "Save a snapshot and end the shared session for all officers.")
+    controls.leave = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Leave Session", 120, 22); controls.leave:Hide()
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.leave, "quit")
+    Raider.UI.ComponentsAPI.AttachTooltip(controls.leave, "Leave Session", "Leave on this character. Other officers can continue the raid.")
     page.leaveButton = controls.leave
-    controls.session=Raider.UI.Components.CreateButton(page,nil,"Session",88,22);controls.session:Hide()
+    controls.session=Raider.UI.ComponentsAPI.CreateButton(page,nil,"Session",88,22);controls.session:Hide()
     controls.session.bootyClassicKeepNormalSurface=true
     controls.session.bootyHoverTextColor={1,0.82,0.28}
-    Raider.UI.Components.SetClassicButtonIcon(controls.session,"list",13,7,0)
-    Raider.UI.Components.AttachGoldHoverBorder(controls.session,0.35,0.35,0.35,1)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.session,"list",13,7,0)
+    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.session,0.35,0.35,0.35,1)
     page.sessionButton=controls.session
-    controls.raidLeaderTools = Raider.UI.Components.CreateButton(page, nil, "Raid Leader Tools", 118, 22); controls.raidLeaderTools:Hide()
+    controls.raidLeaderTools = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Raid Leader Tools", 118, 22); controls.raidLeaderTools:Hide()
     controls.raidLeaderTools.bootyClassicKeepNormalSurface = true
     controls.raidLeaderTools.bootyHoverTextColor = {1, 0.82, 0.28}
-    Raider.UI.Components.SetClassicButtonIcon(controls.raidLeaderTools, "raid_tools", 13, 7, 2)
-    Raider.UI.Components.SetClassicButtonLabelOffset(controls.raidLeaderTools, 2)
-    controls.lootMasterTools = Raider.UI.Components.CreateButton(page, nil, "Loot Master Tools", 118, 22); controls.lootMasterTools:Hide()
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.raidLeaderTools, "raid_tools", 13, 7, 2)
+    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(controls.raidLeaderTools, 2)
+    controls.lootMasterTools = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Loot Master Tools", 118, 22); controls.lootMasterTools:Hide()
     controls.lootMasterTools.bootyClassicKeepNormalSurface = true
     controls.lootMasterTools.bootyHoverTextColor = {1, 0.82, 0.28}
-    Raider.UI.Components.SetClassicButtonIcon(controls.lootMasterTools, "loot_tools", 13, 7, 2)
-    Raider.UI.Components.SetClassicButtonLabelOffset(controls.lootMasterTools, 2)
-    Raider.UI.Components.AttachGoldHoverBorder(controls.raidLeaderTools, 0.35, 0.35, 0.35, 1)
-    Raider.UI.Components.AttachGoldHoverBorder(controls.lootMasterTools, 0.35, 0.35, 0.35, 1)
-    controls.reycoin = Raider.UI.Components.CreateButton(page, nil, "Reycoin list", 100, 22)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.lootMasterTools, "loot_tools", 13, 7, 2)
+    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(controls.lootMasterTools, 2)
+    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.raidLeaderTools, 0.35, 0.35, 0.35, 1)
+    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.lootMasterTools, 0.35, 0.35, 0.35, 1)
+    controls.reycoin = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Reycoin list", 100, 22)
     controls.reycoin:Hide()
     controls.reycoin:SetScript("OnClick", function() page.lootMasterController.OpenSoloReyCoin() end)
-    controls.newRoll = Raider.UI.Components.CreateButton(page, nil, "New Roll", 90, 22)
-    Raider.UI.Components.SetClassicButtonIcon(controls.newRoll,"dice")
+    controls.newRoll = Raider.UI.ComponentsAPI.CreateButton(page, nil, "New Roll", 90, 22)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.newRoll,"dice")
     controls.newRoll:Hide()
     controls.newRoll:SetScript("OnClick",function()
         if Raider.Modules.MasterLootWindow then Raider.Modules.MasterLootWindow.OpenNewRollDialog() end
     end)
-    controls.lootRules = Raider.UI.Components.CreateButton(page, nil, "Set Loot Rules", 102, 22)
+    controls.lootRules = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Set Loot Rules", 102, 22)
     controls.lootRules.bootyClassicReserveIconSpace = true
-    Raider.UI.Components.SetClassicButtonIcon(controls.lootRules, "rules")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.lootRules, "rules")
     controls.lootRules:SetPoint("TOPRIGHT", page, "TOPRIGHT", -326, -42); controls.lootRules:Hide()
-    controls.sendLootRules = Raider.UI.Components.CreateButton(page, nil, "Send Loot Rules", 112, 22)
+    controls.sendLootRules = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Send Loot Rules", 112, 22)
     controls.sendLootRules.bootyClassicReserveIconSpace = true
-    Raider.UI.Components.SetClassicButtonIcon(controls.sendLootRules, "rules")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.sendLootRules, "rules")
     controls.sendLootRules:Hide()
-    controls.import = Raider.UI.Components.CreateButton(page, nil, "Import SR", 82, 22)
+    controls.import = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Import SR", 82, 22)
     controls.import.bootyClassicReserveIconSpace = true
-    Raider.UI.Components.SetClassicButtonIcon(controls.import, "import")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.import, "import")
     controls.import:SetPoint("TOPRIGHT", page, "TOPRIGHT", -236, -42); controls.import:Hide()
-    controls.shareSr = Raider.UI.Components.CreateButton(page, nil, "Share SR Link", 92, 22); controls.shareSr:Hide()
+    controls.shareSr = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Share SR Link", 92, 22); controls.shareSr:Hide()
     controls.shareSr.bootyClassicReserveIconSpace = true
-    Raider.UI.Components.SetClassicButtonIcon(controls.shareSr, "link")
-    Raider.UI.Components.AttachTooltip(controls.shareSr, "Share SR Link", "Send the saved Soft Reserve URL to the raid as a Raid Warning.")
-    controls.resetLoot = Raider.UI.Components.CreateButton(page, "BootyRaiderRaidResetLootButton", "Reset loot", 82, 22)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.shareSr, "link")
+    Raider.UI.ComponentsAPI.AttachTooltip(controls.shareSr, "Share SR Link", "Send the saved Soft Reserve URL to the raid as a Raid Warning.")
+    controls.resetLoot = Raider.UI.ComponentsAPI.CreateButton(page, "BootyRaiderRaidResetLootButton", "Reset loot", 82, 22)
     controls.resetLoot.bootyClassicReserveIconSpace = true
-    Raider.UI.Components.SetClassicButtonIcon(controls.resetLoot, "reset")
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.resetLoot, "reset")
     controls.resetLoot:SetPoint("TOPRIGHT", page, "TOPRIGHT", -326, -42); controls.resetLoot:Hide()
     controls.resetLoot:SetScript("OnClick", function() RaidManagement.resetLootDialog:Open("Reset all recorded raid loot?", StaticPopupDialogs.BOOTY_RAIDER_RESET_LOOT.OnAccept) end)
-    controls.live = Raider.UI.Components.CreateButton(page, nil, "Record raid events", 118, 22)
+    controls.live = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Record raid events", 118, 22)
     controls.live:SetPoint("TOPRIGHT", page, "TOPRIGHT", -416, -42); controls.live:Hide()
     return controls
 end
 
 function RaidManagement.RegisterResetLootDialog(options)
-    RaidManagement.resetLootDialog = Raider.UI.Components.Window.CreateProjectConfirmation("BootyRaiderResetLootDialog", "Reset Loot", "Reset Loot", "reset")
+    RaidManagement.resetLootDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderResetLootDialog", "Reset Loot", "Reset Loot", "reset")
     StaticPopupDialogs["BOOTY_RAIDER_RESET_LOOT"] = {
         text = "Reset all recorded raid loot?", button1 = "Reset loot", button2 = "Cancel",
         OnAccept = function()
@@ -653,12 +653,12 @@ local function OnGroupClick()
 end
 
 local function OnSoftReserveEnter()
-    if this.itemId then Raider.UI.Components.ShowItemTooltip(this)
+    if this.itemId then Raider.UI.ComponentsAPI.ShowItemTooltip(this)
     elseif this.itemName then
-        Raider.UI.Components.AnchorTooltip(this); GameTooltip:SetText(this.itemName); GameTooltip:Show()
+        Raider.UI.ComponentsAPI.AnchorTooltip(this); GameTooltip:SetText(this.itemName); GameTooltip:Show()
     end
 end
-local function OnSoftReserveClick() Raider.UI.Components.HandleItemClick(this) end
+local function OnSoftReserveClick() Raider.UI.ComponentsAPI.HandleItemClick(this) end
 local function OnSoftReserveLeave() GameTooltip:Hide() end
 local function OnSoftReserveDeleteClick()
     local row = this.ownerRow
@@ -670,14 +670,14 @@ local function OnSoftReserveEditClick()
 end
 local function OnLootItemEnter()
     if not this.itemId then return end
-    Raider.UI.Components.ShowItemTooltip(this)
+    Raider.UI.ComponentsAPI.ShowItemTooltip(this)
 end
 local function OnLootItemLeave() GameTooltip:Hide() end
 local function OnLootItemClick()
     if not IsShiftKeyDown() and not IsControlKeyDown() and Raider.Modules.MasterLootWindow and Raider.Modules.MasterLootWindow.ShowHistory then
         Raider.Modules.MasterLootWindow.ShowHistory(this.itemLink or this.itemName, this.rollHistory, this.itemId, this.itemName)
     else
-        Raider.UI.Components.HandleItemClick(this)
+        Raider.UI.ComponentsAPI.HandleItemClick(this)
     end
 end
 
@@ -695,11 +695,11 @@ local function OnRaidRowEnter()
     local settings = BootyRaiderDB
     this.bootyRaidHovered = true
     if settings.raidListShowHoverBorder or this.bootyProjectOutline then
-        Raider.UI.Components.SetProjectButtonOutline(this, settings.raidListShowHoverBorder, settings.raidListHoverBorderSize, settings.raidListHoverBorderColor)
+        Raider.UI.ComponentsAPI.SetProjectButtonOutline(this, settings.raidListShowHoverBorder, settings.raidListHoverBorderSize, settings.raidListHoverBorderColor)
     end
     if this.displayedMember and this.controller and not this.controller.isSelected(this.displayedMember) then
         local color = BootyRaiderDB.raidListHoverColor
-        Raider.UI.Components.SetRowColor(this, color, 0.98)
+        Raider.UI.ComponentsAPI.SetRowColor(this, color, 0.98)
     end
 end
 
@@ -708,14 +708,14 @@ local function OnRaidRowLeave()
     if this.bootyProjectOutline then this.bootyProjectOutline:Hide() end
     if this.displayedMember and this.controller and not this.controller.isSelected(this.displayedMember) then
         local color = BootyRaiderDB.raidListBackgroundColor
-        Raider.UI.Components.SetAlternatingRowColor(this, color, this.visibleIndex, BootyRaiderDB.raidListOddLightness)
+        Raider.UI.ComponentsAPI.SetAlternatingRowColor(this, color, this.visibleIndex, BootyRaiderDB.raidListOddLightness)
     end
 end
 
 local function OnRaidMemberHide()
     this.bootyRaidHovered=nil
     if this.bootyProjectOutline then this.bootyProjectOutline:Hide() end
-    Raider.UI.Components.SetAtlasHighlight(this, false)
+    Raider.UI.ComponentsAPI.SetAtlasHighlight(this, false)
 end
 
 local function OnLootScroll()
@@ -724,96 +724,96 @@ local function OnLootScroll()
 end
 
 local function AddRaidCell(parent, row, key, x, width, hidden)
-    row[key] = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+    row[key] = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row[key]:SetPoint("TOPLEFT", parent, "TOPLEFT", x, row.initialY)
     row[key]:SetWidth(width); row[key]:SetHeight(20); row[key]:SetJustifyH("LEFT")
     if hidden then row[key]:Hide() end
 end
 
 function RaidManagement.CreateListRow(parent, index, controller)
-    local row = Raider.UI.Components.CreateControl(nil, parent)
+    local row = Raider.UI.ComponentsAPI.CreateControl(nil, parent)
     row.controller = controller
     row:SetScript("OnHide",OnRaidMemberHide)
     row.initialY = -132 - ((index - 1) * 21)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, row.initialY)
     row:SetWidth(543); row:SetHeight(20)
-    row.name = Raider.UI.Components.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+    row.name = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.name:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0); row.name:SetWidth(148); row.name:SetHeight(20); row.name:SetJustifyH("LEFT")
-    row.crown = Raider.UI.Components.CreateTexture(row, nil, "OVERLAY")
+    row.crown = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "OVERLAY")
     row.crown:SetWidth(14); row.crown:SetHeight(14); row.crown:SetPoint("LEFT", row, "LEFT", 1, 0); row.crown:SetTexture("Interface\\GroupFrame\\UI-Group-LeaderIcon"); row.crown:Hide()
-    row.lootMasterIcon = Raider.UI.Components.CreateTexture(row, nil, "OVERLAY")
+    row.lootMasterIcon = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "OVERLAY")
     row.lootMasterIcon:SetWidth(13); row.lootMasterIcon:SetHeight(13); row.lootMasterIcon:SetPoint("RIGHT", row, "RIGHT", -3, 0); row.lootMasterIcon:SetTexture("Interface\\GroupFrame\\UI-Group-MasterLooter"); row.lootMasterIcon:Hide()
     AddRaidCell(parent, row, "level", 0, 45, true)
     AddRaidCell(parent, row, "status", 0, 62, true)
     AddRaidCell(parent, row, "group", 172, 70, false)
-    row.groupHit = Raider.UI.Components.CreateControl(nil, parent); row.groupHit.ownerRow = row; row.groupHit:Hide()
+    row.groupHit = Raider.UI.ComponentsAPI.CreateControl(nil, parent); row.groupHit.ownerRow = row; row.groupHit:Hide()
     row.groupHit:SetScript("OnClick", OnGroupClick)
     AddRaidCell(parent, row, "class", 252, 85, false)
     AddRaidCell(parent, row, "rank", 347, 135, false)
     AddRaidCell(parent, row, "sr", 500, 55, false)
-    row.srHit = Raider.UI.Components.CreateControl(nil, row)
+    row.srHit = Raider.UI.ComponentsAPI.CreateControl(nil, row)
     row.srHit.ownerRow = row; row.srHit.label = row.sr; row.srHit:Hide()
-    row.srDelete = Raider.UI.Components.CreateGoldToolbarButton(row.srHit, "trash")
+    row.srDelete = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(row.srHit, "trash")
     row.srDelete:SetPoint("LEFT", row.srHit, "LEFT", 0, 0); row.srDelete.ownerRow = row; row.srDelete:SetScript("OnClick", OnSoftReserveDeleteClick); row.srDelete:Hide()
-    Raider.UI.Components.AttachTooltip(row.srDelete, "Remove Soft Reserve", "Remove this player's assigned Soft Reserve.")
-    row.srAdd = Raider.UI.Components.CreateGoldToolbarButton(row.srHit, "plus")
+    Raider.UI.ComponentsAPI.AttachTooltip(row.srDelete, "Remove Soft Reserve", "Remove this player's assigned Soft Reserve.")
+    row.srAdd = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(row.srHit, "plus")
     row.srAdd.ownerRow = row; row.srAdd:SetScript("OnClick", OnSoftReserveEditClick)
-    Raider.UI.Components.AttachTooltip(row.srAdd, "Add Soft Reserve", "Choose one SR for this player.")
-    row.srEdit = Raider.UI.Components.CreateGoldToolbarButton(row.srHit, "fix")
+    Raider.UI.ComponentsAPI.AttachTooltip(row.srAdd, "Add Soft Reserve", "Choose one SR for this player.")
+    row.srEdit = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(row.srHit, "fix")
     row.srActions = {row.srAdd, row.srEdit, row.srDelete}
     row.srEdit:SetPoint("LEFT", row.srDelete, "RIGHT", 2, 0); row.srEdit.ownerRow = row
     row.srEdit:SetScript("OnClick", OnSoftReserveEditClick)
-    Raider.UI.Components.AttachTooltip(row.srEdit, "Edit Soft Reserves", "Add or change SR items and allow a loot-rights exception.")
-    row.srIcon = Raider.UI.Components.CreateTexture(row.srHit, nil, "ARTWORK")
+    Raider.UI.ComponentsAPI.AttachTooltip(row.srEdit, "Edit Soft Reserves", "Add or change SR items and allow a loot-rights exception.")
+    row.srIcon = Raider.UI.ComponentsAPI.CreateTexture(row.srHit, nil, "ARTWORK")
     row.srIcon:SetWidth(16); row.srIcon:SetHeight(16); row.srIcon:SetPoint("LEFT", row.srHit, "LEFT", 20, 0); row.srIcon:Hide()
     row.srHit.iconRegion = row.srIcon
     row.srHit:SetScript("OnEnter", OnSoftReserveEnter); row.srHit:SetScript("OnLeave", OnSoftReserveLeave); row.srHit:SetScript("OnClick", OnSoftReserveClick)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    Raider.UI.Components.ApplyInsetSurface(row, "borderedRow")
-    row.lootPanel = Raider.UI.Components.CreateContainer(nil, row)
+    Raider.UI.ComponentsAPI.ApplyInsetSurface(row, "borderedRow")
+    row.lootPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, row)
     row.lootPanel:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -21); row.lootPanel:SetWidth(535); row.lootPanel:SetHeight(106)
-    Raider.UI.Components.ApplyInsetSurface(row.lootPanel, "inset")
-    row.actions = Raider.UI.Components.CreateContainer(nil, row.lootPanel)
+    Raider.UI.ComponentsAPI.ApplyInsetSurface(row.lootPanel, "inset")
+    row.actions = Raider.UI.ComponentsAPI.CreateContainer(nil, row.lootPanel)
     row.actions:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 7, -7); row.actions:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -7, -7); row.actions:SetHeight(22)
     row.actionButtons = {}
     local actionIndex
     for actionIndex = 1, table.getn(raidActionSpecs) do
-        local actionButton = Raider.UI.Components.CreateButton(row.actions, nil, raidActionSpecs[actionIndex][1], 58, 19)
+        local actionButton = Raider.UI.ComponentsAPI.CreateButton(row.actions, nil, raidActionSpecs[actionIndex][1], 58, 19)
         actionButton:SetPoint("LEFT", row.actions, "LEFT", (actionIndex - 1) * 62, 0)
         actionButton.action = raidActionSpecs[actionIndex][2]; actionButton.ownerRow = row; actionButton:SetScript("OnClick", OnRaidActionClick)
         row.actionButtons[actionIndex] = actionButton
     end
-    row.lootTitle = Raider.UI.Components.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontDisableSmall")
+    row.lootTitle = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontDisableSmall")
     row.presence = {}
     for index, caption in ipairs({"Joined raid:", "Left raid:"}) do
         local field = {}
-        field.label = Raider.UI.Components.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontHighlightSmall")
+        field.label = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontHighlightSmall")
         field.label:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -8 - (index-1)*20)
         field.label:SetText(caption)
-        local gold = Raider.UI.Components.Theme.colors.goldText
+        local gold = Raider.UI.ComponentsAPI.Theme.colors.goldText
         field.label:SetTextColor(gold[1], gold[2], gold[3])
-        field.value = Raider.UI.Components.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontHighlightSmall")
+        field.value = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontHighlightSmall")
         field.value:SetPoint("LEFT", field.label, "RIGHT", 8, 0);field.value:SetTextColor(1,1,1)
         row.presence[index] = field
     end
     row.lootTitle:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -33); row.lootTitle:SetText("Loot received")
-    row.lootEmpty = Raider.UI.Components.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontDisableSmall")
+    row.lootEmpty = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontDisableSmall")
     row.lootEmpty:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -55); row.lootEmpty:SetText("No recorded items.")
     row.lootRows = {}
     local lootIndex
     for lootIndex = 1, 25 do
         local lootRow = {}
-        lootRow.hit = Raider.UI.Components.CreateControl(nil, row.lootPanel); lootRow.hit:SetHeight(22)
-        local highlight = Raider.UI.Components.CreateTexture(lootRow.hit, nil, "HIGHLIGHT"); highlight:SetAllPoints(lootRow.hit); highlight:SetTexture(1, 0.72, 0.12, 0.14)
-        lootRow.icon = Raider.UI.Components.CreateTexture(lootRow.hit, nil, "ARTWORK")
+        lootRow.hit = Raider.UI.ComponentsAPI.CreateControl(nil, row.lootPanel); lootRow.hit:SetHeight(22)
+        local highlight = Raider.UI.ComponentsAPI.CreateTexture(lootRow.hit, nil, "HIGHLIGHT"); highlight:SetAllPoints(lootRow.hit); highlight:SetTexture(1, 0.72, 0.12, 0.14)
+        lootRow.icon = Raider.UI.ComponentsAPI.CreateTexture(lootRow.hit, nil, "ARTWORK")
         lootRow.icon:SetPoint("LEFT", lootRow.hit, "LEFT", 2, 0); lootRow.icon:SetWidth(20); lootRow.icon:SetHeight(20)
-        lootRow.name = Raider.UI.Components.CreateLabel(lootRow.hit, nil, "OVERLAY", "GameFontHighlightSmall")
+        lootRow.name = Raider.UI.ComponentsAPI.CreateLabel(lootRow.hit, nil, "OVERLAY", "GameFontHighlightSmall")
         lootRow.name:SetPoint("LEFT", lootRow.icon, "RIGHT", 7, 0); lootRow.name:SetWidth(455); lootRow.name:SetJustifyH("LEFT")
         lootRow.hit.label = lootRow.name; lootRow.hit.iconRegion = lootRow.icon
         lootRow.hit:SetScript("OnEnter", OnLootItemEnter); lootRow.hit:SetScript("OnLeave", OnLootItemLeave); lootRow.hit:SetScript("OnClick", OnLootItemClick); lootRow.hit:Hide()
         row.lootRows[lootIndex] = lootRow
     end
-    row.lootScroll = Raider.UI.Components.CreateScrollFrame((parent.bootyLootScrollPrefix or "BootyRaiderRaidLootScroll") .. index, row.lootPanel, "FauxScrollFrameTemplate")
+    row.lootScroll = Raider.UI.ComponentsAPI.CreateScrollFrame((parent.bootyLootScrollPrefix or "BootyRaiderRaidLootScroll") .. index, row.lootPanel, "FauxScrollFrameTemplate")
     row.lootScroll:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, -24); row.lootScroll:SetPoint("BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -30, 8)
     row.lootScrollBar = getglobal(row.lootScroll:GetName() .. "ScrollBar")
     if row.lootScrollBar then
@@ -831,25 +831,25 @@ function RaidManagement.CreateListHeaders(page, onSort)
     local index
     for index = 1, table.getn(listHeaderSpecs) do
         local spec = listHeaderSpecs[index]
-        local label = Raider.UI.Components.CreateColumnLabel(page, spec[1], "gold")
+        local label = Raider.UI.ComponentsAPI.CreateColumnLabel(page, spec[1], "gold")
         label:SetPoint("TOPLEFT", page, "TOPLEFT", spec[3], -110)
         label:SetWidth(spec[4]); label:SetJustifyH("LEFT"); label:SetText(spec[1]); label:Hide()
-        local button = Raider.UI.Components.CreateControl(nil, page)
+        local button = Raider.UI.ComponentsAPI.CreateControl(nil, page)
         button:SetPoint("TOPLEFT", page, "TOPLEFT", spec[3], -106); button:SetWidth(spec[4]); button:SetHeight(22)
         button.label = label; button.baseText = spec[1]; button.sortKey = spec[2]; button.defaultAscending = true; button.headerController = ui.controller
-        Raider.UI.Components.Table.ApplyHeaderHover(button)
+        Raider.UI.ComponentsAPI.Table.ApplyHeaderHover(button)
         button:SetScript("OnClick", OnListHeaderClick); button:Hide()
         ui.buttons[index] = button
     end
     ui.name = ui.buttons[1].label; ui.group = ui.buttons[2].label; ui.class = ui.buttons[3].label
     ui.rank = ui.buttons[4].label; ui.sr = ui.buttons[5].label; ui.level = ui.buttons[6].label; ui.levelButton = ui.buttons[6]
 
-    ui.online = Raider.UI.Components.CreateColumnLabel(page, "Status", "gold")
+    ui.online = Raider.UI.ComponentsAPI.CreateColumnLabel(page, "Status", "gold")
     ui.online:SetWidth(62); ui.online:SetJustifyH("LEFT"); ui.online:SetText("Status"); ui.online:Hide()
-    ui.onlineButton = Raider.UI.Components.CreateControl(nil, page)
+    ui.onlineButton = Raider.UI.ComponentsAPI.CreateControl(nil, page)
     ui.onlineButton:SetWidth(62); ui.onlineButton:SetHeight(22); ui.onlineButton.label = ui.online; ui.onlineButton.baseText = "Status"
     ui.onlineButton.sortKey = "online"; ui.onlineButton.defaultAscending = false; ui.onlineButton.headerController = ui.controller
-    Raider.UI.Components.Table.ApplyHeaderHover(ui.onlineButton)
+    Raider.UI.ComponentsAPI.Table.ApplyHeaderHover(ui.onlineButton)
     ui.onlineButton:SetScript("OnClick", OnListHeaderClick); ui.onlineButton:Hide()
 
     page.listColumns = {
@@ -871,14 +871,14 @@ function RaidManagement.CreateListHeaders(page, onSort)
 end
 
 local function CreateGroupCanvas(page, scrollName)
-    page.groupFrame = Raider.UI.Components.CreateScrollFrame(scrollName, page, "UIPanelScrollFrameTemplate")
+    page.groupFrame = Raider.UI.ComponentsAPI.CreateScrollFrame(scrollName, page, "UIPanelScrollFrameTemplate")
     page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -72)
     page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -24, 5)
-    page.groupCanvas = Raider.UI.Components.CreateContainer(nil, page.groupFrame)
+    page.groupCanvas = Raider.UI.ComponentsAPI.CreateContainer(nil, page.groupFrame)
     page.groupCanvas:SetWidth(1); page.groupCanvas:SetHeight(1)
     page.groupFrame:SetScrollChild(page.groupCanvas)
     page.groupScrollBar = getglobal(scrollName .. "ScrollBar")
-    Raider.UI.Components.RegisterSkinnedScrollBar(page.groupScrollBar)
+    Raider.UI.ComponentsAPI.RegisterSkinnedScrollBar(page.groupScrollBar)
     page.groupFrame.groupPage = page
     page.groupFrame:EnableMouseWheel(true); page.groupFrame:SetScript("OnMouseWheel", OnGroupViewportMouseWheel)
     page.groupFrame:Hide()
@@ -887,17 +887,17 @@ end
 
 function RaidManagement.CreateGroupViewport(page)
     page.raidView = "list"
-    page.viewButton = Raider.UI.Components.CreateButton(page, nil, "Group View", 92, 22)
+    page.viewButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Group View", 92, 22)
     page.viewButton:Hide()
-    page.classicListButton = Raider.UI.Components.CreateButton(page, nil, "List", 90, 24); page.classicListButton:Hide()
-    page.classicGroupButton = Raider.UI.Components.CreateButton(page, nil, "Groups", 100, 24); page.classicGroupButton:Hide()
-    page.classicTwoButton = Raider.UI.Components.CreateButton(page, nil, "2 x 4", 78, 24); page.classicTwoButton:Hide()
-    page.classicFourButton = Raider.UI.Components.CreateButton(page, nil, "4 x 2", 76, 24); page.classicFourButton:Hide()
-    Raider.UI.Components.SetClassicButtonIcon(page.classicListButton, "list", 13, 7, 2); Raider.UI.Components.SetClassicButtonIcon(page.classicGroupButton, "groups", 13, 7, 2)
-    Raider.UI.Components.SetClassicButtonIcon(page.classicTwoButton, "list", 12, 7, 2); Raider.UI.Components.SetClassicButtonIcon(page.classicFourButton, "groups", 12, 7, 2)
-    Raider.UI.Components.SetClassicButtonLabelOffset(page.classicListButton, 2); Raider.UI.Components.SetClassicButtonLabelOffset(page.classicGroupButton, 2)
-    Raider.UI.Components.SetClassicButtonLabelOffset(page.classicTwoButton, 2); Raider.UI.Components.SetClassicButtonLabelOffset(page.classicFourButton, 2)
-    for _, button in ipairs({page.classicListButton, page.classicGroupButton, page.classicTwoButton, page.classicFourButton}) do button.bootySelectedTextColor = {1,0.82,0.28}; Raider.UI.Components.SetButtonTextColor(button, {1,1,1}) end
+    page.classicListButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "List", 90, 24); page.classicListButton:Hide()
+    page.classicGroupButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Groups", 100, 24); page.classicGroupButton:Hide()
+    page.classicTwoButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "2 x 4", 78, 24); page.classicTwoButton:Hide()
+    page.classicFourButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "4 x 2", 76, 24); page.classicFourButton:Hide()
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicListButton, "list", 13, 7, 2); Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicGroupButton, "groups", 13, 7, 2)
+    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicTwoButton, "list", 12, 7, 2); Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicFourButton, "groups", 12, 7, 2)
+    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicListButton, 2); Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicGroupButton, 2)
+    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicTwoButton, 2); Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicFourButton, 2)
+    for _, button in ipairs({page.classicListButton, page.classicGroupButton, page.classicTwoButton, page.classicFourButton}) do button.bootySelectedTextColor = {1,0.82,0.28}; Raider.UI.ComponentsAPI.SetButtonTextColor(button, {1,1,1}) end
     return CreateGroupCanvas(page, "BootyRaiderRaidGroupScroll")
 end
 
@@ -929,12 +929,12 @@ function RaidManagement.CreateListViewport(page, rowCount, controller, scrollNam
     local index
     for index = 1, rowCount do rows[index] = RaidManagement.CreateListRow(page, index, controller) end
     scrollName = scrollName or "BootyRaiderRaidScrollFrame"
-    local scrollFrame = Raider.UI.Components.CreateScrollFrame(scrollName, page, "FauxScrollFrameTemplate")
+    local scrollFrame = Raider.UI.ComponentsAPI.CreateScrollFrame(scrollName, page, "FauxScrollFrameTemplate")
     scrollFrame:SetPoint("TOPLEFT", page, "TOPLEFT", -4, -121)
     scrollFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -6, 18)
     page.listRows = rows; page.listScrollFrame = scrollFrame
     page.listScrollBar = getglobal(scrollName .. "ScrollBar")
-    Raider.UI.Components.RegisterSkinnedScrollBar(page.listScrollBar)
+    Raider.UI.ComponentsAPI.RegisterSkinnedScrollBar(page.listScrollBar)
     return rows, scrollFrame
 end
 
@@ -976,8 +976,8 @@ function RaidManagement.MountList(page, chrome, options)
         OnCancel = function() pendingSoftReserveRemoval = nil end,
         timeout = 0, whileDead = 1, hideOnEscape = 1,
     }
-    local removeSRDialog = Raider.UI.Components.Window.CreateProjectConfirmation("BootyRaiderRemoveMemberSR", "Remove Soft Reserve", "Remove SR", "fix")
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(removeSRDialog, page) end
+    local removeSRDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderRemoveMemberSR", "Remove Soft Reserve", "Remove SR", "fix")
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(removeSRDialog, page) end
     local controller = RaidManagement.CreateListController({
         page = page, runMemberAction = options.runMemberAction, isSelected = options.isSelected,
         refresh = options.refresh, onSelect = options.onSelect, removeSoftReserve = function(memberName)
@@ -1001,11 +1001,11 @@ function RaidManagement.AttachResizeHandler(page, refresh)
     page.resizeRefresh = refresh
     page:SetScript("OnUpdate", nil)
     page:SetScript("OnSizeChanged", OnRaidPageSizeChanged)
-    Raider.UI.Components.RegisterSkinCallback(function() if page:IsVisible() then refresh() end end)
+    Raider.UI.ComponentsAPI.RegisterSkinCallback(function() if page:IsVisible() then refresh() end end)
 end
 
 function RaidManagement.BeginRefresh(page, rows)
-    page.groupFrame:Hide(); Raider.UI.Components.SetScrollBarVisible(page.groupScrollBar, false); page.viewButton:Hide()
+    page.groupFrame:Hide(); Raider.UI.ComponentsAPI.SetScrollBarVisible(page.groupScrollBar, false); page.viewButton:Hide()
     page.classicToolbar:Hide()
     if page.filterToolbar then page.filterToolbar:Hide() end
     page.classicSummary:Hide()
@@ -1058,7 +1058,7 @@ local function FilterCaptionWidth(page, button)
     -- full caption with one pooled, unbounded region, using the field's font.
     local measure = page.bootyRaidFilterMeasure
     if not measure then
-        measure = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
+        measure = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
         measure:SetWidth(0); measure:Hide(); page.bootyRaidFilterMeasure = measure
     end
     measure:SetFont(font, size, flags); measure:SetText(caption)
@@ -1084,17 +1084,17 @@ function RaidManagement.LayoutListToolbar(page, lootMasterMode, settings)
         end
         controls.filterLabel:Hide(); controls.resetButton:Hide(); controls.refreshButton:Hide(); controls.searchLabel:Hide(); if page.filterToolbar then page.filterToolbar:Hide() end
         controls.modeButton:SetScale(1); controls.minimizeButton:SetScale(1)
-        controls.modeButton:ClearAllPoints(); controls.modeButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -6, -8); controls.modeButton:SetWidth(18); controls.modeButton:SetHeight(18); Raider.UI.Components.SetWindowButtonAction(controls.modeButton, "close")
-        controls.minimizeButton:ClearAllPoints(); controls.minimizeButton:SetPoint("RIGHT", controls.modeButton, "LEFT", -4, 0); controls.minimizeButton:SetWidth(18); controls.minimizeButton:SetHeight(18); Raider.UI.Components.SetWindowButtonAction(controls.minimizeButton, "minimize")
-        Raider.UI.Components.SetClassicButtonCompact(controls.modeButton, true)
-        if controls.modeButton.bootyClassicIconKey then Raider.UI.Components.SetClassicButtonIcon(controls.modeButton, nil) end
+        controls.modeButton:ClearAllPoints(); controls.modeButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -6, -8); controls.modeButton:SetWidth(18); controls.modeButton:SetHeight(18); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.modeButton, "close")
+        controls.minimizeButton:ClearAllPoints(); controls.minimizeButton:SetPoint("RIGHT", controls.modeButton, "LEFT", -4, 0); controls.minimizeButton:SetWidth(18); controls.minimizeButton:SetHeight(18); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.minimizeButton, "minimize")
+        Raider.UI.ComponentsAPI.SetClassicButtonCompact(controls.modeButton, true)
+        if controls.modeButton.bootyClassicIconKey then Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.modeButton, nil) end
         controls.searchLabel:ClearAllPoints(); controls.searchLabel:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -10); controls.searchLabel:SetWidth(52); controls.searchLabel:SetJustifyH("LEFT"); controls.searchLabel:SetText("LM Mode")
         page.lmConfigToggle:ClearAllPoints(); page.lmConfigToggle:SetPoint("RIGHT", controls.minimizeButton, "LEFT", -4, 0)
         controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.classButton:Hide(); controls.rankButton:Hide()
         return
     end
 
-    local classic = Raider.UI.Components.IsClassicSkin()
+    local classic = Raider.UI.ComponentsAPI.IsClassicSkin()
     page.reyCoinToggle:Hide(); page.lmConfigToggle:Hide()
     if not page.lootMasterController or not page.lootMasterController.IsVisible() then if not page.reyCoinSolo then page.reyCoinPanel:Hide() end; if not page.lmConfigSolo then page.lmConfigPanel:Hide() end end
     local submenuOffset = classic and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0) + (page.classicToolbarOffset or 0)) or 0
@@ -1113,13 +1113,13 @@ function RaidManagement.LayoutListToolbar(page, lootMasterMode, settings)
             flow = {controls.classButton, controls.rankButton, controls.resetButton}; page.bootyRaidFilterFlow = flow
         end
         filterWidth = controls.classButton.bootyFlowWidth + controls.rankButton.bootyFlowWidth + controls.resetButton.bootyFlowWidth + 16
-        filterBottom = Raider.UI.Components.LayoutFlow(toolbar, flow, 6, 7, available, 8)
-        Raider.UI.Components.FitButtonLabel(controls.classButton, math.max(1, controls.classButton:GetWidth() - 28))
-        Raider.UI.Components.FitButtonLabel(controls.rankButton, math.max(1, controls.rankButton:GetWidth() - 28))
+        filterBottom = Raider.UI.ComponentsAPI.LayoutFlow(toolbar, flow, 6, 7, available, 8)
+        Raider.UI.ComponentsAPI.FitButtonLabel(controls.classButton, math.max(1, controls.classButton:GetWidth() - 28))
+        Raider.UI.ComponentsAPI.FitButtonLabel(controls.rankButton, math.max(1, controls.rankButton:GetWidth() - 28))
     end
-    Raider.UI.Components.SetClassicButtonCompact(controls.modeButton, false)
+    Raider.UI.ComponentsAPI.SetClassicButtonCompact(controls.modeButton, false)
     controls.modeButton:SetWidth(96); controls.modeButton:SetHeight(22)
-    if not controls.modeButton.bootyClassicIconKey then Raider.UI.Components.SetClassicButtonIcon(controls.modeButton, "loot_tools", 13, 7, 0) end
+    if not controls.modeButton.bootyClassicIconKey then Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.modeButton, "loot_tools", 13, 7, 0) end
     controls.searchLabel:Hide()
     controls.searchBox:ClearAllPoints()
     local searchTop, searchWidth = 7, available - controls.refreshButton:GetWidth() - 4
@@ -1242,7 +1242,7 @@ end
 local compactGroupSerial = 0
 function RaidManagement.CreateCompactGroupView(parent, dependencies)
     dependencies = dependencies or {}
-    local page = Raider.UI.Components.CreateContainer(nil, parent)
+    local page = Raider.UI.ComponentsAPI.CreateContainer(nil, parent)
     page:SetAllPoints(parent); page:Hide()
     page.bootyGroupLayout = true; page.bootyGroupLeft = 0; page.bootyGroupTop = 0; page.bootyGroupBottom = 0
     page.isTestRaid = function() return false end
@@ -1258,7 +1258,7 @@ function RaidManagement.CreateCompactGroupView(parent, dependencies)
     RaidManagement.CreateMemberMenu(page, function(member, action)
         if dependencies.runMemberAction and dependencies.runMemberAction(member, action) then Changed() end
     end, dependencies.isPlayerIgnored or function() return false end)
-    Raider.UI.Components.Window.ApplyProjectSurface(page.memberMenu)
+    Raider.UI.ComponentsAPI.Window.ApplyProjectSurface(page.memberMenu)
     RaidManagement.CreateGroupGrid(page)
     if page.getGroupSettings then
         local group, index
@@ -1336,8 +1336,8 @@ function RaidManagement.RefreshPage(renderer)
     page.classicActionScale = 1
     -- The normal metadata row already has nine pixels of top padding. The
     -- added section consumes18px of text plus8px above and below it.
-    page.classicSectionOffset = Raider.UI.Components.IsClassicSkin() and not BootyRaiderDB.raidHideSectionHeader and 25 or 0
-    page.classicToolbarOffset = Raider.UI.Components.IsClassicSkin() and RaidManagement.GetToolToolbarOffset(pageWidth, page.raidView) or 0
+    page.classicSectionOffset = Raider.UI.ComponentsAPI.IsClassicSkin() and not BootyRaiderDB.raidHideSectionHeader and 25 or 0
+    page.classicToolbarOffset = Raider.UI.ComponentsAPI.IsClassicSkin() and RaidManagement.GetToolToolbarOffset(pageWidth, page.raidView) or 0
     local lootMasterMode = renderer.isLootMasterMode()
     if page.raidInfoButton then
         if lootMasterMode then page.raidInfoButton:Hide() else
@@ -1351,7 +1351,7 @@ function RaidManagement.RefreshPage(renderer)
     local raidId = attendance and (attendance.snapshotId or (importInfo and importInfo.id))
     if attendance and raidId and renderer.isScanReady() then
         local savedText = attendance.lastSavedAt and ("Last save: "..date("%Y-%m-%d %H:%M", attendance.lastSavedAt)) or "Not saved yet"
-        if Raider.UI.Components.IsClassicSkin() and not lootMasterMode then
+        if Raider.UI.ComponentsAPI.IsClassicSkin() and not lootMasterMode then
             local issueCount = 0
             issues = Raider.Services.Raid.GetSoftReserveIssues(attendance, page.getSoftReserveRules and page.getSoftReserveRules())
             if table.getn(issues.unmatchedNames) > 0 then issueCount = issueCount + 1 end
@@ -1420,8 +1420,8 @@ function RaidManagement.ShowMinimizedLootMasterState(page, rows)
     RaidManagement.HideRaidHistoryControls(controls)
     RaidManagement.HideListTable(page, rows)
     controls.minimizedLabel:ClearAllPoints(); controls.minimizedLabel:SetPoint("LEFT", page, "LEFT", 5, 0); controls.minimizedLabel:SetWidth(68); controls.minimizedLabel:Show()
-    controls.mode:ClearAllPoints(); controls.mode:SetPoint("RIGHT", page, "RIGHT", -5, 0); controls.mode:SetWidth(18); controls.mode:SetHeight(18); Raider.UI.Components.SetWindowButtonAction(controls.mode, "close"); controls.mode:Show()
-    controls.minimize:ClearAllPoints(); controls.minimize:SetPoint("RIGHT", controls.mode, "LEFT", -4, 0); controls.minimize:SetWidth(18); controls.minimize:SetHeight(18); Raider.UI.Components.SetWindowButtonAction(controls.minimize, "maximize"); controls.minimize:Show()
+    controls.mode:ClearAllPoints(); controls.mode:SetPoint("RIGHT", page, "RIGHT", -5, 0); controls.mode:SetWidth(18); controls.mode:SetHeight(18); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.mode, "close"); controls.mode:Show()
+    controls.minimize:ClearAllPoints(); controls.minimize:SetPoint("RIGHT", controls.mode, "LEFT", -4, 0); controls.minimize:SetWidth(18); controls.minimize:SetHeight(18); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.minimize, "maximize"); controls.minimize:Show()
     page.lmConfigToggle:ClearAllPoints(); page.lmConfigToggle:SetPoint("RIGHT", controls.minimize, "LEFT", -4, 0); page.lmConfigToggle:Show()
     page.reyCoinToggle:ClearAllPoints(); page.reyCoinToggle:SetPoint("RIGHT", page.lmConfigToggle, "LEFT", -4, 0); page.reyCoinToggle:Show()
 end
@@ -1461,36 +1461,36 @@ end
 
 function RaidManagement.UpdateActionAvailability(page, testRaid)
     local controls = page.refreshControls
-    Raider.UI.Components.SetButtonEnabled(controls.export, not testRaid)
-    Raider.UI.Components.SetClassicButtonDisabled(controls.export, testRaid and true or false)
+    Raider.UI.ComponentsAPI.SetButtonEnabled(controls.export, not testRaid)
+    Raider.UI.ComponentsAPI.SetClassicButtonDisabled(controls.export, testRaid and true or false)
     controls.shareSr:Enable(); controls.import:Enable()
     if controls.newRoll then
         local rolls=Raider.Modules.MasterLootWindow
-        Raider.UI.Components.SetButtonEnabled(controls.newRoll,not testRaid and rolls and rolls.CanStartManualRoll and rolls.CanStartManualRoll() or false)
+        Raider.UI.ComponentsAPI.SetButtonEnabled(controls.newRoll,not testRaid and rolls and rolls.CanStartManualRoll and rolls.CanStartManualRoll() or false)
     end
     if controls.readyCheck then
-        Raider.UI.Components.SetButtonEnabled(controls.readyCheck, not testRaid and Raider.Services.Raid.CanReadyCheck and Raider.Services.Raid.CanReadyCheck() or false)
+        Raider.UI.ComponentsAPI.SetButtonEnabled(controls.readyCheck, not testRaid and Raider.Services.Raid.CanReadyCheck and Raider.Services.Raid.CanReadyCheck() or false)
     end
-    if controls.raidLog then Raider.UI.Components.SetButtonEnabled(controls.raidLog,not testRaid) end
+    if controls.raidLog then Raider.UI.ComponentsAPI.SetButtonEnabled(controls.raidLog,not testRaid) end
     if controls.raidSync then
         local attendance=page.listRenderer and page.listRenderer.getData()
         local count=attendance and attendance.syncConflictCount or 0
         controls.raidSync:SetText("Sync")
         controls.raidSync:Hide()
-        Raider.UI.Components.SetButtonEnabled(controls.raidSync,not testRaid)
+        Raider.UI.ComponentsAPI.SetButtonEnabled(controls.raidSync,not testRaid)
     end
     if controls.live then
         local runtime=Raider.Runtime
         local historical=runtime and runtime.historicalLoaded
         controls.live:SetText(not historical and Raider.raidLiveTracking and "Pause recording" or "Record raid events")
-        Raider.UI.Components.SetButtonEnabled(controls.live,not testRaid and runtime and runtime.IsInRaid() and not (runtime.GetAttendance() and runtime.GetAttendance().syncEnded))
+        Raider.UI.ComponentsAPI.SetButtonEnabled(controls.live,not testRaid and runtime and runtime.IsInRaid() and not (runtime.GetAttendance() and runtime.GetAttendance().syncEnded))
     end
 end
 
 function RaidManagement.ShowReadyState(page, lootMasterMode)
     if lootMasterMode and page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
-    if Raider.UI.Components.IsClassicSkin() and not lootMasterMode then page.classicToolbar:Show() else page.classicToolbar:Hide() end
+    if Raider.UI.ComponentsAPI.IsClassicSkin() and not lootMasterMode then page.classicToolbar:Show() else page.classicToolbar:Hide() end
     page.classicSummary:Hide()
     controls.mode:Show(); controls.scan:Hide(); controls.live:Hide()
     controls.testRaid:Hide()
@@ -1500,8 +1500,8 @@ function RaidManagement.ShowReadyState(page, lootMasterMode)
         page.lmConfigToggle:Show()
         if page.lmConfigOpen then page.lmConfigPanel:Show() end
         controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.raidLeaderTools:Hide(); controls.lootMasterTools:Hide(); controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.scan:Hide(); controls.resetLoot:Hide(); controls.live:Hide()
-        controls.mode:ClearAllPoints(); controls.mode:SetPoint("TOPRIGHT", page, "TOPRIGHT", -6, -8); controls.mode:SetWidth(18); controls.mode:SetHeight(18); Raider.UI.Components.SetWindowButtonAction(controls.mode, "close"); controls.mode:Show()
-        controls.minimize:ClearAllPoints(); controls.minimize:SetPoint("RIGHT", controls.mode, "LEFT", -4, 0); controls.minimize:SetWidth(18); controls.minimize:SetHeight(18); controls.minimize:Show(); Raider.UI.Components.SetWindowButtonAction(controls.minimize, "minimize")
+        controls.mode:ClearAllPoints(); controls.mode:SetPoint("TOPRIGHT", page, "TOPRIGHT", -6, -8); controls.mode:SetWidth(18); controls.mode:SetHeight(18); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.mode, "close"); controls.mode:Show()
+        controls.minimize:ClearAllPoints(); controls.minimize:SetPoint("RIGHT", controls.mode, "LEFT", -4, 0); controls.minimize:SetWidth(18); controls.minimize:SetHeight(18); controls.minimize:Show(); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.minimize, "minimize")
         controls.classButton:Hide(); controls.rankButton:Hide(); controls.classPanel:Hide(); controls.rankPanel:Hide()
     else
         controls.resetFilters:Show(); controls.raidLeaderTools:Show(); controls.lootMasterTools:Show(); controls.addStatistics:Hide(); controls.export:Show(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Show()
@@ -1514,15 +1514,15 @@ end
 
 function RaidManagement.UpdateViewSelector(page, lootMasterMode)
     if lootMasterMode then return end
-    if Raider.UI.Components.IsClassicSkin() then
+    if Raider.UI.ComponentsAPI.IsClassicSkin() then
         page.viewButton:Hide()
         page.classicListButton:Show(); page.classicGroupButton:Show()
         if page.raidView == "groups" then page.classicTwoButton:Show(); page.classicFourButton:Show()
         else page.classicTwoButton:Hide(); page.classicFourButton:Hide() end
-        Raider.UI.Components.SetClassicButtonSelected(page.classicListButton, page.raidView == "list")
-        Raider.UI.Components.SetClassicButtonSelected(page.classicGroupButton, page.raidView == "groups")
-        Raider.UI.Components.SetClassicButtonSelected(page.classicTwoButton, page.raidView == "groups" and tonumber(BootyRaiderDB.raidGroupColumns) == 2)
-        Raider.UI.Components.SetClassicButtonSelected(page.classicFourButton, page.raidView == "groups" and tonumber(BootyRaiderDB.raidGroupColumns) == 4)
+        Raider.UI.ComponentsAPI.SetClassicButtonSelected(page.classicListButton, page.raidView == "list")
+        Raider.UI.ComponentsAPI.SetClassicButtonSelected(page.classicGroupButton, page.raidView == "groups")
+        Raider.UI.ComponentsAPI.SetClassicButtonSelected(page.classicTwoButton, page.raidView == "groups" and tonumber(BootyRaiderDB.raidGroupColumns) == 2)
+        Raider.UI.ComponentsAPI.SetClassicButtonSelected(page.classicFourButton, page.raidView == "groups" and tonumber(BootyRaiderDB.raidGroupColumns) == 4)
         RaidManagement.LayoutActions(page)
         return
     end
@@ -1570,7 +1570,7 @@ function RaidManagement.LayoutSoftReserveWarnings(page, lootMasterMode, side, is
         card.docked = visible[index] and (card.userMinimized or (side and PageSpan(page) < 620 and not card.forceExpanded)) or false
         if card.docked then dockCount = dockCount + 1 end
         if card.classicHeader then
-            if card.classicHeader.minimize then Raider.UI.Components.SetWindowButtonAction(card.classicHeader.minimize, card.docked and "maximize" or "minimize") end
+            if card.classicHeader.minimize then Raider.UI.ComponentsAPI.SetWindowButtonAction(card.classicHeader.minimize, card.docked and "maximize" or "minimize") end
             if card.classicHeader.divider then
                 if card.docked then card.classicHeader.divider:Hide() else card.classicHeader.divider:Show() end
             end
@@ -1641,8 +1641,8 @@ function RaidManagement.LayoutSoftReserveWarnings(page, lootMasterMode, side, is
         for index = 1, 3 do
             local card = cards[index]
             for _, button in ipairs({card.fix, card.info, card.ping}) do
-                Raider.UI.Components.FitButtonLabel(button, math.max(1, button:GetWidth() - 28))
-                Raider.UI.Components.SetButtonLabelInsets(button, 23, 5)
+                Raider.UI.ComponentsAPI.FitButtonLabel(button, math.max(1, button:GetWidth() - 28))
+                Raider.UI.ComponentsAPI.SetButtonLabelInsets(button, 23, 5)
             end
         end
         return width, page.classicWarningBottom
@@ -1673,7 +1673,7 @@ function RaidManagement.ShowGroupView(page, rows, issues)
     if page.filterToolbar then page.filterToolbar:Hide() end
     RaidManagement.HideListTable(page, rows)
     page.groupFrame:ClearAllPoints()
-    if Raider.UI.Components.IsClassicSkin() then
+    if Raider.UI.ComponentsAPI.IsClassicSkin() then
         local warningWidth = RaidManagement.LayoutSoftReserveWarnings(page, false, true, issues)
         if not page.softReserveWarning:IsShown() and not page.missingSoftReserveWarning:IsShown() and not page.invalidSoftReserveWarning:IsShown() then warningWidth = 0 end
         -- 2px warning inset + 7.5px outer clearance (4px window + 1.5px page + 2px warning) + 20px scrollbar/gap.
@@ -1688,9 +1688,9 @@ function RaidManagement.ShowGroupView(page, rows, issues)
         page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -72); page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -24, 5)
     end
     page.bootyGroupLayout = true
-    page.bootyGroupLeft = Raider.UI.Components.IsClassicSkin() and 10 or 6
-    page.bootyGroupTop = Raider.UI.Components.IsClassicSkin() and (-100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0)) or -72
-    page.bootyGroupBottom = Raider.UI.Components.IsClassicSkin() and 4 or 5
+    page.bootyGroupLeft = Raider.UI.ComponentsAPI.IsClassicSkin() and 10 or 6
+    page.bootyGroupTop = Raider.UI.ComponentsAPI.IsClassicSkin() and (-100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0)) or -72
+    page.bootyGroupBottom = Raider.UI.ComponentsAPI.IsClassicSkin() and 4 or 5
     page.groupFrame:Show(); if page.listScrollBar then page.listScrollBar:Hide() end
     page.refreshGroupView()
 end
@@ -1742,10 +1742,10 @@ function RaidManagement.RefreshListView(page, rows, members, selectedName, sortK
     local rowStartY, tableLeft, tableWidth = RaidManagement.LayoutListHeaders(page, page.listHeaderUI.buttons, sortKey, lootMasterMode, settings.raidListRowWidth, table.getn(members), selectedName)
     local warningHeight = 0
     local scrollFrame = page.listScrollFrame
-    local listBottom = lootMasterMode and 1.5 or (Raider.UI.Components.IsClassicSkin() and 4 or 11)
+    local listBottom = lootMasterMode and 1.5 or (Raider.UI.ComponentsAPI.IsClassicSkin() and 4 or 11)
     scrollFrame:ClearAllPoints(); scrollFrame:SetPoint("TOPLEFT", page, "TOPLEFT", tableLeft, rowStartY); scrollFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMLEFT", tableLeft + tableWidth, listBottom + warningHeight)
     if page.listScrollBar then
-        local scrollBarBottom = lootMasterMode and (listBottom + 12) or (Raider.UI.Components.IsClassicSkin() and 16 or listBottom)
+        local scrollBarBottom = lootMasterMode and (listBottom + 12) or (Raider.UI.ComponentsAPI.IsClassicSkin() and 16 or listBottom)
         page.listScrollBar:ClearAllPoints(); page.listScrollBar:SetWidth(16); page.listScrollBar:SetPoint("TOPLEFT", page, "TOPLEFT", tableLeft + tableWidth + 4, rowStartY); page.listScrollBar:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", tableLeft + tableWidth + 4, scrollBarBottom + warningHeight)
     end
     local rowStep = lootMasterMode and 21 or ((tonumber(settings.raidListRowHeight) or 20) + 1)
@@ -1820,7 +1820,7 @@ local groupHoverArtwork = {path="Interface\\RaidFrame\\UI-RaidFrame-GroupButton"
 local groupOutlineArtwork = {path="Interface\\RaidFrame\\UI-RaidFrame-GroupOutline", width=170, height=80, inset=4, coords={0,0.6640625,0,0.625}}
 
 function RaidManagement.ApplyGroupViewBackground(host, settings, nativeBackground)
-    local UI = Raider.UI.Components
+    local UI = Raider.UI.ComponentsAPI
     local color = settings.raidGroupViewBackgroundColor or settings.raidGroupBackgroundColor
     if settings.raidGroupViewBackgroundTexture == "game" then
         -- The stock Friends artwork already owns the native stone background.
@@ -1835,7 +1835,7 @@ function RaidManagement.ApplyGroupTileAppearance(panel, header, height, settings
     local text, background, border = settings.raidGroupHeaderTextColor, settings.raidGroupHeaderBackgroundColor, settings.raidGroupBorderColor
     local hoverText = settings.raidGroupHeaderHoverTextColor or text
     header:SetTextColor(unpack(panel.headerHovered and hoverText or text))
-    local UI = Raider.UI.Components
+    local UI = Raider.UI.ComponentsAPI
     UI.SetInsetBorder(panel, false)
     -- This stock image contains all five empty slots, including their native
     -- transparent centers. A nine-slice outline discards those authored rows.
@@ -1870,7 +1870,7 @@ function RaidManagement.ApplyGroupTileAppearance(panel, header, height, settings
 end
 
 local function SetGroupSlotHover(slot, settings, hovered)
-    local UI = Raider.UI.Components
+    local UI = Raider.UI.ComponentsAPI
     if settings.raidGroupMemberTexture == "game" then
         if slot.bootyProjectOutline then slot.bootyProjectOutline:Hide() end
         UI.SetAtlasHighlight(slot, hovered and settings.raidGroupShowHoverBorder, groupHoverArtwork, settings.raidGroupHoverBorderSize, settings.raidGroupHoverBorderColor)
@@ -1883,16 +1883,16 @@ local function SetGroupSlotHover(slot, settings, hovered)
 end
 
 local function ApplyGroupSlotAppearance(slot, settings)
-    local UI=Raider.UI.Components
+    local UI=Raider.UI.ComponentsAPI
     local stockEmpty=not slot.hasMember and settings.raidGroupEmptySlotTexture=="game"
     local style=slot.hasMember and settings.raidGroupMemberTexture=="game" and groupMemberArtwork or nil
     if slot.bootyTransparentSurface~=stockEmpty then UI.SetSurfaceTransparent(slot,stockEmpty) end
     UI.SetAtlasSurface(slot,style)
     if stockEmpty or style then
-        slot.topEdge:Hide();slot.bottomEdge:Hide();Raider.UI.Components.SetInsetBorder(slot, false)
+        slot.topEdge:Hide();slot.bottomEdge:Hide();Raider.UI.ComponentsAPI.SetInsetBorder(slot, false)
         if stockEmpty and slot.bootyRowAlpha~=0 then UI.SetRowColor(slot,settings.raidGroupBackgroundColor,0) end
     else
-        slot.topEdge:Show();slot.bottomEdge:Show();Raider.UI.Components.SetInsetBorder(slot, true)
+        slot.topEdge:Show();slot.bottomEdge:Show();Raider.UI.ComponentsAPI.SetInsetBorder(slot, true)
         UI.SetAlternatingRowColor(slot,settings.raidGroupBackgroundColor,slot.slotIndex,settings.raidGroupOddLightness)
         if slot.bootyRaidHovered then UI.SetRowColor(slot,settings.raidGroupHoverColor,0.98) end
     end
@@ -2032,7 +2032,7 @@ local function NativeClassWidth(page, label)
     if widths[text] then return widths[text] end
     local measure = page.nativeClassMeasure
     if not measure then
-        measure = Raider.UI.Components.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
+        measure = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
         measure:SetWidth(0);measure:Hide();page.nativeClassMeasure = measure
     end
     measure:SetFont(font, size, flags);measure:SetText(text)
@@ -2069,7 +2069,7 @@ function RaidManagement.FitListHeaders(page, headerButtons, lootMasterMode)
         for _,column in ipairs(page.listColumns) do
             local label=column.button.label
             label:SetFont(page.bootyHeaderFont,page.bootyHeaderBaseSize,page.bootyHeaderFlags)
-            label:SetTextColor(unpack(Raider.UI.Components.TextColors.gold))
+            label:SetTextColor(unpack(Raider.UI.ComponentsAPI.TextColors.gold))
             label:SetWidth(math.max(1,column.button:GetWidth()-3));label:SetHeight(page.bootyHeaderBaseSize+3)
         end
         return
@@ -2098,7 +2098,7 @@ function RaidManagement.FitListHeaders(page, headerButtons, lootMasterMode)
 end
 
 function RaidManagement.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, configuredRowWidth, memberCount, selectedName)
-    local submenuOffset = not lootMasterMode and ((page.classicSearchOffset or 0) + (Raider.UI.Components.IsClassicSkin() and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0) + (page.classicToolbarOffset or 0)) or 0)) or 0
+    local submenuOffset = not lootMasterMode and ((page.classicSearchOffset or 0) + (Raider.UI.ComponentsAPI.IsClassicSkin() and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0) + (page.classicToolbarOffset or 0)) or 0)) or 0
     local filterOffset = not lootMasterMode and BootyRaiderDB.raidListShowFilters == false and BootyRaiderDB.raidListShowSearch == false and 34 or 0
     local headerY = lootMasterMode and -29 or -134 - submenuOffset + filterOffset
     local rowStartY = lootMasterMode and -46 or -156 - submenuOffset + filterOffset
@@ -2129,7 +2129,7 @@ function RaidManagement.LayoutListHeaders(page, headerButtons, sortKey, lootMast
 
     local tableLeft = lootMasterMode and 1.5 or 6
     local pageWidth, pageHeight = PageSpan(page)
-    local classic = Raider.UI.Components.IsClassicSkin()
+    local classic = Raider.UI.ComponentsAPI.IsClassicSkin()
     local rowStep = lootMasterMode and 21 or ((tonumber(BootyRaiderDB.raidListRowHeight) or 20) + 1)
     local bottom = lootMasterMode and 1.5 or (classic and 4 or 11)
     local bodyHeight = math.max(1, pageHeight + rowStartY - bottom)
@@ -2140,7 +2140,7 @@ function RaidManagement.LayoutListHeaders(page, headerButtons, sortKey, lootMast
         page.bootyListMeasuredHeight = page.bootyListMeasuredHeight + RaidManagement.LootMasterExpandedHeight(bodyHeight, count) - rowStep
     end
     local fullWidth = math.max(1, pageWidth - tableLeft - (lootMasterMode and 3 or 4))
-    local resolvedWidth, _, overflow = Raider.UI.Components.ResolveScrollLayout(fullWidth, bodyHeight, 20, RaidManagement.MeasureListHeight, page)
+    local resolvedWidth, _, overflow = Raider.UI.ComponentsAPI.ResolveScrollLayout(fullWidth, bodyHeight, 20, RaidManagement.MeasureListHeight, page)
     page.bootyListScrollGutter = overflow and 20 or 0
     local tableRight = tableLeft + resolvedWidth
     local availableWidth = math.max(1, tableRight - tableLeft)
@@ -2282,13 +2282,13 @@ function RaidManagement.UpdateConvertRaidButton(page, lootMasterMode)
     if lootMasterMode or Raider.Services.Raid.IsInRaid() or page.syncHistoryControls and page.syncHistoryControls.historyToolbar and page.syncHistoryControls.historyToolbar:IsShown() then button:Hide(); return end
     button:ClearAllPoints();button:SetPoint("RIGHT",page.raidSyncButton and page.raidSyncButton:IsShown() and page.raidSyncButton or page.raidInfoButton,"LEFT",-6,0)
     button:Show()
-    Raider.UI.Components.SetButtonEnabled(button, Raider.Services.Raid.CanConvertPartyToRaid())
+    Raider.UI.ComponentsAPI.SetButtonEnabled(button, Raider.Services.Raid.CanConvertPartyToRaid())
 end
 
 function RaidManagement.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten)
     if row.bootyProjectOutline then
         local settings = BootyRaiderDB
-        Raider.UI.Components.SetProjectButtonOutline(row, row.bootyRaidHovered and settings.raidListShowHoverBorder, settings.raidListHoverBorderSize, settings.raidListHoverBorderColor)
+        Raider.UI.ComponentsAPI.SetProjectButtonOutline(row, row.bootyRaidHovered and settings.raidListShowHoverBorder, settings.raidListHoverBorderSize, settings.raidListHoverBorderColor)
     end
     row.name:SetText(shorten(member.name, 22))
     local memberRank = page.currentRaidRoles and (page.currentRaidRoles[string.lower(member.name or "")] or 0) or tonumber(member.raidRank) or 0
@@ -2317,7 +2317,7 @@ function RaidManagement.BindListMember(page, row, member, lootMethod, raidLootMa
     local itemId = member.srItemIds and member.srItemIds[1]
     local numericId = tonumber(itemId)
     row.srHit.labelPrefix = member.srException and "* " or ""
-    row.sr:SetText(itemId and (row.srHit.labelPrefix .. (numericId and Raider.UI.Components.GetItemLabel(numericId) or itemId)) or member.srOptOut and "No Soft Reserve" or "")
+    row.sr:SetText(itemId and (row.srHit.labelPrefix .. (numericId and Raider.UI.ComponentsAPI.GetItemLabel(numericId) or itemId)) or member.srOptOut and "No Soft Reserve" or "")
     row.srHit.itemId, row.srHit.itemName = numericId, itemId and Raider.Services.ItemReference.Name(itemId)
     local srTexture = numericId and BootyLib.Core.Compatibility.ItemIcon(numericId) or nil
     if srTexture then row.srIcon:SetTexture(srTexture); row.srIcon:Show() else row.srIcon:Hide() end
@@ -2339,7 +2339,7 @@ function RaidManagement.BindListMember(page, row, member, lootMethod, raidLootMa
     if member.online and BootyRaiderDB.raidClassColors then
         local classKey = string.upper(member.classFile or "")
         local className = string.upper(member.class or "")
-        local classColor = (RAID_CLASS_COLORS and (RAID_CLASS_COLORS[classKey] or RAID_CLASS_COLORS[className])) or Raider.UI.Components.Theme.classColors[classKey] or Raider.UI.Components.Theme.classColors[className]
+        local classColor = (RAID_CLASS_COLORS and (RAID_CLASS_COLORS[classKey] or RAID_CLASS_COLORS[className])) or Raider.UI.ComponentsAPI.Theme.classColors[classKey] or Raider.UI.ComponentsAPI.Theme.classColors[className]
         if classColor then
             row.name:SetTextColor(classColor.r * shade, classColor.g * shade, classColor.b * shade)
             row.class:SetTextColor(classColor.r * shade, classColor.g * shade, classColor.b * shade)
@@ -2365,9 +2365,9 @@ function RaidManagement.ExpandListRow(row, member, lootMasterMode, requestedHeig
     local expandedHeight = requestedHeight or (lootMasterMode and 171 or 195)
     row:SetHeight(expandedHeight)
     local pressedColor = BootyRaiderDB.raidListPressedColor
-    Raider.UI.Components.SetRowColor(row, pressedColor, 0.98)
-    Raider.UI.Components.SetInsetBorder(row, true, true)
-    Raider.UI.Components.SetClassicRowShade(row, false, false, true)
+    Raider.UI.ComponentsAPI.SetRowColor(row, pressedColor, 0.98)
+    Raider.UI.ComponentsAPI.SetInsetBorder(row, true, true)
+    Raider.UI.ComponentsAPI.SetClassicRowShade(row, false, false, true)
     row.lootPanel:Show()
     row.presence[1].value:SetText(member.joinedAt and date("%Y-%m-%d %H:%M:%S",member.joinedAt) or "Not recorded")
     row.presence[2].value:SetText(member.leftAt and date("%Y-%m-%d %H:%M:%S",member.leftAt) or "Still in raid")
@@ -2393,7 +2393,7 @@ function RaidManagement.ExpandListRow(row, member, lootMasterMode, requestedHeig
             if realName and realName~=item.name then item.name=realName;Raider.Services.Raid.LootDisplayChanged(member.loot,item) end
             if realLink then item.link = realLink end; if refreshedTexture then item.icon = refreshedTexture end
             lootRow.icon:SetTexture(item.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-            lootRow.name:SetText((itemId and Raider.UI.Components.GetItemLabel(itemId) or (item.name or "Unknown item")) .. ((tonumber(item.count) or 1) > 1 and (" x " .. item.count) or ""))
+            lootRow.name:SetText((itemId and Raider.UI.ComponentsAPI.GetItemLabel(itemId) or (item.name or "Unknown item")) .. ((tonumber(item.count) or 1) > 1 and (" x " .. item.count) or ""))
             lootRow.hit.itemId = itemId; lootRow.hit.itemName = item.name; lootRow.hit.itemLink = item.link; lootRow.hit.itemCount = item.count; lootRow.hit.rollHistory = item.rollHistory; lootRow.hit.labelSuffix = (tonumber(item.count) or 1) > 1 and (" x " .. item.count) or ""; lootRow.hit:Show(); lootRow.icon:Show(); lootRow.name:Show()
         else
             lootRow.hit.itemId = nil; lootRow.hit.itemName = nil; lootRow.hit.itemLink = nil; lootRow.hit.itemCount = nil; lootRow.hit.rollHistory = nil; lootRow.hit.labelSuffix = nil; lootRow.hit:Hide(); lootRow.icon:Hide(); lootRow.name:Hide()
@@ -2414,9 +2414,9 @@ end
 function RaidManagement.CollapseListRow(row, visibleIndex, lootMasterMode, rowStep)
     row:SetHeight(lootMasterMode and 20 or (tonumber(BootyRaiderDB.raidListRowHeight) or 20))
     local background = BootyRaiderDB.raidListBackgroundColor
-    Raider.UI.Components.SetAlternatingRowColor(row, background, visibleIndex, BootyRaiderDB.raidListOddLightness)
-    Raider.UI.Components.SetInsetBorder(row, false)
-    Raider.UI.Components.SetClassicRowShade(row, math.mod(visibleIndex, 2) == 0, false)
+    Raider.UI.ComponentsAPI.SetAlternatingRowColor(row, background, visibleIndex, BootyRaiderDB.raidListOddLightness)
+    Raider.UI.ComponentsAPI.SetInsetBorder(row, false)
+    Raider.UI.ComponentsAPI.SetClassicRowShade(row, math.mod(visibleIndex, 2) == 0, false)
     row.lootPanel:Hide()
     return rowStep
 end
@@ -2500,14 +2500,14 @@ local function OnGroupSlotMouseDown()
     local page = this.groupPage
     if page.canManageGroups and not page.canManageGroups() then return end
     local settings = GroupSettings(page)
-    local pressed = settings.raidGroupPressedColor; Raider.UI.Components.SetRowColor(this, pressed, 0.98)
+    local pressed = settings.raidGroupPressedColor; Raider.UI.ComponentsAPI.SetRowColor(this, pressed, 0.98)
     Raider.dragRaidIndex = this.raidIndex; Raider.raidDropSlot = this; Raider.raidDragStarted = nil
     local cursorX, cursorY = GetCursorPosition(); local uiScale = UIParent:GetEffectiveScale() or 1
     cursorX = cursorX / uiScale; cursorY = cursorY / uiScale
     page.dragOffsetX = cursorX - (this:GetLeft() or cursorX); page.dragOffsetY = cursorY - (this:GetBottom() or cursorY)
     local ghost = page.dragGhost
     ghost:SetWidth(this:GetWidth()); ghost:SetHeight(this:GetHeight())
-    local background = settings.raidGroupBackgroundColor; Raider.UI.Components.SetRowColor(ghost, background, 0.98)
+    local background = settings.raidGroupBackgroundColor; Raider.UI.ComponentsAPI.SetRowColor(ghost, background, 0.98)
     ghost.name:SetText(this.name:GetText()); ghost.level:SetText(this.level:GetText()); ghost.class:SetText(this.class:GetText())
     ghost.name:SetFont(this.name:GetFont()); ghost.level:SetFont(this.level:GetFont()); ghost.class:SetFont(this.class:GetFont()); ghost.offline:SetFont(this.offline:GetFont())
     local r, g, b = this.name:GetTextColor(); ghost.name:SetTextColor(r, g, b)
@@ -2539,7 +2539,7 @@ end
 
 local function OnGroupSlotMouseUp()
     local page = this.groupPage
-    local hover = GroupSettings(page).raidGroupHoverColor; Raider.UI.Components.SetRowColor(this, hover, 0.98)
+    local hover = GroupSettings(page).raidGroupHoverColor; Raider.UI.ComponentsAPI.SetRowColor(this, hover, 0.98)
     if arg1 == "LeftButton" and Raider.dragRaidIndex and not Raider.raidDragStarted then
         Raider.dragRaidIndex = nil; Raider.raidDropSlot = nil; page.dragGhost:SetScript("OnUpdate", nil); page.dragGhost:Hide()
     end
@@ -2572,7 +2572,7 @@ local function OnGroupSlotDragStop()
     Raider.dragRaidIndex = nil; Raider.raidDropSlot = nil; Raider.raidDragStarted = nil
     page.dragGhost:SetScript("OnUpdate", nil); page.dragGhost:Hide()
     local settings = GroupSettings(page)
-    Raider.UI.Components.SetAlternatingRowColor(this, settings.raidGroupBackgroundColor, this.slotIndex, settings.raidGroupOddLightness)
+    Raider.UI.ComponentsAPI.SetAlternatingRowColor(this, settings.raidGroupBackgroundColor, this.slotIndex, settings.raidGroupOddLightness)
     if not target and type(MouseIsOver) == "function" then
         for group = 1, 8 do
             if MouseIsOver(page.groupPanels[group]) then
@@ -2602,21 +2602,21 @@ local function OnGroupSlotDragStop()
 end
 
 local function OnGroupSlotEnter()
-    if Raider.UI.Components.IsClassicSkin() then Raider.UI.Components.SetClassicRowShade(this, math.mod(this.slotIndex or 1, 2) == 0, true) end
+    if Raider.UI.ComponentsAPI.IsClassicSkin() then Raider.UI.ComponentsAPI.SetClassicRowShade(this, math.mod(this.slotIndex or 1, 2) == 0, true) end
     local settings = GroupSettings(this.groupPage)
     this.bootyRaidHovered = true
     SetGroupSlotHover(this, settings, true)
-    local color = settings.raidGroupHoverColor; Raider.UI.Components.SetRowColor(this, color, this.bootyTransparentSurface and 0 or 0.98)
+    local color = settings.raidGroupHoverColor; Raider.UI.ComponentsAPI.SetRowColor(this, color, this.bootyTransparentSurface and 0 or 0.98)
     if Raider.dragRaidIndex then Raider.raidDropSlot = this end
 end
 
 local function OnGroupSlotLeave()
     this.bootyRaidHovered = nil
     SetGroupSlotHover(this, GroupSettings(this.groupPage), false)
-    if Raider.UI.Components.IsClassicSkin() then Raider.UI.Components.SetClassicRowShade(this, math.mod(this.slotIndex or 1, 2) == 0, false) end
+    if Raider.UI.ComponentsAPI.IsClassicSkin() then Raider.UI.ComponentsAPI.SetClassicRowShade(this, math.mod(this.slotIndex or 1, 2) == 0, false) end
     local settings = GroupSettings(this.groupPage)
-    if this.bootyTransparentSurface then Raider.UI.Components.SetRowColor(this, settings.raidGroupBackgroundColor, 0)
-    else Raider.UI.Components.SetAlternatingRowColor(this, settings.raidGroupBackgroundColor, this.slotIndex, settings.raidGroupOddLightness) end
+    if this.bootyTransparentSurface then Raider.UI.ComponentsAPI.SetRowColor(this, settings.raidGroupBackgroundColor, 0)
+    else Raider.UI.ComponentsAPI.SetAlternatingRowColor(this, settings.raidGroupBackgroundColor, this.slotIndex, settings.raidGroupOddLightness) end
     if Raider.raidDropSlot == this then Raider.raidDropSlot = nil end
 end
 
@@ -2658,7 +2658,7 @@ function RaidManagement.ResolveGroupViewport(page)
     width, height = math.max(1, width), math.max(1, height)
     page.bootyGroupHeight = height
     local overflow, maximum, measuredHeight
-    width, measuredHeight, overflow, maximum = Raider.UI.Components.ResolveScrollLayout(width, height, 20, RaidManagement.MeasureGroupHeight, page)
+    width, measuredHeight, overflow, maximum = Raider.UI.ComponentsAPI.ResolveScrollLayout(width, height, 20, RaidManagement.MeasureGroupHeight, page)
     page.bootyGroupScrollGutter = overflow and 20 or 0
     if page.bootyGroupLayout then
         page.groupFrame:ClearAllPoints()
@@ -2713,7 +2713,7 @@ function RaidManagement.RefreshGroupView(page)
     local yOffset = 0
     page.groupCanvas:SetWidth(width); page.groupCanvas:SetHeight(geometry.canvasHeight)
     if compact and page.groupFrame.UpdateScrollChildRect then page.groupFrame:UpdateScrollChildRect() end
-    Raider.UI.Components.ApplyScrollRange(page.groupFrame, page.groupScrollBar, maximum)
+    Raider.UI.ComponentsAPI.ApplyScrollRange(page.groupFrame, page.groupScrollBar, maximum)
     local groupIndex, slotIndex
     local visibleIndex = 0
     for groupIndex = 1, 8 do
@@ -2743,7 +2743,7 @@ function RaidManagement.RefreshGroupView(page)
         local headerInset = 0
         header:ClearAllPoints(); header:SetPoint("TOPLEFT", panel, "TOPLEFT", headerInset, 0); header:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -headerInset, 0)
         header.bootyFitFontSize = headerTextSize
-        Raider.UI.Components.FitButtonLabel(header, math.max(1, panelWidth - headerInset * 2)); header:SetJustifyH("CENTER")
+        Raider.UI.ComponentsAPI.FitButtonLabel(header, math.max(1, panelWidth - headerInset * 2)); header:SetJustifyH("CENTER")
         if header.SetWordWrap then header:SetWordWrap(false) end
         header:SetHeight(math.max(1, headerHeight)); header:SetJustifyV("MIDDLE")
         panel.headerHit:ClearAllPoints(); panel.headerHit:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, 0); panel.headerHit:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 0, 0); panel.headerHit:SetHeight(math.max(1, headerHeight))
@@ -2759,7 +2759,7 @@ function RaidManagement.RefreshGroupView(page)
             slot.bootyGroupWidth = slotWidth
             if visible then slot:Show() else slot:Hide() end
             if page.getGroupSettings then
-                slot.empty.bootyFitFontSize = tileTextSize; Raider.UI.Components.FitButtonLabel(slot.empty, math.max(1, panelWidth - groupInset * 2 - 4)); slot.empty:SetJustifyH("CENTER")
+                slot.empty.bootyFitFontSize = tileTextSize; Raider.UI.ComponentsAPI.FitButtonLabel(slot.empty, math.max(1, panelWidth - groupInset * 2 - 4)); slot.empty:SetJustifyH("CENTER")
             end
             slot.empty:SetTextColor(textColor[1] * 0.55, textColor[2] * 0.55, textColor[3] * 0.55); slot.offline:SetTextColor(textColor[1] * 0.55, textColor[2] * 0.55, textColor[3] * 0.55)
             if settings.raidGroupFontStyle == "game" and GameFontDarkGraySmall and GameFontDarkGraySmall.GetTextColor then slot.empty:SetTextColor(GameFontDarkGraySmall:GetTextColor()) end
@@ -2860,7 +2860,7 @@ function RaidManagement.RefreshGroupView(page)
             slot.offline:SetTextColor(baseR * shade, baseG * shade, baseB * shade)
             slot.crown:SetAlpha(online and 1 or 0.55); slot.lootMasterIcon:SetAlpha(online and 1 or 0.55)
             local classKey = string.upper(classFile or class or "")
-            local color = (RAID_CLASS_COLORS and RAID_CLASS_COLORS[classKey]) or Raider.UI.Components.Theme.classColors[classKey]
+            local color = (RAID_CLASS_COLORS and RAID_CLASS_COLORS[classKey]) or Raider.UI.ComponentsAPI.Theme.classColors[classKey]
             if online and settings.raidGroupClassColors and color then slot.name:SetTextColor(color.r, color.g, color.b); slot.class:SetTextColor(color.r, color.g, color.b) end
         end
     end
@@ -2870,28 +2870,28 @@ function RaidManagement.RefreshGroupView(page)
 end
 
 function RaidManagement.CreateDragGhost(page)
-    local ghost = Raider.UI.Components.CreateContainer(nil, UIParent)
+    local ghost = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
     ghost:SetWidth(300); ghost:SetHeight(20); ghost:EnableMouse(false)
-    Raider.UI.Components.ApplyInsetSurface(ghost, "dragPreview")
-    ghost.topEdge = Raider.UI.Components.CreateTexture(ghost, nil, "BORDER")
+    Raider.UI.ComponentsAPI.ApplyInsetSurface(ghost, "dragPreview")
+    ghost.topEdge = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "BORDER")
     ghost.topEdge:SetPoint("TOPLEFT", ghost, "TOPLEFT", 3, -2); ghost.topEdge:SetPoint("TOPRIGHT", ghost, "TOPRIGHT", -3, -2); ghost.topEdge:SetHeight(1); ghost.topEdge:SetTexture(0.42, 0.42, 0.42, 0.8)
-    ghost.bottomEdge = Raider.UI.Components.CreateTexture(ghost, nil, "BORDER")
+    ghost.bottomEdge = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "BORDER")
     ghost.bottomEdge:SetPoint("BOTTOMLEFT", ghost, "BOTTOMLEFT", 3, 2); ghost.bottomEdge:SetPoint("BOTTOMRIGHT", ghost, "BOTTOMRIGHT", -3, 2); ghost.bottomEdge:SetHeight(1); ghost.bottomEdge:SetTexture(0, 0, 0, 1)
-    ghost.name = Raider.UI.Components.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
+    ghost.name = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
     ghost.name:SetPoint("LEFT", ghost, "LEFT", 6, 0); ghost.name:SetJustifyH("LEFT")
-    ghost.crown = Raider.UI.Components.CreateTexture(ghost, nil, "OVERLAY")
+    ghost.crown = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "OVERLAY")
     ghost.crown:SetPoint("LEFT", ghost, "LEFT", 5, 0); ghost.crown:SetWidth(13); ghost.crown:SetHeight(13); ghost.crown:Hide()
-    ghost.lootMasterIcon = Raider.UI.Components.CreateTexture(ghost, nil, "OVERLAY")
+    ghost.lootMasterIcon = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "OVERLAY")
     ghost.lootMasterIcon:SetPoint("LEFT", ghost, "LEFT", 5, 0); ghost.lootMasterIcon:SetWidth(13); ghost.lootMasterIcon:SetHeight(13); ghost.lootMasterIcon:SetTexture("Interface\\GroupFrame\\UI-Group-MasterLooter"); ghost.lootMasterIcon:Hide()
-    ghost.level = Raider.UI.Components.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
+    ghost.level = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
     ghost.level:SetPoint("RIGHT", ghost, "RIGHT", -76, 0); ghost.level:SetJustifyH("RIGHT")
-    ghost.class = Raider.UI.Components.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
+    ghost.class = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
     ghost.class:SetPoint("RIGHT", ghost, "RIGHT", -6, 0); ghost.class:SetWidth(64); ghost.class:SetJustifyH("RIGHT")
-    ghost.offline = Raider.UI.Components.CreateLabel(ghost, nil, "OVERLAY", "GameFontDisableSmall")
+    ghost.offline = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontDisableSmall")
     ghost.offline:SetPoint("RIGHT", ghost, "RIGHT", -6, 0); ghost.offline:SetWidth(42); ghost.offline:SetJustifyH("RIGHT"); ghost.offline:SetText("Offline"); ghost.offline:Hide(); ghost:Hide()
     page.dragGhost = ghost
     page.updateDragGhost = function() RaidManagement.UpdateDragGhost(page) end
-    local stack = Raider.UI.Components.WindowStack
+    local stack = Raider.UI.ComponentsAPI.WindowStack
     if stack then
         if stack.GetWindow(page) then stack.Attach(ghost, page, 100)
         else stack.Register(ghost, {owner = page, kind = "popup"}) end
@@ -2905,33 +2905,33 @@ function RaidManagement.CreateGroupGrid(page)
     page.groupVacantSlots = { {}, {}, {}, {}, {}, {}, {}, {} }
     local groupIndex
     for groupIndex = 1, 8 do
-        local panel = Raider.UI.Components.CreateContainer(nil, page.groupCanvas)
-        Raider.UI.Components.SetSurfaceTransparent(panel, true)
-        panel.headerBackground = Raider.UI.Components.CreateTexture(panel, nil, "BACKGROUND")
+        local panel = Raider.UI.ComponentsAPI.CreateContainer(nil, page.groupCanvas)
+        Raider.UI.ComponentsAPI.SetSurfaceTransparent(panel, true)
+        panel.headerBackground = Raider.UI.ComponentsAPI.CreateTexture(panel, nil, "BACKGROUND")
         panel.headerBackground:SetPoint("TOPLEFT", panel, "TOPLEFT", 3, -3)
         panel.headerBackground:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -3, -3)
         page.groupPanels[groupIndex] = panel
-        local header = Raider.UI.Components.CreateLabel(panel, nil, "OVERLAY", "GameFontNormalSmall")
+        local header = Raider.UI.ComponentsAPI.CreateLabel(panel, nil, "OVERLAY", "GameFontNormalSmall")
         header:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -4); header:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 0, -4)
         header:SetText("Group " .. groupIndex); header:SetJustifyH("CENTER"); page.groupHeaders[groupIndex] = header
-        panel.headerHit = Raider.UI.Components.CreateControl(nil, panel)
+        panel.headerHit = Raider.UI.ComponentsAPI.CreateControl(nil, panel)
         panel.headerHit.groupPage, panel.headerHit.groupPanel, panel.headerHit.groupLabel = page, panel, header
         panel.headerHit:SetScript("OnEnter", OnGroupHeaderEnter); panel.headerHit:SetScript("OnLeave", OnGroupHeaderLeave); panel.headerHit:SetScript("OnHide", OnGroupHeaderLeave)
         page.groupSlots[groupIndex] = {}
         local slotIndex
         for slotIndex = 1, 5 do
-            local slot = Raider.UI.Components.CreateControl(nil, page.groupCanvas)
+            local slot = Raider.UI.ComponentsAPI.CreateControl(nil, page.groupCanvas)
             slot:SetHeight(18)
-            Raider.UI.Components.ApplyInsetSurface(slot, "slot")
-            slot.topEdge = Raider.UI.Components.CreateTexture(slot, nil, "BORDER"); slot.topEdge:SetPoint("TOPLEFT", slot, "TOPLEFT", 3, -2); slot.topEdge:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -3, -2); slot.topEdge:SetHeight(1); slot.topEdge:SetTexture(0.42, 0.42, 0.42, 0.8)
-            slot.bottomEdge = Raider.UI.Components.CreateTexture(slot, nil, "BORDER"); slot.bottomEdge:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 3, 2); slot.bottomEdge:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -3, 2); slot.bottomEdge:SetHeight(1); slot.bottomEdge:SetTexture(0, 0, 0, 1)
-            slot.name = Raider.UI.Components.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.name:SetPoint("LEFT", slot, "LEFT", 6, 0); slot.name:SetJustifyH("LEFT")
-            slot.crown = Raider.UI.Components.CreateTexture(slot, nil, "OVERLAY"); slot.crown:SetPoint("LEFT", slot, "LEFT", 5, 0); slot.crown:SetWidth(13); slot.crown:SetHeight(13); slot.crown:Hide()
-            slot.lootMasterIcon = Raider.UI.Components.CreateTexture(slot, nil, "OVERLAY"); slot.lootMasterIcon:SetPoint("RIGHT", slot, "RIGHT", -4, 0); slot.lootMasterIcon:SetWidth(13); slot.lootMasterIcon:SetHeight(13); slot.lootMasterIcon:SetTexture("Interface\\GroupFrame\\UI-Group-MasterLooter"); slot.lootMasterIcon:Hide()
-            slot.level = Raider.UI.Components.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.level:SetPoint("RIGHT", slot, "RIGHT", -76, 0); slot.level:SetWidth(24); slot.level:SetJustifyH("RIGHT")
-            slot.class = Raider.UI.Components.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.class:SetPoint("RIGHT", slot, "RIGHT", -6, 0); slot.class:SetWidth(64); slot.class:SetJustifyH("RIGHT")
-            slot.empty = Raider.UI.Components.CreateLabel(slot, nil, "OVERLAY", "GameFontDisableSmall"); slot.empty:SetPoint("CENTER", slot, "CENTER", 0, 0); slot.empty:SetText("Empty")
-            slot.offline = Raider.UI.Components.CreateLabel(slot, nil, "OVERLAY", "GameFontDisableSmall"); slot.offline:SetPoint("RIGHT", slot, "RIGHT", -6, 0); slot.offline:SetWidth(42); slot.offline:SetJustifyH("RIGHT"); slot.offline:SetText("Offline"); slot.offline:Hide()
+            Raider.UI.ComponentsAPI.ApplyInsetSurface(slot, "slot")
+            slot.topEdge = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "BORDER"); slot.topEdge:SetPoint("TOPLEFT", slot, "TOPLEFT", 3, -2); slot.topEdge:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -3, -2); slot.topEdge:SetHeight(1); slot.topEdge:SetTexture(0.42, 0.42, 0.42, 0.8)
+            slot.bottomEdge = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "BORDER"); slot.bottomEdge:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 3, 2); slot.bottomEdge:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -3, 2); slot.bottomEdge:SetHeight(1); slot.bottomEdge:SetTexture(0, 0, 0, 1)
+            slot.name = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.name:SetPoint("LEFT", slot, "LEFT", 6, 0); slot.name:SetJustifyH("LEFT")
+            slot.crown = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "OVERLAY"); slot.crown:SetPoint("LEFT", slot, "LEFT", 5, 0); slot.crown:SetWidth(13); slot.crown:SetHeight(13); slot.crown:Hide()
+            slot.lootMasterIcon = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "OVERLAY"); slot.lootMasterIcon:SetPoint("RIGHT", slot, "RIGHT", -4, 0); slot.lootMasterIcon:SetWidth(13); slot.lootMasterIcon:SetHeight(13); slot.lootMasterIcon:SetTexture("Interface\\GroupFrame\\UI-Group-MasterLooter"); slot.lootMasterIcon:Hide()
+            slot.level = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.level:SetPoint("RIGHT", slot, "RIGHT", -76, 0); slot.level:SetWidth(24); slot.level:SetJustifyH("RIGHT")
+            slot.class = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.class:SetPoint("RIGHT", slot, "RIGHT", -6, 0); slot.class:SetWidth(64); slot.class:SetJustifyH("RIGHT")
+            slot.empty = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontDisableSmall"); slot.empty:SetPoint("CENTER", slot, "CENTER", 0, 0); slot.empty:SetText("Empty")
+            slot.offline = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontDisableSmall"); slot.offline:SetPoint("RIGHT", slot, "RIGHT", -6, 0); slot.offline:SetWidth(42); slot.offline:SetJustifyH("RIGHT"); slot.offline:SetText("Offline"); slot.offline:Hide()
             slot.targetGroup = groupIndex; slot.slotIndex = slotIndex; slot.displayedMember = {}; slot:RegisterForClicks("LeftButtonUp", "RightButtonUp"); slot:RegisterForDrag("LeftButton")
             RaidManagement.AttachGroupSlotHandlers(slot, page)
             page.groupSlots[groupIndex][slotIndex] = slot
@@ -2942,17 +2942,17 @@ end
 function RaidManagement.CreateMemberMenu(page, runAction, isIgnored)
     local ancestor=page
     while ancestor and ancestor~=UIParent do
-        Raider.UI.Components.InstallControlInput(ancestor)
+        Raider.UI.ComponentsAPI.InstallControlInput(ancestor)
         ancestor=ancestor:GetParent()
     end
-    local dismiss = Raider.UI.Components.CreateControl(nil, UIParent)
+    local dismiss = Raider.UI.ComponentsAPI.CreateControl(nil, UIParent)
     dismiss:SetAllPoints(UIParent); dismiss:EnableMouse(true);dismiss:RegisterForClicks("LeftButtonUp","RightButtonUp");dismiss:Hide()
     page.memberMenuDismiss = dismiss
 
-    local menu = Raider.UI.Components.CreateContainer(nil, UIParent)
+    local menu = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
     menu:SetWidth(132); menu:SetHeight(168);menu:EnableMouse(true)
-    Raider.UI.Components.Window.ApplyPanelSurface(menu, 0.98)
-    menu.title = Raider.UI.Components.CreateLabel(menu, nil, "OVERLAY", "GameFontNormalSmall")
+    Raider.UI.ComponentsAPI.Window.ApplyPanelSurface(menu, 0.98)
+    menu.title = Raider.UI.ComponentsAPI.CreateLabel(menu, nil, "OVERLAY", "GameFontNormalSmall")
     menu.title:SetPoint("TOPLEFT", menu, "TOPLEFT", 10, -9); menu.title:SetWidth(112); menu.title:SetJustifyH("LEFT")
     menu.buttons = {}
     page.memberMenu = menu
@@ -2960,7 +2960,7 @@ function RaidManagement.CreateMemberMenu(page, runAction, isIgnored)
     local menuSpecs = { { "New Leader", "leader" }, { "Promote", "assistant" }, { "Loot Master", "lootmaster" }, { "Remove", "remove" }, { "Report", "report" }, { "Ignore Player", "ignore" } }
     local menuIndex
     for menuIndex = 1, table.getn(menuSpecs) do
-        local button = Raider.UI.Components.CreateMenuItem(menu, menuSpecs[menuIndex][1], 116, 19)
+        local button = Raider.UI.ComponentsAPI.CreateMenuItem(menu, menuSpecs[menuIndex][1], 116, 19)
         button:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -24 - ((menuIndex - 1) * 20))
         button.action = menuSpecs[menuIndex][2]
         button:SetScript("OnClick", function()
@@ -2974,29 +2974,29 @@ function RaidManagement.CreateMemberMenu(page, runAction, isIgnored)
         menu.buttons[menuIndex] = button
     end
 
-    menu.cancel = Raider.UI.Components.CreateMenuItem(menu, "Cancel", 116, 19)
+    menu.cancel = Raider.UI.ComponentsAPI.CreateMenuItem(menu, "Cancel", 116, 19)
     menu.cancel:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -144)
     menu.cancel:SetScript("OnClick", function() menu:Hide() end)
     dismiss:SetScript("OnClick", function() menu:Hide() end)
     menu:SetScript("OnHide", function()
         dismiss:Hide();page.contextSlot=nil;menu.member=nil
-        if Raider.UI.Components.openDropdownPanel==menu then Raider.UI.Components.openDropdownPanel=nil end
+        if Raider.UI.ComponentsAPI.openDropdownPanel==menu then Raider.UI.ComponentsAPI.openDropdownPanel=nil end
     end); menu:Hide()
 
     page.showMemberMenu = function(owner) RaidManagement.ShowMemberMenu(page, owner, isIgnored) end
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.Register(menu, {owner = page, kind = "popup", dismiss = dismiss}) end
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.Register(menu, {owner = page, kind = "popup", dismiss = dismiss}) end
     return menu
 end
 
 function RaidManagement.ShowMemberMenu(page, owner, isIgnored)
     if not owner or not owner.displayedMember then return end
     local member = owner.displayedMember
-    local previous=Raider.UI.Components.openDropdownPanel
+    local previous=Raider.UI.ComponentsAPI.openDropdownPanel
     if previous and previous~=page.memberMenu then previous:Hide() end
     page.contextSlot = owner
     page.memberMenu.member={name=member.name,raidRank=member.raidRank,raidIndex=member.raidIndex}
     page.memberMenu.toggle=owner
-    Raider.UI.Components.openDropdownPanel=page.memberMenu
+    Raider.UI.ComponentsAPI.openDropdownPanel=page.memberMenu
     page.memberMenu.title:SetText(member.name or "Unknown")
     page.memberMenu.buttons[2].label:SetText((tonumber(member.raidRank) or 0) == 1 and "Demote" or "Promote")
     page.memberMenu.buttons[6].label:SetText(isIgnored(member.name) and "Unignore Player" or "Ignore Player")
@@ -3042,7 +3042,7 @@ local function InvokeActionSource(source)
     end
     -- Detached tool menus reuse Raid actions. Keep their real invoking window
     -- while the callback temporarily uses the original source control as this.
-    local stack = Raider.UI.Components.WindowStack
+    local stack = Raider.UI.ComponentsAPI.WindowStack
     if stack then return stack.WithOwner(invoker, Invoke) end
     return Invoke()
 end
@@ -3197,7 +3197,7 @@ function RaidManagement.CreateQuickActions(options, loadSelectedRaid)
 end
 
 function RaidManagement.UpdateToolSubmenu(page)
-    local UI = Raider.UI.Components
+    local UI = Raider.UI.ComponentsAPI
     local controls = page.refreshControls
     controls.leaderMode:Hide(); controls.mode:Hide(); controls.resetLoot:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide()
     page.toolDropdowns = page.toolDropdowns or {}
@@ -3257,11 +3257,11 @@ end
 
 local function PlaceRaidHeaderButton(page, button, width, y, left, scale)
     button.bootyCaptionBottomInset = 4
-    Raider.UI.Components.SizeClassicButton(button, width, 26, scale)
+    Raider.UI.ComponentsAPI.SizeClassicButton(button, width, 26, scale)
     local inset = button.bootyClassicIconKey and ((button.bootyClassicIconInset or 7) + (button.bootyClassicIconSize or 13) + 3) or 0
     button.bootyLabelJustify = (button == page.classicSaved or inset > 0) and "LEFT" or "CENTER"
-    if width > 26 then Raider.UI.Components.FitButtonLabel(button, math.max(1, width - (inset > 0 and inset + 4 or 16))) end
-    Raider.UI.Components.ApplyButtonCaptionBaseline(button)
+    if width > 26 then Raider.UI.ComponentsAPI.FitButtonLabel(button, math.max(1, width - (inset > 0 and inset + 4 or 16))) end
+    Raider.UI.ComponentsAPI.ApplyButtonCaptionBaseline(button)
     button:ClearAllPoints(); button:SetPoint("TOPLEFT", page, "TOPLEFT", left, y)
     return left + width + 8
 end
@@ -3271,21 +3271,21 @@ local function PlaceRaidHeaderLabel(page, control, width, y, left)
     control:ClearAllPoints(); control:SetPoint("TOPLEFT", page, "TOPLEFT", left, y)
     control:SetWidth(width); control:SetHeight(26)
     label:SetJustifyH("LEFT"); if label.SetJustifyV then label:SetJustifyV("MIDDLE") end
-    Raider.UI.Components.FitButtonLabel(control, width)
+    Raider.UI.ComponentsAPI.FitButtonLabel(control, width)
     local font, size, flags = label:GetFont()
     if size < 9 then label:SetFont(font, 9, flags) end
     if label.SetWordWrap then label:SetWordWrap(false) end
-    if control.label then control.bootyCaptionBottomInset = 4; Raider.UI.Components.ApplyButtonCaptionBaseline(control)
+    if control.label then control.bootyCaptionBottomInset = 4; Raider.UI.ComponentsAPI.ApplyButtonCaptionBaseline(control)
     else label:SetHeight(math.max(26, size + 4)); label:SetJustifyV("MIDDLE") end
     control:Show()
     return left + width + 8
 end
 
 function RaidManagement.LayoutActions(page)
-    if Raider.UI.Components.IsClassicSkin() then
+    if Raider.UI.ComponentsAPI.IsClassicSkin() then
         local toolbarOffset = page.classicToolbarOffset or 0
         local sectionOffset = page.classicSectionOffset or 0
-        local UI = Raider.UI.Components
+        local UI = Raider.UI.ComponentsAPI
         local pageWidth = PageSpan(page)
         local trailing = page.raidInfoButton and page.raidInfoButton:IsShown() and page.raidInfoButton:GetWidth()+8 or 0
         if page.raidSyncButton and page.raidSyncButton:IsShown() then trailing=trailing+page.raidSyncButton:GetWidth()+6 end
@@ -3362,22 +3362,22 @@ function RaidManagement.LayoutActions(page)
         page.classicFourButton:ClearAllPoints(); page.classicFourButton:SetPoint("LEFT", page.classicTwoButton, "RIGHT", 8, 0)
         local selectorScale = math.min(1, math.max(1, PageSpan(page) - 32) / 300)
         if page.raidView == "groups" then
-            Raider.UI.Components.SizeClassicButton(page.classicListButton, 76 * selectorScale, 26, selectorScale)
-            Raider.UI.Components.SizeClassicButton(page.classicGroupButton, 76 * selectorScale, 26, selectorScale)
-            Raider.UI.Components.SizeClassicButton(page.classicTwoButton, 62 * selectorScale, 26, selectorScale)
-            Raider.UI.Components.SizeClassicButton(page.classicFourButton, 62 * selectorScale, 26, selectorScale)
+            Raider.UI.ComponentsAPI.SizeClassicButton(page.classicListButton, 76 * selectorScale, 26, selectorScale)
+            Raider.UI.ComponentsAPI.SizeClassicButton(page.classicGroupButton, 76 * selectorScale, 26, selectorScale)
+            Raider.UI.ComponentsAPI.SizeClassicButton(page.classicTwoButton, 62 * selectorScale, 26, selectorScale)
+            Raider.UI.ComponentsAPI.SizeClassicButton(page.classicFourButton, 62 * selectorScale, 26, selectorScale)
         else
-            Raider.UI.Components.SizeClassicButton(page.classicListButton, 76, 26, 1)
-            Raider.UI.Components.SizeClassicButton(page.classicGroupButton, 76, 26, 1)
+            Raider.UI.ComponentsAPI.SizeClassicButton(page.classicListButton, 76, 26, 1)
+            Raider.UI.ComponentsAPI.SizeClassicButton(page.classicGroupButton, 76, 26, 1)
         end
         local pageWidth = PageSpan(page)
         local groupToolsScale = page.raidView == "groups" and toolbarOffset == 0 and math.max(0.75, math.min(1, (pageWidth - 394) / 296)) or 1
-        page.lootMasterToolsButton:ClearAllPoints(); Raider.UI.Components.SizeClassicButton(page.lootMasterToolsButton, math.floor(138 * groupToolsScale), 26, groupToolsScale); page.lootMasterToolsButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, -56 - sectionOffset - actionOffset - toolbarOffset)
-        page.raidLeaderToolsButton:ClearAllPoints(); Raider.UI.Components.SizeClassicButton(page.raidLeaderToolsButton, math.floor(134 * groupToolsScale), 26, groupToolsScale); page.raidLeaderToolsButton:SetPoint("RIGHT", page.lootMasterToolsButton, "LEFT", -8, 0)
+        page.lootMasterToolsButton:ClearAllPoints(); Raider.UI.ComponentsAPI.SizeClassicButton(page.lootMasterToolsButton, math.floor(138 * groupToolsScale), 26, groupToolsScale); page.lootMasterToolsButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, -56 - sectionOffset - actionOffset - toolbarOffset)
+        page.raidLeaderToolsButton:ClearAllPoints(); Raider.UI.ComponentsAPI.SizeClassicButton(page.raidLeaderToolsButton, math.floor(134 * groupToolsScale), 26, groupToolsScale); page.raidLeaderToolsButton:SetPoint("RIGHT", page.lootMasterToolsButton, "LEFT", -8, 0)
         if toolbarOffset > 0 then
             local toolScale = math.min(1, math.max(1, pageWidth - 16) / 296)
-            Raider.UI.Components.SizeClassicButton(page.raidLeaderToolsButton, math.floor(134 * toolScale), 26, toolScale)
-            Raider.UI.Components.SizeClassicButton(page.lootMasterToolsButton, math.floor(138 * toolScale), 26, toolScale)
+            Raider.UI.ComponentsAPI.SizeClassicButton(page.raidLeaderToolsButton, math.floor(134 * toolScale), 26, toolScale)
+            Raider.UI.ComponentsAPI.SizeClassicButton(page.lootMasterToolsButton, math.floor(138 * toolScale), 26, toolScale)
             page.raidLeaderToolsButton:ClearAllPoints(); page.raidLeaderToolsButton:SetPoint("TOPLEFT", page, "TOPLEFT", 8, -56 - sectionOffset - actionOffset - toolbarOffset)
             page.lootMasterToolsButton:ClearAllPoints(); page.lootMasterToolsButton:SetPoint("LEFT", page.raidLeaderToolsButton, "RIGHT", 8, 0)
         end
@@ -3438,8 +3438,8 @@ function RaidManagement.CreateFilterController(options)
         for index = 1, table.getn(ranks) do
             if self.selectedRanks[ranks[index]] == nil then self.selectedRanks[ranks[index]] = true end
         end
-        Raider.UI.Components.FilterPanel.Refresh(self.classPanel, classes, self.selectedClasses, self.refresh, true)
-        Raider.UI.Components.FilterPanel.Refresh(self.rankPanel, ranks, self.selectedRanks, self.refresh, true)
+        Raider.UI.ComponentsAPI.FilterPanel.Refresh(self.classPanel, classes, self.selectedClasses, self.refresh, true)
+        Raider.UI.ComponentsAPI.FilterPanel.Refresh(self.rankPanel, ranks, self.selectedRanks, self.refresh, true)
     end
 
     function controller:Reset()
@@ -3469,20 +3469,20 @@ function RaidManagement.CreateFilterController(options)
 end
 
 function RaidManagement.CreateGroupSelector(page, getGroupCounts, moveMember, refresh)
-    local dismiss = Raider.UI.Components.CreateControl(nil, page)
+    local dismiss = Raider.UI.ComponentsAPI.CreateControl(nil, page)
     dismiss:SetAllPoints(page); dismiss:SetFrameLevel(page:GetFrameLevel() + 38); dismiss:Hide()
     page.groupSelectDismiss = dismiss
 
-    local menu = Raider.UI.Components.CreateContainer(nil, page)
+    local menu = Raider.UI.ComponentsAPI.CreateContainer(nil, page)
     menu:SetWidth(76); menu:SetHeight(164); menu:SetFrameLevel(page:GetFrameLevel() + 40)
-    Raider.UI.Components.Window.ApplyPanelSurface(menu, 0.98); menu:Hide()
+    Raider.UI.ComponentsAPI.Window.ApplyPanelSurface(menu, 0.98); menu:Hide()
     page.groupSelectMenu = menu
     page.groupSelectButtons = {}
 
     dismiss:SetScript("OnClick", function() menu:Hide(); dismiss:Hide() end)
     local index
     for index = 1, 8 do
-        local button = Raider.UI.Components.CreateButton(menu, nil, "Group " .. index, 66, 18)
+        local button = Raider.UI.ComponentsAPI.CreateButton(menu, nil, "Group " .. index, 66, 18)
         button:SetPoint("TOPLEFT", menu, "TOPLEFT", 5, -5 - ((index - 1) * 19)); button.targetGroup = index
         button:SetScript("OnClick", function()
             if this.groupFull or not page.groupSelectRow or not page.groupSelectRow.displayedMember then return end
@@ -3625,7 +3625,7 @@ function RaidManagement.CreateWorldContextController(options)
         if not pending then controller:CancelConfirmation(); return end
         local timer = controller.timer
         if not timer then
-            timer = Raider.UI.Components.CreateContainer(nil, UIParent)
+            timer = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
             timer.contextController = controller
             controller.timer = timer
         end
@@ -3640,7 +3640,7 @@ end
 
 function RaidManagement.CreateLifecycle(options)
     local lifecycle = {}
-    local rosterDebounce = Raider.UI.Components.CreateContainer(nil, UIParent)
+    local rosterDebounce = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
     rosterDebounce.raidLifecycle = lifecycle
     rosterDebounce.remaining = 0
     rosterDebounce:SetScript("OnUpdate", OnRosterDebounceUpdate)
@@ -3745,7 +3745,7 @@ function RaidManagement.CreateLifecycle(options)
 end
 
 function RaidManagement.CreateLootMasterController(options)
-    local UI = Raider.UI.Components
+    local UI = Raider.UI.ComponentsAPI
     local window = UI.CreateContainer("BootyRaiderLootMasterMode", UIParent)
     window:SetWidth(400); window:SetHeight(210); window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     window:SetMovable(true); window:SetResizable(true); window:EnableMouse(true); window:RegisterForDrag("LeftButton")
@@ -3796,7 +3796,7 @@ function RaidManagement.CreateLootMasterController(options)
         panel:SetMinResize(minimumWidth, minimumHeight); panel:SetMaxResize(520, 760)
         panel:SetWidth(math.max(minimumWidth, math.min(520, tonumber(settings[widthKey]) or minimumWidth)))
         panel:SetHeight(math.max(minimumHeight, math.min(760, tonumber(settings[heightKey]) or 210)))
-        local grip = Raider.UI.Components.CreateResizeGrip(panel)
+        local grip = Raider.UI.ComponentsAPI.CreateResizeGrip(panel)
         panel.resizeGrip = grip
         grip:SetScript("OnMouseDown", function() panel:StartSizing("BOTTOMRIGHT") end)
         grip:SetScript("OnMouseUp", function()
@@ -3836,7 +3836,7 @@ function RaidManagement.CreateLootMasterController(options)
         if options.page.RefreshReyCoinList then options.page.RefreshReyCoinList() end
         reyPanel:Show(); reyPanel:Raise()
     end
-    local alphaWatcher = Raider.UI.Components.CreateContainer(nil, options.dashboard)
+    local alphaWatcher = Raider.UI.ComponentsAPI.CreateContainer(nil, options.dashboard)
     alphaWatcher.elapsed = 0; alphaWatcher.lootMasterController = controller
     alphaWatcher:Hide()
     controller.alphaWatcher = alphaWatcher
@@ -4096,7 +4096,7 @@ function RaidManagement.AttachActionHandlers(options)
         return true
     end
     local newRaidDialog
-    newRaidDialog = Raider.UI.Components.CreateTextPrompt("BootyRaiderNewRaidDialog", "Start New Raid", "Unique raid ID", "Start", function(value)
+    newRaidDialog = Raider.UI.ComponentsAPI.CreateTextPrompt("BootyRaiderNewRaidDialog", "Start New Raid", "Unique raid ID", "Start", function(value)
         local cleaned, cleanupFailure = RetryFailedCancellation()
         if cleaned == false then return false, cleanupFailure end
         value = string.gsub(tostring(value or ""), "^%s+", ""); value = string.gsub(value, "%s+$", "")
@@ -4142,28 +4142,28 @@ function RaidManagement.AttachActionHandlers(options)
         if failedCancellationMessage then self.message:SetText(failedCancellationMessage); self.message:SetTextColor(1, 0.25, 0.2) end
     end
     newRaidDialog:SetHeight(220)
-    newRaidDialog.raidSync=Raider.UI.Components.CreateCheckButton(nil,newRaidDialog,"UICheckButtonTemplate")
+    newRaidDialog.raidSync=Raider.UI.ComponentsAPI.CreateCheckButton(nil,newRaidDialog,"UICheckButtonTemplate")
     newRaidDialog.raidSync:SetWidth(22);newRaidDialog.raidSync:SetHeight(22);newRaidDialog.raidSync:SetPoint("TOPLEFT",newRaidDialog,"TOPLEFT",18,-142);newRaidDialog.raidSync:SetChecked(true)
-    newRaidDialog.raidSync.label=Raider.UI.Components.CreateLabel(newRaidDialog,nil,"OVERLAY","GameFontHighlightSmall")
+    newRaidDialog.raidSync.label=Raider.UI.ComponentsAPI.CreateLabel(newRaidDialog,nil,"OVERLAY","GameFontHighlightSmall")
     newRaidDialog.raidSync.label:SetPoint("LEFT",newRaidDialog.raidSync,"RIGHT",3,0);newRaidDialog.raidSync.label:SetText("Raid sync")
-    Raider.UI.Components.AttachTooltip(newRaidDialog.raidSync,"Raid sync","Share this raid and its CSR data with authorized officers. Uncheck to keep it local. You can enable synchronization later.")
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(newRaidDialog, options.page) end
-    Raider.UI.Components.SetHeadingIcon(newRaidDialog.title,"raids")
-    newRaidDialog.raidLabel = Raider.UI.Components.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
+    Raider.UI.ComponentsAPI.AttachTooltip(newRaidDialog.raidSync,"Raid sync","Share this raid and its CSR data with authorized officers. Uncheck to keep it local. You can enable synchronization later.")
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(newRaidDialog, options.page) end
+    Raider.UI.ComponentsAPI.SetHeadingIcon(newRaidDialog.title,"raids")
+    newRaidDialog.raidLabel = Raider.UI.ComponentsAPI.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
     newRaidDialog.raidLabel:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", 18, -91); newRaidDialog.raidLabel:SetText("Raid Type")
-    newRaidDialog.raidSelect = Raider.UI.Components.CreateDropdownButton(newRaidDialog, nil, selectedRaidName, 180)
+    newRaidDialog.raidSelect = Raider.UI.ComponentsAPI.CreateDropdownButton(newRaidDialog, nil, selectedRaidName, 180)
     newRaidDialog.raidSelect:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", 18, -108)
-    newRaidDialog.raidPanel = Raider.UI.Components.CreateDropdownPanel(newRaidDialog, newRaidDialog.raidSelect, 180, 148, 10)
+    newRaidDialog.raidPanel = Raider.UI.ComponentsAPI.CreateDropdownPanel(newRaidDialog, newRaidDialog.raidSelect, 180, 148, 10)
     local raidNames = Raider.Services.RaidStatistics.GetRaidNames()
     local raidNameIndex
     for raidNameIndex = 1, table.getn(raidNames) do
-        local option = Raider.UI.Components.CreateButton(newRaidDialog.raidPanel, nil, raidNames[raidNameIndex], 164, 20)
+        local option = Raider.UI.ComponentsAPI.CreateButton(newRaidDialog.raidPanel, nil, raidNames[raidNameIndex], 164, 20)
         option:SetPoint("TOPLEFT", newRaidDialog.raidPanel, "TOPLEFT", 8, -8 - ((raidNameIndex - 1) * 22)); option.raidName = raidNames[raidNameIndex]
         option:SetScript("OnClick", function() selectedRaidName = this.raidName; newRaidDialog.raidSelect.label:SetText(selectedRaidName); newRaidDialog.raidPanel:Hide() end)
     end
     newRaidDialog.raidSelect:SetScript("OnClick", function() if newRaidDialog.raidPanel:IsVisible() then newRaidDialog.raidPanel:Hide() else newRaidDialog.raidPanel:Show() end end)
     local pendingShareAction = nil
-    local shareSrDialog = Raider.UI.Components.CreateTextPrompt("BootyRaiderShareSrDialog", "Share SR Link", "SR URL", "Save", function(value)
+    local shareSrDialog = Raider.UI.ComponentsAPI.CreateTextPrompt("BootyRaiderShareSrDialog", "Share SR Link", "SR URL", "Save", function(value)
         value = string.gsub(tostring(value or ""), "^%s+", ""); value = string.gsub(value, "%s+$", "")
         if value == "" then return false, "SR URL is required." end
         if not options.setSrUrl(value) then return false, "Unable to save the SR URL." end
@@ -4172,8 +4172,8 @@ function RaidManagement.AttachActionHandlers(options)
         if accepted then pendingShareAction = nil end
         return accepted, message
     end, 500)
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(shareSrDialog, options.page) end
-    Raider.UI.Components.SetHeadingIcon(shareSrDialog.title,"link")
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(shareSrDialog, options.page) end
+    Raider.UI.ComponentsAPI.SetHeadingIcon(shareSrDialog.title,"link")
     local function ShareWithUrl(action)
         local url = options.getSrUrl()
         if url and url ~= "" then
@@ -4231,7 +4231,7 @@ function RaidManagement.AttachActionHandlers(options)
             local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
             if not snapshot then return end
             pendingDeleteRaidId = snapshot.id
-            Raider.UI.Components.ShowOpaquePopup("BOOTY_RAIDER_DELETE_RAID_SNAPSHOT")
+            Raider.UI.ComponentsAPI.ShowOpaquePopup("BOOTY_RAIDER_DELETE_RAID_SNAPSHOT")
         end)
         controls.historyEditButtons[historyIndex]:SetScript("OnClick", function()
             if not Raider.Services.RankPolicy.CanManageHistory() then return end
@@ -4243,8 +4243,8 @@ function RaidManagement.AttachActionHandlers(options)
             if snapshot and options.page.OpenRaidLog then options.page.OpenRaidLog(snapshot) end
         end)
     end
-    local liveLoadDialog = Raider.UI.Components.Window.CreateProjectConfirmation("BootyRaiderLiveLoad", "Live Tracking", "Yes", "refresh")
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(liveLoadDialog, options.page) end
+    local liveLoadDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderLiveLoad", "Live Tracking", "Yes", "refresh")
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(liveLoadDialog, options.page) end
     liveLoadDialog.no:SetText("No")
     liveLoadDialog.close:Hide()
     local function StopLoadedTracking()
@@ -4307,7 +4307,7 @@ function RaidManagement.AttachActionHandlers(options)
         end)
     end
     controls.searchBox:SetScript("OnTextChanged", function() options.refresh() end)
-    Raider.UI.Components.AttachPlaceholder(controls.searchBox,"Search...")
+    Raider.UI.ComponentsAPI.AttachPlaceholder(controls.searchBox,"Search...")
     controls.refreshButton:SetScript("OnClick", function()
         if this.inactive or BootyRaiderDB.raidLiveTrackingEnabled or not options.isInRaid() then return end
         if options.hasPendingRaidTransition and options.hasPendingRaidTransition() then
@@ -4326,35 +4326,35 @@ function RaidManagement.AttachActionHandlers(options)
         options.startTestRaid(); options.beginRaidSession(); options.setHistoricalLoaded(false); options.setScanReady(true); options.refresh()
     end)
     local sessionPrompt
-    local saveDialog = Raider.UI.Components.CreateContainer("BootyRaiderSaveRaidSessionDialog", UIParent)
+    local saveDialog = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderSaveRaidSessionDialog", UIParent)
     saveDialog:SetWidth(340); saveDialog:SetHeight(250); saveDialog:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
     saveDialog:EnableMouse(true)
-    Raider.UI.Components.ApplyInsetSurface(saveDialog, "dialog")
+    Raider.UI.ComponentsAPI.ApplyInsetSurface(saveDialog, "dialog")
     if saveDialog.SetClampedToScreen then saveDialog:SetClampedToScreen(true) end
-    saveDialog.title = Raider.UI.Components.CreateHeading(saveDialog, "", 1, "gold", "save")
+    saveDialog.title = Raider.UI.ComponentsAPI.CreateHeading(saveDialog, "", 1, "gold", "save")
     saveDialog.title:SetPoint("TOPLEFT", saveDialog, "TOPLEFT", 18, -17); saveDialog.title:SetText("Save Raid")
     local function CreateSaveCheckbox(label, y)
-        local checkbox = Raider.UI.Components.CreateCheckButton(nil, saveDialog, "UICheckButtonTemplate")
+        local checkbox = Raider.UI.ComponentsAPI.CreateCheckButton(nil, saveDialog, "UICheckButtonTemplate")
         checkbox:SetPoint("TOPLEFT", saveDialog, "TOPLEFT", 18, y); checkbox:SetWidth(22); checkbox:SetHeight(22)
-        checkbox.label = Raider.UI.Components.CreateLabel(saveDialog, nil, "OVERLAY", "GameFontHighlightSmall")
+        checkbox.label = Raider.UI.ComponentsAPI.CreateLabel(saveDialog, nil, "OVERLAY", "GameFontHighlightSmall")
         checkbox.label:SetPoint("LEFT", checkbox, "RIGHT", 3, 0); checkbox.label:SetText(label)
         return checkbox
     end
-    Raider.UI.Components.Window.StyleProjectDialog(saveDialog)
-    saveDialog.idLabel=Raider.UI.Components.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall");saveDialog.idLabel:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-42);saveDialog.idLabel:SetText("Raid ID")
-    saveDialog.raidId=Raider.UI.Components.CreateFramedEditBox(saveDialog,nil,190);saveDialog.raidId:SetPoint("LEFT",saveDialog.idLabel,"RIGHT",8,0);saveDialog.raidId:SetMaxLetters(80)
-    saveDialog.error=Raider.UI.Components.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall");saveDialog.error:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-68);saveDialog.error:SetWidth(264);saveDialog.error:SetTextColor(1,0.35,0.30);saveDialog.error:Hide()
+    Raider.UI.ComponentsAPI.Window.StyleProjectDialog(saveDialog)
+    saveDialog.idLabel=Raider.UI.ComponentsAPI.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall");saveDialog.idLabel:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-42);saveDialog.idLabel:SetText("Raid ID")
+    saveDialog.raidId=Raider.UI.ComponentsAPI.CreateFramedEditBox(saveDialog,nil,190);saveDialog.raidId:SetPoint("LEFT",saveDialog.idLabel,"RIGHT",8,0);saveDialog.raidId:SetMaxLetters(80)
+    saveDialog.error=Raider.UI.ComponentsAPI.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall");saveDialog.error:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-68);saveDialog.error:SetWidth(264);saveDialog.error:SetTextColor(1,0.35,0.30);saveDialog.error:Hide()
     saveDialog.statistics = CreateSaveCheckbox("Save raid statistics", -88)
     saveDialog.attendance = CreateSaveCheckbox("Save attendance", -116)
     saveDialog.csr = CreateSaveCheckbox("Save CSR", -144)
-    saveDialog.endTimeLabel = Raider.UI.Components.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall")
+    saveDialog.endTimeLabel = Raider.UI.ComponentsAPI.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall")
     saveDialog.endTimeLabel:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-70); saveDialog.endTimeLabel:SetText("Raid end time:")
-    saveDialog.raidEndTime = Raider.UI.Components.CreateFramedEditBox(saveDialog,nil,180)
+    saveDialog.raidEndTime = Raider.UI.ComponentsAPI.CreateFramedEditBox(saveDialog,nil,180)
     saveDialog.raidEndTime:SetPoint("LEFT",saveDialog.endTimeLabel,"RIGHT",8,0);saveDialog.raidEndTime:SetMaxLetters(19);saveDialog.raidEndTime:SetAutoFocus(false)
     saveDialog.endTimeCheck = CreateSaveCheckbox("Save raid end time", -70)
     local function SyncEndTimeInput()
         local editable = saveDialog.hasEndTime and saveDialog.endTimeCheck:GetChecked()
-        Raider.UI.Components.Settings.SetTextFieldEnabled(saveDialog.raidEndTime,editable)
+        Raider.UI.ComponentsAPI.Settings.SetTextFieldEnabled(saveDialog.raidEndTime,editable)
         if saveDialog.hasEndTime and not editable then saveDialog.raidEndTime:SetText(Raider.Services.RaidRes.FormatRaidEndTime(saveDialog.originalEndTime)) end
     end
     saveDialog.endTimeCheck:SetScript("OnClick",SyncEndTimeInput)
@@ -4366,13 +4366,13 @@ function RaidManagement.AttachActionHandlers(options)
         end
     end
     saveDialog.statistics:SetScript("OnClick", SyncAttendanceOption)
-    saveDialog.cancel = Raider.UI.Components.CreateButton(saveDialog, nil, "Cancel", 90, 24)
+    saveDialog.cancel = Raider.UI.ComponentsAPI.CreateButton(saveDialog, nil, "Cancel", 90, 24)
     saveDialog.cancel:SetPoint("BOTTOMLEFT", saveDialog, "BOTTOMLEFT", 12, 12)
-    saveDialog.save = Raider.UI.Components.CreateButton(saveDialog, nil, "Save Raid", 112, 24)
+    saveDialog.save = Raider.UI.ComponentsAPI.CreateButton(saveDialog, nil, "Save Raid", 112, 24)
     saveDialog.save:SetPoint("BOTTOMRIGHT", saveDialog, "BOTTOMRIGHT", -12, 12)
     local pendingSaveRequest
-    local overwriteDialog = Raider.UI.Components.Window.CreateProjectConfirmation("BootyRaiderOverwriteRaid", "Replace Saved Raid", "Replace", "save")
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(overwriteDialog, saveDialog) end
+    local overwriteDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderOverwriteRaid", "Replace Saved Raid", "Replace", "save")
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(overwriteDialog, saveDialog) end
     saveDialog.overwriteDialog = overwriteDialog
     local function CancelPreparedSave()
         if pendingSaveRequest and options.cancelRaidSave then options.cancelRaidSave(pendingSaveRequest.confirmation) end
@@ -4468,7 +4468,7 @@ function RaidManagement.AttachActionHandlers(options)
         self.endTimeCheck:ClearAllPoints();self.endTimeCheck:SetPoint("TOPLEFT",self,"TOPLEFT",18,-70-offset)
         self.endTimeCheck.label:SetText(self.endSession and "End session for all officers" or self.hasEndTime and "Modify raid end time" or "Save raid end time")
         self.endTimeCheck:SetChecked(self.endSession or not self.hasEndTime and attendance and not attendance._loadedSnapshotId)
-        Raider.UI.Components.SetButtonEnabled(self.endTimeCheck,not self.endSession)
+        Raider.UI.ComponentsAPI.SetButtonEnabled(self.endTimeCheck,not self.endSession)
         if self.hasEndTime then self.endTimeLabel:Show();self.raidEndTime:Show() else self.endTimeLabel:Hide();self.raidEndTime:Hide() end
         self.error:ClearAllPoints();self.error:SetPoint("TOPLEFT",self,"TOPLEFT",18,-98-offset);self.error:SetWidth(304);self.error:SetHeight(22)
         self.statistics:ClearAllPoints();self.statistics:SetPoint("TOPLEFT",self,"TOPLEFT",18,-126-offset)
@@ -4484,15 +4484,15 @@ function RaidManagement.AttachActionHandlers(options)
         saveDialog.transitionContext=contextKey;saveDialog.endSession=endSession==true;saveDialog:Open()
     end
     saveDialog:Hide()
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.Register(saveDialog, {owner = options.page}) end
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.Register(saveDialog, {owner = options.page}) end
     options.page.saveSessionDialog = saveDialog
     controls.export:SetScript("OnClick", function()
         if options.isTestRaid and options.isTestRaid() then return end
         options.page.OpenSaveDialog(nil,false)
     end)
     controls.addStatistics:Hide()
-    local leaveDialog = Raider.UI.Components.Window.CreateProjectConfirmation("BootyRaiderLeaveSessionDialog", "Leave Session", "Leave", "quit")
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.SetOwner(leaveDialog, options.page) end
+    local leaveDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderLeaveSessionDialog", "Leave Session", "Leave", "quit")
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(leaveDialog, options.page) end
     options.page.quitDialog = leaveDialog
     controls.leave:SetScript("OnClick", function()
         leaveDialog:Open("Leave this session on your character? Other officers can continue. No new snapshot will be created.", function()
@@ -4506,33 +4506,33 @@ function RaidManagement.AttachActionHandlers(options)
         options.page.OpenSaveDialog(nil,true)
     end)
 
-    sessionPrompt = Raider.UI.Components.CreateContainer("BootyRaiderRaidSessionPrompt", UIParent)
+    sessionPrompt = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderRaidSessionPrompt", UIParent)
     sessionPrompt:SetWidth(390); sessionPrompt:SetHeight(150); sessionPrompt:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
     sessionPrompt:EnableMouse(true)
-    Raider.UI.Components.ApplyInsetSurface(sessionPrompt, "dialog")
+    Raider.UI.ComponentsAPI.ApplyInsetSurface(sessionPrompt, "dialog")
     if sessionPrompt.SetClampedToScreen then sessionPrompt:SetClampedToScreen(true) end
-    local promptTitle = Raider.UI.Components.CreateHeading(sessionPrompt, "", 1, "gold", "raids")
+    local promptTitle = Raider.UI.ComponentsAPI.CreateHeading(sessionPrompt, "", 1, "gold", "raids")
     sessionPrompt.title = promptTitle
     promptTitle:SetPoint("TOPLEFT", sessionPrompt, "TOPLEFT", 18, -16); promptTitle:SetText("Raid session is still active")
-    local promptText = Raider.UI.Components.CreateLabel(sessionPrompt, nil, "OVERLAY", "GameFontHighlight")
+    local promptText = Raider.UI.ComponentsAPI.CreateLabel(sessionPrompt, nil, "OVERLAY", "GameFontHighlight")
     promptText:SetPoint("TOPLEFT", promptTitle, "BOTTOMLEFT", 0, -12); promptText:SetWidth(350); promptText:SetJustifyH("LEFT")
     promptText:SetText("You left the raid context. Do you want to continue this session or end and save it?")
-    local continueButton = Raider.UI.Components.CreateButton(sessionPrompt, nil, "Continue Session", 132, 24)
-    local saveButton = Raider.UI.Components.CreateButton(sessionPrompt, nil, "End & Save", 112, 24)
+    local continueButton = Raider.UI.ComponentsAPI.CreateButton(sessionPrompt, nil, "Continue Session", 132, 24)
+    local saveButton = Raider.UI.ComponentsAPI.CreateButton(sessionPrompt, nil, "End & Save", 112, 24)
     saveButton:SetPoint("BOTTOMLEFT", sessionPrompt, "BOTTOMLEFT", 48, 18)
     continueButton:SetPoint("LEFT", saveButton, "RIGHT", 18, 0)
-    local closeButton = Raider.UI.Components.CreateWindowButton(sessionPrompt, nil, "close")
+    local closeButton = Raider.UI.ComponentsAPI.CreateWindowButton(sessionPrompt, nil, "close")
     sessionPrompt.close = closeButton
     closeButton:SetPoint("TOPRIGHT", sessionPrompt, "TOPRIGHT", -10, -10)
-    Raider.UI.Components.AttachTooltip(closeButton, "Not now", "Keep the session data and pause tracking until you choose what to do.")
-    Raider.UI.Components.Window.StyleProjectDialog(sessionPrompt)
+    Raider.UI.ComponentsAPI.AttachTooltip(closeButton, "Not now", "Keep the session data and pause tracking until you choose what to do.")
+    Raider.UI.ComponentsAPI.Window.StyleProjectDialog(sessionPrompt)
     promptTitle:SetHeight(16); promptTitle:SetJustifyV("MIDDLE")
     promptText:ClearAllPoints(); promptText:SetPoint("TOPLEFT", sessionPrompt.projectDivider, "BOTTOMLEFT", 6, -10)
     promptText:SetPoint("TOPRIGHT", sessionPrompt.projectDivider, "BOTTOMRIGHT", -6, -10)
     promptText:SetHeight(48); promptText:SetJustifyV("TOP")
     sessionPrompt.continueButton, sessionPrompt.saveButton, sessionPrompt.closeButton = continueButton, saveButton, closeButton
     sessionPrompt:Hide()
-    if Raider.UI.Components.WindowStack then Raider.UI.Components.WindowStack.Register(sessionPrompt, {owner = options.page}) end
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.Register(sessionPrompt, {owner = options.page}) end
     continueButton:SetScript("OnClick", function()
         if StopEndedTransition() then return end
         sessionPrompt:Hide()
@@ -4580,10 +4580,10 @@ function RaidManagement.AttachActionHandlers(options)
     }
     options.page.ShowRaidStartReminder = function(contextKey)
         options.page.raidStartReminderContext = contextKey
-        Raider.UI.Components.ShowOpaquePopup("BOOTY_RAIDER_START_RAID_REMINDER")
+        Raider.UI.ComponentsAPI.ShowOpaquePopup("BOOTY_RAIDER_START_RAID_REMINDER")
     end
     options.page.HideRaidStartReminder = function()
-        Raider.UI.Components.HideOpaquePopup("BOOTY_RAIDER_START_RAID_REMINDER")
+        Raider.UI.ComponentsAPI.HideOpaquePopup("BOOTY_RAIDER_START_RAID_REMINDER")
     end
     controls.session:SetScript("OnClick",function()
         options.page.activeToolMenu=options.page.activeToolMenu~="session" and "session" or nil;options.refresh()
@@ -4618,7 +4618,7 @@ function RaidManagement.AttachActionHandlers(options)
 end
 
 function RaidManagement.CreateAutoLootControls(page, view)
-    local UI = Raider.UI.Components
+    local UI = Raider.UI.ComponentsAPI
     local panel = view.lmConfigPanel
     local autoLoot=Raider.Services.AutoLoot
     local names = autoLoot.RarityNames

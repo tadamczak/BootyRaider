@@ -3,7 +3,7 @@ Raider.Modules.RaidInfo = Raider.Modules.RaidInfo or {}
 local RaidInfo, serial = Raider.Modules.RaidInfo, 0
 
 function RaidInfo.Create(parent, service)
-    local UI = Raider.UI.Components
+    local UI = Raider.UI.ComponentsAPI
     service = service or Raider.Services.RaidInfo
     local frame = UI.CreateContainer(nil, parent or UIParent)
     local dialogWidth, idWidth, resetWidth = 360, 70, 80

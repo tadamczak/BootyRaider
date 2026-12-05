@@ -5,7 +5,7 @@ local standaloneViews={{id="raid",label="Raid",icon="raids",width=78},
     {id="csr",label="CSR",icon="csr",width=72}}
 local function CreateView(parent,host,id,create)
     if not host or not host.standalone then return create(parent) end
-    local UI=Raider.UI.Components
+    local UI=Raider.UI.ComponentsAPI
     local frame=UI.CreateContainer(nil,parent);frame:SetAllPoints(parent)
     local body=UI.CreateContainer(nil,frame);body:SetPoint("TOPLEFT",frame,"TOPLEFT",0,-30)
     body:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",0,0)
