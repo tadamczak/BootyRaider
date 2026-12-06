@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.2-dev.1 — 2026-12-06
+
+- Show real officer and transfer progress, including waits and retries.
+- Log identified raid transfers and confirmations, and send small history entries together.
+
+## 2.0.1 — 2026-12-06
+
+- Use the BootyLib 0.2.0 component API for raid windows and artwork.
+- Keep raid workflows and saved data compatible with the previous release.
+- Accept a delayed sync receipt after retrying a transfer.
+
 ## 2.0.1-dev.8 — 2026-12-06
 
 - Accept delayed synchronization acknowledgements after a retry without resending confirmed data.

@@ -20,7 +20,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Configure rank points and archive days in **Settings → BootyRaider → Addon UI → CSR → Rules**.
 - New raids retain their rules; **Apply current rules to existing CSR** temporarily recalculates history.
 - CSR includes archived and awarded history by default; awarded entries have no expiry countdown.
-- Automatic officer synchronization, session recovery and Raid Log.
+- Officer synchronization, session recovery and Raid Log. Open **Sync** to see transfer progress and the Sync log.
 - After seven unchanged days, completed raids use smaller technical history; saved raids, SR/CSR and officer actions remain available.
 - Deleted unsaved sessions keep a small permanent deletion marker. Cleanup runs outside raids and combat.
 - Recover current raid data first; earlier actions download in the background outside raids.

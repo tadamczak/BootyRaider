@@ -1809,16 +1809,24 @@ function Replica.Create(options)
         if ok then api.LogSync("Reopened the raid session for all officers.") end
         return ok,reason
     end
+    local syncActivityLabels={checking="Checking…",queued="Queued",sending="Sending…",receiving="Receiving…",
+        applying="Applying…",transferring="Syncing…",retrying="Retrying…",waiting="Waiting for transfer",paused="Sync paused"}
     function api.GetStatus(id)
-        local transport=state.transport and state.transport.GetStatus and state.transport:GetStatus(id) or {}
+        local transport=state.transport and state.transport.GetStatus and state.transport:GetStatus(id and Canonical(id)) or {}
+        for _,peer in ipairs(transport.peers or {}) do
+            local activity=peer.activity
+            if activity and activity.raidId then
+                local metadata=Record(Canonical(activity.raidId),"raid:metadata")
+                activity.raidName=metadata and metadata.id
+            end
+        end
         local catchingUp=id and api.IsRaidSyncEnabled(id) and CatchingUp(id) or false
         if not id then
             for pendingId in pairs(db.raidSyncProjectionPending or {}) do
                 if api.IsRaidSyncEnabled(pendingId) then catchingUp=true;break end
             end
         end
-        local waitingForSource=catchingUp and (not state.transport or transport.availableCount==0)
-            and not transport.paused and not (state.transport and state.transport.HasWork and state.transport:HasWork())
+        local waitingForSource=catchingUp and (not state.transport or transport.availableCount==0) and not transport.paused
         local conflicts=id and table.getn(state.conflictCache and state.conflictCache[Canonical(id)] or publishedConflicts[Canonical(id)] or {}) or 0
         local blocked=id and state.aliasBlocked[Canonical(id)]
         local message=blocked and "Overlapping raid recordings: CSR is withheld until their identities are resolved." or id and state.waiting[Canonical(id)] or transport.message or "Waiting for another officer."
@@ -1856,11 +1864,20 @@ function Replica.Create(options)
             end
         end
         if lifecycle=="deleted" then message="The active session was deleted. Its saved snapshot is preserved." end
-        if catchingUp then message="Receiving the remaining raid history. Previously available data is unchanged until this raid is complete." end
+        if catchingUp and not transport.phase then message="Receiving the remaining raid history. Previously available data is unchanged until this raid is complete." end
         if waitingForSource then message="Synchronization is incomplete. Waiting for another officer to resume; previously available data is unchanged." end
         if localFailure then message="Needs attention: a confirmed loot change is stored only locally. Save the raid to retry synchronization. "..tostring(localFailure) end
-        local syncStatus=(transport.hasError or transport.lastError and not transport.interrupted) and "Sync error! Send log" or (transport.interrupted or waitingForSource) and "Sync interrupted" or (catchingUp or (transport.pending or 0)>0) and "Syncing…"
-            or (id and state.receivedRaids and state.receivedRaids[Canonical(id)] or not id and state.receivedSinceLoad) and "New data received. Please reload!" or "Up to date"
+        local syncStatus
+        if transport.hasError or transport.lastError and not transport.interrupted then syncStatus="Sync error! Send log"
+        elseif transport.paused then syncStatus="Sync paused"
+        elseif transport.availableCount==0 and (transport.connectingCount or 0)>0 then syncStatus="Connecting…"
+        elseif transport.availableCount==0 and transport.enabled and not transport.interrupted then syncStatus="Waiting for officer"
+        elseif syncActivityLabels[transport.phase] then syncStatus=syncActivityLabels[transport.phase]
+        elseif transport.interrupted or waitingForSource then syncStatus="Sync interrupted"
+        elseif transport.phase and catchingUp then syncStatus="Waiting for updates"
+        elseif not transport.phase and (catchingUp or (transport.pending or 0)>0) then syncStatus="Syncing…"
+        elseif id and state.receivedRaids and state.receivedRaids[Canonical(id)] or not id and state.receivedSinceLoad then syncStatus="New data received. Please reload!"
+        else syncStatus="Up to date" end
         if id and not api.IsRaidSyncEnabled(id) then syncStatus="Sync off" end
         return {syncStatus=syncStatus,dataRevision=state.revision,revision=state.revision+(transport.revision or 0),localOnly=transport.localOnly~=false,pending=transport.pending or 0,catchingUp=catchingUp or nil,
             conflicts=conflicts,compatible=transport.compatible~=false,peers=type(transport.peers)=="table" and transport.peers or {},
