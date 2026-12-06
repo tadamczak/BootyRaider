@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.2-dev.7 — 2026-12-06
+
+- Show progress by raid and keep incompatible officers separate from transfer status.
+- Group synchronization updates and use readable raid names throughout the log.
+- Recover stalled transfers when a cumulative acknowledgement is lost.
+- Keep an independently saved snapshot visible when an active-session deletion arrives.
+
 ## 2.0.2-dev.6 — 2026-12-06
 
 - Recover interrupted raid sessions without leaving them stuck in preparation.

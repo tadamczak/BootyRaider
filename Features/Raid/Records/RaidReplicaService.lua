@@ -148,10 +148,16 @@ function Replica.Create(options)
     state.loadedRaids={};state.changedRaids={};state.raidInfo={};state.latestOperations={};state.receivedLast={}
     for id in pairs(db.raidJournal and db.raidJournal.raids or {}) do state.loadedRaids[id]=true end
     local syncLog=type(db.raidSyncLog)=="table" and db.raidSyncLog or {};db.raidSyncLog=syncLog
+    local syncLogGroups=setmetatable({}, {__mode="k"})
+    local function PushSyncLog(message,timestamp)
+        local row={timestamp=timestamp,message=message}
+        table.insert(syncLog,1,row);if table.getn(syncLog)>100 then table.remove(syncLog) end
+        state.revision=state.revision+1
+        return row
+    end
     function api.LogSync(message)
         if syncLog[1] and syncLog[1].message==message then return end
-        table.insert(syncLog,1,{timestamp=time(),message=message});if table.getn(syncLog)>100 then table.remove(syncLog) end
-        state.revision=state.revision+1
+        return PushSyncLog(message,time())
     end
     function api.GetSyncLog() return syncLog end
     local function Authorized()
@@ -170,6 +176,101 @@ function Replica.Create(options)
             local values=Keys(visited);return values[1]
         end
         return id
+    end
+    local function SyncLabel(value)
+        if type(value)~="string" then return nil end
+        local text=string.gsub(value,"[%c|]"," ")
+        if string.find(text,"%S") then return text end
+    end
+    local function FindSyncRaidName(id,includeHistory)
+        local metadata=id and Record(id,"raid:metadata")
+        local published=state.catalogEntries[id]
+        local active=db.raidAttendance
+        local label=SyncLabel(metadata and metadata.id) or SyncLabel(published and published.name)
+            or SyncLabel(active and active.syncRaidId==id and (active.snapshotId or active.id))
+        if not label and includeHistory and id and Raid(id) then
+            for _,history in ipairs({db.softReserveHistory or {},db.raidStatistics or {}}) do
+                for _,entry in pairs(history.raids or {}) do
+                    if entry.syncRaidId==id then label=SyncLabel(entry.id);if label then return label end end
+                end
+            end
+        end
+        return label
+    end
+    function api.GetSyncRaidLabel(id)
+        return FindSyncRaidName(id,true) or "Unknown raid"
+    end
+    local function MatchLegacyRaidId(message,first,last,realmLength)
+        if not realmLength or realmLength<1 or realmLength>96 then return end
+        local actorPrefix=last+1+realmLength
+        local actorStart,actorEnd,actorLength=string.find(message,":(%d+):",actorPrefix)
+        if actorStart~=actorPrefix then return end
+        actorLength=tonumber(actorLength)
+        if not actorLength or actorLength<1 or actorLength>96 then return end
+        local stampPrefix=actorEnd+1+actorLength
+        local stampStart,stampEnd=string.find(message,":%d+:",stampPrefix)
+        if stampStart~=stampPrefix then return end
+        local entropyEnd,identityEnd=string.find(message,":raid:%d+",stampEnd+1)
+        if entropyEnd and entropyEnd>stampEnd+1 and entropyEnd<=stampEnd+49 then
+            return string.sub(message,first,identityEnd),identityEnd
+        end
+    end
+    function api.FormatSyncLogMessage(message)
+        local first,last,realmLength=string.find(message,"r:(%d+):")
+        if not first then return message end
+        local parts={};local start=1
+        while first do
+            local id,identityEnd=MatchLegacyRaidId(message,first,last,tonumber(realmLength))
+            if identityEnd then
+                table.insert(parts,string.sub(message,start,first-1))
+                table.insert(parts,FindSyncRaidName(id,true) or "with unknown name")
+                start=identityEnd+1;last=identityEnd
+            end
+            first,last,realmLength=string.find(message,"r:(%d+):",last+1)
+        end
+        if start==1 then return message end
+        table.insert(parts,string.sub(message,start))
+        return table.concat(parts)
+    end
+    local function SyncAction(operation,label)
+        local log=Raider.Modules and Raider.Modules.RaidLog
+        if not log then return operation.kind end
+        return log.FormatAction({kind=operation.kind,status=operation.status,detail=operation.detail,raidId=label})
+    end
+    function api.LogSyncRaidUpdates(id,name,direction,count,operation)
+        local officer=SyncLabel(name)
+        if not officer or type(count)~="number" or count<1 then return end
+        local label=api.GetSyncRaidLabel(id)
+        local kind=operation and operation.kind
+        local action=count==1 and operation and SyncAction(operation,label)
+        local timestamp=time()
+        local row,group
+        if kind then
+            -- Merge short bursts without retaining operation bodies or changing SavedVariables.
+            for index=1,math.min(8,table.getn(syncLog)) do
+                local previous=syncLog[index]
+                local candidate=syncLogGroups[previous]
+                if not candidate or timestamp<previous.timestamp or timestamp-previous.timestamp>10 then break end
+                if candidate.id==id and candidate.officer==officer and candidate.direction==direction and candidate.kind==kind then
+                    group=candidate;count=count+candidate.count;row=table.remove(syncLog,index);break
+                end
+            end
+        end
+        local summary=" ("..count..(count==1 and " update)." or " updates).")
+        local raid=label=="Unknown raid" and "an unnamed raid" or "raid "..label
+        local message
+        if direction=="send" then
+            message=officer.." confirmed "..raid..(count==1 and action and ": "..action or summary)
+        elseif count==1 and action then
+            message="Received update by "..officer.." for "..label..": "..action
+        else message="Received "..raid.." from "..officer..summary end
+        if row then
+            row.timestamp=timestamp;row.message=message;group.count=count
+            table.insert(syncLog,1,row);state.revision=state.revision+1
+        else
+            row=PushSyncLog(message,timestamp)
+            syncLogGroups[row]={id=id,officer=officer,direction=direction,kind=kind,count=count}
+        end
     end
     local function CatchingUp(id)
         return id and (db.raidSyncProjectionPending and db.raidSyncProjectionPending[id]
@@ -329,11 +430,11 @@ function Replica.Create(options)
         if count then
             local operation=count==1 and state.receivedLast[id] and Operation(state.receivedLast[id])
             if operation and operation.kind~="raid.observe" and operation.kind~="raid.seed" and not operation.compacted then
-                local action=Raider.Modules and Raider.Modules.RaidLog and Raider.Modules.RaidLog.FormatAction(operation) or operation.kind
-                api.LogSync("Received update by "..tostring(operation.author)..": "..tostring(action))
+                api.LogSyncRaidUpdates(id,operation.author,"receive",1,operation)
             elseif count>1 then
-                local sources=Keys(state.receivedSources[id]);local from=table.getn(sources)>0 and " from "..table.concat(sources,", ") or ""
-                api.LogSync("Received raid "..tostring((Record(id,"raid:metadata") or {}).id or id)..from.." ("..count.." updates).")
+                local sources=Keys(state.receivedSources[id])
+                local from=table.getn(sources)>0 and table.concat(sources,", ") or "another officer"
+                api.LogSyncRaidUpdates(id,from,"receive",count)
             end
             state.receivedCounts[id],state.receivedSources[id],state.receivedLast[id]=nil,nil,nil
         end
@@ -373,8 +474,7 @@ function Replica.Create(options)
             db.syncJoinedRaidId=nil
         elseif localChange and (operation.kind=="raid.start" or operation.kind=="raid.reopen" or operation.kind=="raid.save") then db.syncJoinedRaidId=operation.raidId end
         if not localChange and not catchingUp and operation.kind~="raid.observe" then
-            local action=Raider.Modules and Raider.Modules.RaidLog and Raider.Modules.RaidLog.FormatAction(operation) or operation.kind
-            api.LogSync("Received update by "..tostring(operation.author)..": "..tostring(action))
+            api.LogSyncRaidUpdates(operation.raidId,operation.author,"receive",1,operation)
         end
         if localChange and operation.kind=="raid.leave" and db.syncJoinedRaidId==operation.raidId then db.syncJoinedRaidId=nil end
         local reindex=operation.kind=="raid.merge"
@@ -437,7 +537,7 @@ function Replica.Create(options)
         state.revision=state.revision+1
         local restarted,failure=true,nil
         if state.transport and state.transport.RefreshRaidPolicy then restarted,failure=state.transport:RefreshRaidPolicy() end
-        api.LogSync((enabled and "Started" or "Stopped").." synchronization for "..tostring((Record(id,"raid:metadata") or {}).id or id).." on this character.")
+        api.LogSync((enabled and "Started" or "Stopped").." synchronization for "..api.GetSyncRaidLabel(id).." on this character.")
         if options.wake then options.wake() end
         if restarted==false then return false,failure or "The raid setting was saved, but synchronization could not restart." end
         return true
@@ -1052,7 +1152,11 @@ function Replica.Create(options)
             for _,pair in ipairs({{"snapshot","saved:snapshot"},{"savedStatistic","saved:statistic"}}) do
                 local _,record=Raw(job,"archive:"..pair[2]);if record and record.conflicted and not record.revision then record=nil end
                 if not record then _,record=Raw(job,pair[2]) end
-                if record and (record.deleted or record.value==false) then job[pair[1]]=nil;job[pair[1].."Removed"]=true end
+                -- A blocked save with no common base produces a synthetic absent flag.
+                -- The preserved copy is removed only by an accepted saved-history flag.
+                if record and record.revision and (record.deleted or record.value==false) then
+                    job[pair[1]]=nil;job[pair[1].."Removed"]=true
+                end
             end
             job.archiveTargetIndex=1;job.collection=1;job.memberIndex=1;job.compactIndex=1;job.phase="archive-compact"
         elseif phase=="archive-compact" then
@@ -1448,8 +1552,9 @@ function Replica.Create(options)
             job.historyField=field;job.historySource=old;job.historyPhase="raids";job.cursor=nil
             if field=="softReserveHistory" then job.historyValue=job.snapshot else job.historyValue=job.savedStatistic end
             local _,saved=Raw(job,field=="softReserveHistory" and "saved:snapshot" or "saved:statistic")
-            job.historyRemove=job.deleted and (field=="softReserveHistory" and job.snapshotRemoved or field=="raidStatistics" and job.savedStatisticRemoved)
-                or saved and (saved.deleted or field=="raidStatistics" and saved.value==false)
+            if job.deleted then
+                job.historyRemove=field=="softReserveHistory" and job.snapshotRemoved or field=="raidStatistics" and job.savedStatisticRemoved
+            else job.historyRemove=saved and (saved.deleted or field=="raidStatistics" and saved.value==false) end
             job.historyRemoved={};job.historyOwnKeys={};job.historyHadOwn=false;job.historyInserted=false
             job.historyAliases={};for _,source in ipairs(state.aliasSources[job.id] or {}) do job.historyAliases[source]=true end
             job.historyRenamedOld=nil;job.historyRenamedNew=nil;job.publishPhase="history-copy"
@@ -1726,7 +1831,7 @@ function Replica.Create(options)
     function api.OnStateSnapshotApplied(id,source)
         state.receivedSinceLoad=true;state.receivedRaids=state.receivedRaids or {};state.receivedRaids[id]=true
         state.changedRaids[id]=true;state.latestOperations[id]=nil
-        if source then api.LogSync("Received current raid "..tostring((Record(id,"raid:metadata") or {}).id or id).." from "..tostring(source)..".") end
+        if source then api.LogSync("Received current raid "..api.GetSyncRaidLabel(id).." from "..(SyncLabel(source) or "another officer")..".") end
         state.deletedSessions[id]=nil;state.raidInfo[id]=nil;prepared[id]=nil;jobs[id]=nil;state.aliasInputs[id]=nil
         ReindexAndQueue();Queue(id);if options.wake then options.wake() end
     end
@@ -1830,8 +1935,7 @@ function Replica.Create(options)
         for _,peer in ipairs(transport.peers or {}) do
             local activity=peer.activity
             if activity and activity.raidId then
-                local metadata=Record(Canonical(activity.raidId),"raid:metadata")
-                activity.raidName=metadata and metadata.id
+                activity.raidName=FindSyncRaidName(Canonical(activity.raidId))
             end
         end
         local catchingUp=id and api.IsRaidSyncEnabled(id) and CatchingUp(id) or false
@@ -1865,7 +1969,7 @@ function Replica.Create(options)
             lifecycle=visible and visible.state or nil
             if active and active.syncRaidId==id then lifecycle=active.syncEnded and "ended" or "active" end
         end
-        local metadata=id and Record(Canonical(id),"raid:metadata")
+        local raidName=id and FindSyncRaidName(Canonical(id))
         local lifecycleRevision,endedBy,savedAndEnded
         if lifecycle=="ended" and not catchingUp then
             local _,record=Record(Canonical(id),"raid:lifecycle")
@@ -1895,7 +1999,7 @@ function Replica.Create(options)
         if id and not api.IsRaidSyncEnabled(id) then syncStatus="Sync off" end
         return {syncStatus=syncStatus,dataRevision=state.revision,revision=state.revision+(transport.revision or 0),localOnly=transport.localOnly~=false,pending=transport.pending or 0,catchingUp=catchingUp or nil,
             conflicts=conflicts,compatible=transport.compatible~=false,peers=type(transport.peers)=="table" and transport.peers or {},
-            raidName=metadata and metadata.id,retryAvailable=transport.interrupted or waitingForSource or transport.lastError~=nil,lifecycle=lifecycle,lifecycleRevision=lifecycleRevision,
+            raidName=raidName,retryAvailable=transport.interrupted or waitingForSource or transport.lastError~=nil,lifecycle=lifecycle,lifecycleRevision=lifecycleRevision,
             endedBy=endedBy,savedAndEnded=savedAndEnded,recordingGap=recordingGap,csrWithheld=blocked and true or false,needsAttention=localFailure and true or false,message=message}
     end
     CatalogEntry=function(id)

@@ -6,7 +6,7 @@ local statusRefreshAt
 local lootRefresh,lootRefreshAt={},nil
 local onlineOfficers
 local transferStarts,transferStartCount,transferOrder={},0,0
-local transferContents={snapshot="current data",updates="updates",history="history"}
+local transferContents={snapshot="current data",history="history"}
 local transferLogLimit=100
 
 local function ForgetTransfers(name,id,direction,keepHistory)
@@ -22,10 +22,6 @@ local function ForgetTransfers(name,id,direction,keepHistory)
     end
 end
 local function TransferKey(name,id,direction,kind) return name.."\031"..id.."\031"..direction.."\031"..kind end
-local function RaidLabel(id)
-    local record=Raider.Services.RaidJournal.GetRecord(BootyRaiderDB,id,"raid:metadata")
-    return (string.gsub(tostring(record and record.value and record.value.id or id),"[%c|]"," "))
-end
 local function LogTransferStart(name,id,direction,phase,kind)
     local content=transferContents[kind]
     if phase~="start" or not content or not id or not name or (direction~="send" and direction~="receive") then return end
@@ -41,9 +37,10 @@ local function LogTransferStart(name,id,direction,phase,kind)
     end
     transferOrder=transferOrder+1;transferStartCount=transferStartCount+1
     transferStarts[key]={name=name,id=id,direction=direction,kind=kind,order=transferOrder}
-    local raid=RaidLabel(id).." ("..content..")"
-    if direction=="send" then runtime.replica.LogSync("Preparing raid "..raid.." for "..name..".")
-    else runtime.replica.LogSync("Requested raid "..raid.." from "..name..".") end
+    local label=runtime.replica.GetSyncRaidLabel(id)
+    local raid=(label=="Unknown raid" and "an unnamed raid" or "raid "..label).." ("..content..")"
+    if direction=="send" then runtime.replica.LogSync("Preparing "..raid.." for "..name..".")
+    else runtime.replica.LogSync("Requested "..raid.." from "..name..".") end
     statusChanged=true;SyncRuntime.Wake()
 end
 local maintenance,waitingConfirmation,compactedAt,maintenanceArmed={},{},{},false
@@ -313,6 +310,7 @@ function SyncRuntime.RefreshAuthority()
             presenceRevision=BootyLib.GuildDirectory.GetGeneration,
             send=function(prefix,text,channel) return SendAddonMessage(prefix,text,channel) end,
             activeRaidId=function() return runtime.replica.GetJoinedRaidId() end,
+            raidLabel=runtime.replica.GetSyncRaidLabel,
             isRaidEnabled=function(id) return runtime.replica.IsRaidSyncEnabled(id) end,
             getPendingRaidIds=function() return runtime.replica.GetPendingRaidIds() end,
             onRaidCaughtUp=function(id)
@@ -347,15 +345,12 @@ function SyncRuntime.RefreshAuthority()
             onRaidDelivered=function(name,id,count,lastOperationId)
                 ArmMaintenance()
                 local sentSnapshot=transferStarts[TransferKey(name,id,"send","snapshot")]
-                ForgetTransfers(name,id,"send")
+                ForgetTransfers(name,id,"send",true)
                 local operation=count==1 and lastOperationId and Raider.Services.RaidJournal.GetOperation(BootyRaiderDB,lastOperationId)
-                if operation and operation.kind~="raid.observe" and operation.kind~="raid.seed" and not operation.compacted then
-                    local action=Raider.Modules.RaidLog and Raider.Modules.RaidLog.FormatAction(operation) or operation.kind
-                    runtime.replica.LogSync(name.." confirmed raid "..RaidLabel(id)..": "..tostring(action))
-                elseif count>1 then
-                    runtime.replica.LogSync(name.." confirmed raid "..RaidLabel(id).." ("..count.." updates).")
+                if count>0 and (not operation or operation.kind~="raid.observe" and operation.kind~="raid.seed") then
+                    runtime.replica.LogSyncRaidUpdates(id,name,"send",count,operation and not operation.compacted and operation or nil)
                 elseif sentSnapshot then
-                    runtime.replica.LogSync(name.." confirmed synchronization of raid "..RaidLabel(id)..".")
+                    runtime.replica.LogSync(name.." confirmed synchronization of raid "..runtime.replica.GetSyncRaidLabel(id)..".")
                 end
             end,
             onStatus=function(status)

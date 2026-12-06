@@ -2,7 +2,7 @@
 ## Title: BootyRaider
 ## Notes: Raid sessions, loot tools, raid statistics and CSR. Works with or without Booty Suite.
 ## Author: Mukla
-## Version: 2.0.2-dev.6
+## Version: 2.0.2-dev.7
 ## X-Release-Version: 2.0.1
 ## RequiredDeps: BootyLib
 ## SavedVariables: BootyRaiderDB

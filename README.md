@@ -59,8 +59,9 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - After deleting the session and its snapshot, you can reuse the Raid ID. If Raid Stats still holds the old ID, save under another ID or remove the old statistics in Raid Stats first.
 - Saved raids show the newest saves first; removed sessions stay out of the Sync list.
 - Uncheck **Raid sync** for a private raid; previously shared copies remain.
-- **Sync log** names the officer and the cause of a failed transfer.
-- **Sync** shows the raid name when available and explains why a transfer is paused.
+- **Shared raids** lists active sessions and saved raids shared with officers. Older history can synchronize separately.
+- **Sync** shows progress by raid and reports incompatible addons next to the affected officer.
+- **Sync log** groups related changes and names the officer and cause of a failed transfer.
 - Use `/reload` or log out normally to write saved and received raid data to disk.
 
 **Upgrading from old test builds:** pre-journal raid/CSR test data is cleared once; settings and current synchronized data are retained.

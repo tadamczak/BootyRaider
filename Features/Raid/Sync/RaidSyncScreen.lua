@@ -68,10 +68,10 @@ local function Field(text)
     local c=UI.Theme.colors.goldText
     return string.format("|cff%02x%02x%02x",math.floor(c[1]*255),math.floor(c[2]*255),math.floor(c[3]*255))..text.."|r "
 end
-local activityLabels={checking="Checking raid updates",queued="Queued",sending="Sending",receiving="Receiving",
-    applying="Applying",retrying="Retrying",waiting="Waiting for updates",paused="Paused",synced="Synced"}
-local transferPriority={queued=1,paused=1,waiting=2,applying=3,sending=4,receiving=4,retrying=5}
-local progressUnits={['parts confirmed']=true,['parts sent']=true,['parts received']=true,['records staged']=true}
+local transferPriority={queued=2,paused=1,waiting=2,applying=2,sending=2,receiving=2,retrying=2}
+local transferKinds={history="history",snapshot="raid snapshot",updates="raid updates"}
+local progressUnits={records=true,updates=true}
+local progressRows=3
 local pauseLabels={
     combat="Resumes after combat",
     ["raid-group"]="Resumes after leaving the raid group",
@@ -80,44 +80,44 @@ local pauseLabels={
 }
 local emptyActivity={}
 local function OfficerPhase(peer)
+    if peer.compatible==false then return "Incompatible addon" end
     if peer.syncState=="interrupted" then return "Sync interrupted" end
     if peer.syncState=="error" then return "Sync error" end
     if peer.status=="Connecting" then return "Connecting" end
-    local activity=peer.activity
-    if peer.available and activity and activityLabels[activity.phase] then
-        if activity.phase=="retrying" then
-            if activity.direction=="send" then return "Retrying send" end
-            if activity.direction=="receive" then return "Retrying receive" end
-        elseif activity.phase=="waiting" then
-            if activity.direction=="send" then return "Awaiting confirmation" end
-            if activity.direction=="receive" then return "Waiting for data" end
-        end
-        return activityLabels[activity.phase]
-    end
-    if peer.syncState=="synced" or peer.syncState=="up to date" then return "Synced" end
-    if peer.available then return "Checking raid updates" end
+    if peer.available then return "Connected" end
     return "Offline"
 end
 local function TransferActivity(peer)
     local activity=peer.activity
-    if not peer.available or not activity then return end
-    local priority=transferPriority[activity.phase]
-    if priority and (priority>1 or activity.raidName or activity.raidId) then return priority end
+    if peer.available and activity and activity.raidId then return transferPriority[activity.phase] end
 end
-local function TransferDetail(peer,caption)
-    local activity=peer.available and peer.activity
-    if activity then
-        if type(activity.done)=="number" and type(activity.total)=="number" and activity.done>=0 and activity.total>0
-            and activity.done<=activity.total and progressUnits[activity.unit] then
-            caption=caption.." "..activity.done.."/"..activity.total.." "..activity.unit
-        end
-        local raid=activity.raidName
-        if (not raid or raid=="") and activity.raidId then raid="Raid name pending" end
-        if raid and raid~="" then caption=caption.." · "..raid end
-        local pause=activity.phase=="paused" and pauseLabels[activity.pauseReason]
-        if pause then caption=caption.." · "..pause end
-    end
+local function TransferDetail(peer)
+    local activity=peer.activity
+    local kind=transferKinds[activity.kind] or "raid updates"
+    local caption
+    if activity.phase=="paused" then caption="Paused "..kind
+    elseif activity.direction=="send" then caption="Sending "..kind
+    else caption="Receiving "..kind end
+    local raid=activity.raidName
+    if not raid or raid=="" then raid="Raid name pending" end
+    caption=raid.." · "..caption.." · "..peer.name
+    local pause=activity.phase=="paused" and pauseLabels[activity.pauseReason]
+    if pause then caption=caption.." · "..pause end
     return caption
+end
+local function SetProgressBar(bar,activity)
+    local done,total,unit=activity.raidDone,activity.raidTotal,activity.raidUnit
+    if type(done)=="number" and type(total)=="number" and done>=0 and total>0 and done<=total and progressUnits[unit] then
+        bar:SetMinMaxValues(0,total);bar:SetValue(done)
+        bar.text:SetText(tostring(done).."/"..tostring(total).." "..unit)
+    else
+        bar:SetMinMaxValues(0,1);bar:SetValue(0);bar.text:SetText("Total unavailable")
+    end
+end
+local syncInProgress={["Checking…"]=true,Queued=true,["Sending…"]=true,["Receiving…"]=true,["Applying…"]=true,
+    ["Syncing…"]=true,["Retrying…"]=true,["Waiting for transfer"]=true,["Waiting for updates"]=true}
+local function StableSyncStatus(status)
+    return syncInProgress[status.syncStatus] and "Synchronizing" or status.syncStatus
 end
 local function ReadSavedMember(key,value,deleted,raidId,revision)
     if deleted or type(value)~="table" or value.contentVersion~=2 or not string.find(key or "","saved:member:") then return value end
@@ -258,7 +258,7 @@ function Sync.Create(parent,api)
     end)
     UI.SetClassicButtonIcon(controller.retry,"refresh",13,7,2);controller.retry:Hide()
     controller.tabs={}
-    for index,value in ipairs({{"sessions","Raids"},{"log","Sync log"}}) do
+    for index,value in ipairs({{"sessions","Shared raids"},{"log","Sync log"}}) do
         local key=value[1]
         controller.tabs[key]=Button(frame,value[2],10+(index-1)*98,-82,92,function() controller:SelectTab(key) end)
         controller.tabs[key].bootyClassicKeepNormalSurface=true
@@ -267,11 +267,19 @@ function Sync.Create(parent,api)
         UI.SetClassicButtonIcon(controller.tabs[key],key=="log" and "rules" or "refresh",13,7,0)
     end
     for _,button in pairs(controller.tabs) do button.bootyCaptionBottomInset=0;button.bootyLabelInsets={22,4};UI.ApplyButtonCaptionBaseline(button) end
+    UI.AttachTooltip(controller.tabs.sessions,"Shared raids",
+        "Active sessions and saved raids shared with officers. Older history can synchronize separately.")
     controller.officers=Label(frame,"",360,-36,470,36)
     UI.AttachLabelTooltip(frame,controller.officers,"Officer synchronization",function() return controller.officersText or "No other officer connected." end)
-    controller.progress=Label(frame,"",360,-54,470,16)
-    if controller.progress.SetWordWrap then controller.progress:SetWordWrap(false) end
-    controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progress,"Raid synchronization progress",function() return controller.officersText or "" end)
+    controller.transfers={}
+    for index=1,progressRows do
+        local label=Label(frame,"",10,0,470,16)
+        if label.SetWordWrap then label:SetWordWrap(false) end
+        local bar=UI.ProgressBar.Create(frame,150,16)
+        controller.transfers[index]={label=label,bar=bar}
+    end
+    controller.progress=controller.transfers[1].label
+    controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progress,"Raid synchronization progress",function() return controller.transferDetails or "" end)
     controller.headings={}
     for _,title in ipairs({"#","Raid ID","Raid","Status","Sync status","Conflicts","Actions"}) do table.insert(controller.headings,Label(frame,title,10,-112,100,18)) end
     for _,heading in ipairs(controller.headings) do heading:SetTextColor(unpack(UI.Theme.colors.goldText)) end
@@ -624,17 +632,19 @@ function Sync.Create(parent,api)
     function controller:StatusChanged(status)
         local previous=self.renderedStatus
         if not previous or (status.dataRevision or status.revision)~=(previous.dataRevision or previous.revision)
-            or status.syncStatus~=previous.syncStatus or status.retryAvailable~=previous.retryAvailable or status.raidName~=previous.raidName then return true end
+            or StableSyncStatus(status)~=StableSyncStatus(previous) or status.retryAvailable~=previous.retryAvailable or status.raidName~=previous.raidName then return true end
         local peers,before=status.peers or {},previous.peers or {}
         if table.getn(peers)~=table.getn(before) then return true end
         local progressChanged=false
         for index,peer in ipairs(peers) do
             local old=before[index]
-            if peer.name~=old.name or peer.available~=old.available or peer.syncState~=old.syncState or peer.status~=old.status then return true end
-            if OfficerPhase(peer)~=OfficerPhase(old) or (TransferActivity(peer)~=nil)~=(TransferActivity(old)~=nil) then return true end
+            if peer.name~=old.name or OfficerPhase(peer)~=OfficerPhase(old) then return true end
             local activity,previousActivity=peer.activity or emptyActivity,old.activity or emptyActivity
-            if activity.raidId~=previousActivity.raidId or activity.raidName~=previousActivity.raidName or activity.unit~=previousActivity.unit
-                or activity.done~=previousActivity.done or activity.total~=previousActivity.total or peer.requestedRaidCount~=old.requestedRaidCount then
+            if TransferActivity(peer)~=TransferActivity(old) or activity.raidId~=previousActivity.raidId
+                or activity.raidName~=previousActivity.raidName or activity.direction~=previousActivity.direction
+                or (activity.phase=="paused")~=(previousActivity.phase=="paused")
+                or activity.kind~=previousActivity.kind or activity.pauseReason~=previousActivity.pauseReason or activity.raidUnit~=previousActivity.raidUnit
+                or activity.raidDone~=previousActivity.raidDone or activity.raidTotal~=previousActivity.raidTotal then
                 progressChanged=true
             end
         end
@@ -644,42 +654,63 @@ function Sync.Create(parent,api)
             local entry=row.entry
             if entry and not entry.log and not entry.conflict then
                 local value=statuses[entry.id] or self.api.GetStatus(entry.id);statuses[entry.id]=value
-                if value.syncStatus~=row.syncState:GetText() then return true,statuses end
+                if StableSyncStatus(value)~=row.syncState:GetText() then return true,statuses end
             end
         end
         return false,statuses,progressChanged
     end
     function controller:RefreshProgress(status)
-        local names,details={},{}
-        local highest=0
-        self.officerCount=0;self.interruptedCount=0;self.progressText=nil
+        local details,issues,byRaid,ordered={},{},{},{}
+        local previousCount=self.transferCount or 0
+        self.officerCount=0;self.interruptedCount=0
         for _,peer in ipairs(status.peers or {}) do
             if peer.available then self.officerCount=self.officerCount+1 end
             if peer.syncState=="interrupted" then self.interruptedCount=self.interruptedCount+1 end
-            if peer.available or peer.status=="Connecting" or peer.syncState=="error" or peer.syncState=="interrupted" then
-                local prefix=peer.name.." - "
-                local phase=OfficerPhase(peer)
-                local progress=TransferDetail(peer,phase)
-                local detail=prefix..progress
-                local count=peer.requestedRaidCount
-                if peer.available and type(count)=="number" and count>0 then
-                    detail=detail.." · "..count..(count==1 and " known raid to receive" or " known raids to receive")
+            local phase=OfficerPhase(peer)
+            if phase~="Offline" then table.insert(details,peer.name.." - "..phase) end
+            if phase~="Offline" and phase~="Connected" then table.insert(issues,peer.name.." - "..phase) end
+            local priority=TransferActivity(peer)
+            if priority then
+                local raidId=peer.activity.raidId
+                local existing=byRaid[raidId]
+                if not existing then
+                    existing={id=raidId,priority=priority,peer=peer}
+                    byRaid[raidId]=existing;table.insert(ordered,existing)
+                elseif priority>existing.priority or priority==existing.priority and peer.activity.raidTotal and not existing.peer.activity.raidTotal then
+                    existing.priority=priority;existing.peer=peer
                 end
-                table.insert(names,prefix..phase);table.insert(details,detail)
-                local priority=TransferActivity(peer)
-                if priority and priority>highest then highest=priority;self.progressText=progress end
             end
         end
-        if table.getn(names)==0 then
-            self.officersSummary="No other officer connected."
-            self.officersText=self.officersSummary
-        else
-            local title=Field(self.officerCount==table.getn(names) and "Connected officers:" or "Officers:")
-            self.officersSummary=title..table.concat(names,", ")
-            self.officersText=title.."\n"..table.concat(details,"\n")
+        table.sort(ordered,function(a,b)
+            local active=self.raidId
+            if (a.id==active)~=(b.id==active) then return a.id==active end
+            if a.priority~=b.priority then return a.priority>b.priority end
+            return a.id<b.id
+        end)
+        local summary=self.officerCount==0 and "No other officer connected." or
+            tostring(self.officerCount)..(self.officerCount==1 and " officer connected." or " officers connected.")
+        if issues[1] then
+            local other=table.getn(issues)-1
+            summary=summary.."  "..issues[1]..(other>0 and ("  +"..other) or "")
         end
-        self.progress:SetText(self.progressText or "")
-        if self.progressText then self.progress:Show();self.progressTooltip:Show() else self.progress:Hide();self.progressTooltip:Hide() end
+        self.officersSummary=summary
+        self.officersText=details[1] and ("Officers\n"..table.concat(details,"\n")) or summary
+        self.transferCount=math.min(progressRows,table.getn(ordered))
+        local transferDetails={}
+        for index,entry in ipairs(ordered) do transferDetails[index]=TransferDetail(entry.peer) end
+        self.transferDetails=table.concat(transferDetails,"\n")
+        self.officers:SetText(summary)
+        for index,row in ipairs(self.transfers) do
+            local entry=ordered[index]
+            if entry then
+                row.label:SetText(transferDetails[index]);row.label:Show()
+                SetProgressBar(row.bar,entry.peer.activity);row.bar:Show()
+            else
+                row.label:Hide();row.bar:Hide()
+            end
+        end
+        if self.transferCount>0 then self.progressTooltip:Show() else self.progressTooltip:Hide() end
+        if self.transferCount~=previousCount and not self.refreshing then frame:LayoutContent(frame:GetWidth(),frame:GetHeight()) end
     end
     function controller:Refresh(status,statuses)
         if not self:IsVisible() then return end
@@ -689,6 +720,7 @@ function Sync.Create(parent,api)
         self.status:Hide()
         if self.private then
             for _,widget in ipairs({self.message,self.empty,self.retry,self.selection,self.inspect,self.recover,self.progress,self.progressTooltip}) do widget:Hide() end
+            for _,row in ipairs(self.transfers) do row.label:Hide();row.bar:Hide() end
             for _,row in ipairs(self.rows) do row:Hide() end
             for _,heading in ipairs(self.headings) do heading:Hide() end
             if self.toolbar then self.toolbar:Hide() end
@@ -708,7 +740,12 @@ function Sync.Create(parent,api)
         local all,total={},0
         if self.tab=="log" then
             local log=self.api.GetSyncLog and self.api.GetSyncLog() or {};total=table.getn(log)
-            for index=self.offset+1,math.min(total,self.offset+visiblePageSize) do local entry=log[index];local gold=UI.Theme.colors.goldText;local color=string.format("|cff%02x%02x%02x",math.floor(gold[1]*255),math.floor(gold[2]*255),math.floor(gold[3]*255));table.insert(all,{name=color..Timestamp(entry.timestamp).."|r  "..entry.message,log=true}) end
+            local color=string.format("|cff%02x%02x%02x",math.floor(gold[1]*255),math.floor(gold[2]*255),math.floor(gold[3]*255))
+            for index=self.offset+1,math.min(total,self.offset+visiblePageSize) do
+                local entry=log[index]
+                local message=self.api.FormatSyncLogMessage and self.api.FormatSyncLogMessage(entry.message) or entry.message
+                table.insert(all,{name=color..Timestamp(entry.timestamp).."|r  "..message,log=true})
+            end
         elseif self.expanded then
             local conflicts;conflicts,total=self.api.ListConflicts(self.expanded,self.offset,visiblePageSize)
             for _,item in ipairs(conflicts or {}) do table.insert(all,{name=item.subject or item.id,conflictId=item.id,id=self.expanded,conflict=true,kind=item.kind,source=item.source}) end
@@ -726,7 +763,7 @@ function Sync.Create(parent,api)
             row.lifecycle:SetText(entry and (entry.state=="ended" and "Ended" or "Active") or "")
             local entryStatus
             if entry and not entry.log and not entry.conflict then entryStatus=statuses[entry.id] or self.api.GetStatus(entry.id);statuses[entry.id]=entryStatus end
-            row.syncState:SetText(entryStatus and entryStatus.syncStatus or "")
+            row.syncState:SetText(entryStatus and StableSyncStatus(entryStatus) or "")
             row.stateLabel:SetText(entry and not entry.log and not entry.conflict and ((entry.conflicts or 0)>0 and tostring(entry.conflicts) or "None") or "")
             for kind,button in pairs(row.actions) do
                 local show=entry and not entry.log and ((entry.conflict and kind=="resolve") or (not entry.conflict and (kind=="stop" and self.raidId==entry.id and (not self.api.IsRaidSyncEnabled or self.api.IsRaidSyncEnabled(entry.id)) or kind=="conflicts" and (entry.conflicts or 0)>0 or kind=="compare" and self.raidId and self.raidId~=entry.id)))
@@ -734,7 +771,7 @@ function Sync.Create(parent,api)
             end
             if entry then row:Show() else row:Hide() end
         end
-        self.empty:SetText(self.tab=="log" and "No synchronization events yet." or self.expanded and "No unresolved conflicts for this raid." or "No raids yet. New raids appear automatically when an officer shares them.")
+        self.empty:SetText(self.tab=="log" and "No synchronization events yet." or self.expanded and "No unresolved conflicts for this raid." or "No shared raid sessions or saved snapshots.")
         if total==0 then self.empty:Show() else self.empty:Hide() end
         self.count:SetText(total==0 and "0 entries" or (self.offset+1).."-"..math.min(self.offset+visiblePageSize,total).." / "..total)
         UI.SetButtonEnabled(self.previous,self.offset>0);UI.SetButtonEnabled(self.next,self.offset+visiblePageSize<total)
@@ -757,10 +794,14 @@ function Sync.Create(parent,api)
             headerHeight=math.max(22,UI.MeasureTextHeight(controller.officers,officerWidth,true))
         end
         controller.officers:SetHeight(headerHeight)
-        if controller.progressText then
-            controller.progress:ClearAllPoints();controller.progress:SetPoint("TOPLEFT",self,"TOPLEFT",208,-39-headerHeight)
-            controller.progress:SetWidth(officerWidth)
-            headerHeight=headerHeight+16
+        local barWidth=math.min(180,math.floor(w*0.27))
+        for index=1,controller.transferCount or 0 do
+            local row=controller.transfers[index]
+            row.label:ClearAllPoints();row.label:SetPoint("TOPLEFT",self,"TOPLEFT",14,-39-headerHeight)
+            row.label:SetWidth(w-barWidth-42)
+            row.bar:ClearAllPoints();row.bar:SetPoint("TOPRIGHT",self,"TOPRIGHT",-14,-39-headerHeight)
+            row.bar:SetWidth(barWidth)
+            headerHeight=headerHeight+20
         end
         if not controller.toolbar then controller.toolbar=UI.CreateToolbarSurface(self,false,true);controller.toolbar:SetFrameLevel(self:GetFrameLevel());UI.SetSurfaceHorizontalBorders(controller.toolbar,false,true) end
         controller.toolbar.bootyBorderOutsetLeft=0;controller.toolbar.bootyBorderOutsetRight=0
@@ -825,7 +866,8 @@ function Sync.Create(parent,api)
         if comparison then comparison:Hide() end
         for _,row in ipairs(controller.rows) do row.entry=nil;row.fullText=nil;row.label:SetText("") end
         controller.selected=nil;controller.raidId=nil;controller.raidName=nil;controller.revision=nil;controller.renderedStatus=nil
-        controller.progressText=nil;controller.officersText=nil;controller.officersSummary=nil;controller.progress:SetText("");controller.progress:Hide()
+        controller.transferCount=nil;controller.transferDetails=nil;controller.officersText=nil;controller.officersSummary=nil
+        for _,row in ipairs(controller.transfers) do row.label:SetText("");row.label:Hide();row.bar:Hide() end
         controller.progressTooltip:Hide()
     end)
     return controller
