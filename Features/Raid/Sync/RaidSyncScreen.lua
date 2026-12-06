@@ -93,25 +93,30 @@ end
 local overallLabels={checking="Checking for changes",syncing="Synchronizing raids",paused="Synchronization paused",
     waiting="Waiting for another officer",interrupted="Sync interrupted",["up-to-date"]="Up to date",
     disabled="Synchronization off",error="Sync error"}
+local transferLabels={preparing="Preparing data",sending="Sending",receiving="Receiving",
+    exchanging="Sending and receiving",applying="Applying updates"}
+local progressTones={syncing="active",paused="paused",interrupted="error",error="error",["up-to-date"]="complete"}
 local overallKinds={current="Current raid data",history="Raid history",mixed="Current raid data and history"}
 local overallDirections={receive="Receiving",send="Sending",both="Sending and receiving"}
 local raidStatusDescription="Check which raids are shared, review conflicts, or compare with the open raid. Sync runs automatically."
 local function SetProgressBar(bar,status)
     local progress=status.overall or emptyProgress
-    local caption=overallLabels[progress.state] or StableSyncStatus(status) or "Waiting for another officer"
+    local caption=progress.state=="syncing" and transferLabels[progress.phase] or overallLabels[progress.state]
+        or StableSyncStatus(status) or "Waiting for another officer"
     local done,total=progress.done,progress.total
     local value,maximum=0,1
-    if progress.state=="up-to-date" then value=1
-    elseif type(done)=="number" and done>=0 then
-        if type(total)=="number" and total>0 and done<=total then
-            value,maximum=done,total
-            caption=caption.." · "..done.."/"..total.." raids received"
-        elseif done>0 then
-            caption=caption.." · "..done.." raids received"
-        end
+    local counter
+    if type(done)=="number" and done>=0 and type(total)=="number" and total>0 and done<=total then
+        value,maximum=done,total
+        counter=done.."/"..total.." raids"
     end
-    bar:SetMinMaxValues(0,maximum);bar:SetValue(value)
-    bar.text:SetText(caption)
+    if progress.state=="up-to-date" then value=maximum end
+    if UI.ProgressBar.SetStatus then
+        UI.ProgressBar.SetStatus(bar,caption,counter,value,maximum,progressTones[progress.state] or "neutral")
+    else
+        bar:SetMinMaxValues(0,maximum);bar:SetValue(value)
+        bar.text:SetText(counter and (caption.." · "..counter) or caption)
+    end
 end
 local function ReadSavedMember(key,value,deleted,raidId,revision)
     if deleted or type(value)~="table" or value.contentVersion~=2 or not string.find(key or "","saved:member:") then return value end
@@ -262,9 +267,10 @@ function Sync.Create(parent,api)
     for _,button in pairs(controller.tabs) do button.bootyCaptionBottomInset=0;button.bootyLabelInsets={22,4};UI.ApplyButtonCaptionBaseline(button) end
     controller.officers=Label(frame,"",360,-36,470,36)
     UI.AttachLabelTooltip(frame,controller.officers,"Officers",function() return controller.officersText or "No other officer connected." end)
-    controller.progress=Label(frame,"Sync progress",14,0,100,16)
+    controller.progress=Label(frame,"Sync progress",14,0,100,22)
+    controller.progress:SetJustifyV("MIDDLE")
     controller.progress:SetTextColor(unpack(UI.Theme.colors.goldText))
-    controller.progressBar=UI.ProgressBar.Create(frame,410,16)
+    controller.progressBar=UI.ProgressBar.Create(frame,410,22,true)
     controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progressBar,"Sync progress",function() return controller.progressDetail or "" end)
     controller.raidStatusDescription=Label(frame,raidStatusDescription,14,0,638)
     controller.headings={}
@@ -627,7 +633,7 @@ function Sync.Create(parent,api)
             if peer.name~=old.name or OfficerPhase(peer)~=OfficerPhase(old) then return true end
         end
         local progress,oldProgress=status.overall or emptyProgress,previous.overall or emptyProgress
-        local progressChanged=progress.state~=oldProgress.state or progress.done~=oldProgress.done or progress.total~=oldProgress.total
+        local progressChanged=progress.state~=oldProgress.state or progress.phase~=oldProgress.phase or progress.done~=oldProgress.done or progress.total~=oldProgress.total
             or progress.kind~=oldProgress.kind or progress.direction~=oldProgress.direction or progress.pauseReason~=oldProgress.pauseReason
             or not progress.state and StableSyncStatus(status)~=StableSyncStatus(previous)
         local statuses={}
@@ -666,11 +672,8 @@ function Sync.Create(parent,api)
         local detail=kind and direction and direction.." · "..kind or kind
         local pause=pauseLabels[progress.pauseReason]
         if pause then detail=detail and detail.."\n"..pause or pause end
-        if not progress.total and (progress.state=="syncing" or progress.state=="checking") then
-            local note="The total is still unknown."
-            detail=detail and detail.."\n"..note or note
-        end
-        self.progressDetail=detail or overallLabels[progress.state] or StableSyncStatus(status) or self.officersSummary
+        self.progressDetail=detail
+        if detail then self.progressTooltip:Show() else self.progressTooltip:Hide() end
         SetProgressBar(self.progressBar,status)
     end
     function controller:Refresh(status,statuses)
@@ -752,10 +755,12 @@ function Sync.Create(parent,api)
             headerHeight=math.max(22,UI.MeasureTextHeight(controller.officers,officerWidth,true))
         end
         controller.officers:SetHeight(headerHeight)
+        local labelWidth=math.max(1,math.ceil(controller.progress:GetStringWidth()))
+        controller.progress:SetWidth(labelWidth)
         controller.progress:ClearAllPoints();controller.progress:SetPoint("TOPLEFT",self,"TOPLEFT",14,-39-headerHeight)
-        controller.progressBar:ClearAllPoints();controller.progressBar:SetPoint("TOPLEFT",self,"TOPLEFT",118,-39-headerHeight)
-        controller.progressBar:SetWidth(w-132)
-        headerHeight=headerHeight+22
+        controller.progressBar:ClearAllPoints();controller.progressBar:SetPoint("LEFT",controller.progress,"RIGHT",8,0)
+        controller.progressBar:SetWidth(w-labelWidth-36)
+        headerHeight=headerHeight+28
         if not controller.toolbar then controller.toolbar=UI.CreateToolbarSurface(self,false,true);controller.toolbar:SetFrameLevel(self:GetFrameLevel());UI.SetSurfaceHorizontalBorders(controller.toolbar,false,true) end
         controller.toolbar.bootyBorderOutsetLeft=0;controller.toolbar.bootyBorderOutsetRight=0
         UI.SetSurfaceHorizontalBorders(controller.toolbar,false,true)

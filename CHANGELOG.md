@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.2-dev.9 — 2026-12-06
+
+- Show the transfer phase and raid count separately on a taller sync progress bar.
+- Match transfer progress and log context on both officers when the scope is known.
+
 ## 2.0.2-dev.8 — 2026-12-06
 
 - Keep one overall synchronization indicator visible between packets and raids.

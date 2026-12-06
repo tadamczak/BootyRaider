@@ -251,11 +251,12 @@ function Sync.New(options)
         for id,progress in pairs(peer and peer.advertised or emptyValues) do if progress.transferring then ids[id]=true end end
         return ids
     end
-    local function Failure(reason,name,stage,detail)
+    local function Failure(reason,name,stage,detail,raidId,kind)
         local incompatible=reason=="incompatible-peer"
         local owner=incompatible and self.incompatiblePeers[name] or self.peers[name or ""] or self
         local key=tostring(reason)..":"..tostring(stage)
         if owner==self then key=key..":"..tostring(name) end
+        if raidId then key=key..":"..raidId..":"..tostring(kind) end
         if not incompatible then
             self.lastError=reason;self.lastErrorRaids=PeerRaids(name);self.lastErrorGlobal=not name
             owner.failureRaids=self.lastErrorRaids
@@ -267,9 +268,10 @@ function Sync.New(options)
         end
         owner.failureKey=key
         local who=name and LogText(name) or "client"
+        local scope=raidId and options.describeTransfer and options.describeTransfer(raidId,kind)
         local message
         if stage=="offline" then message="Sync paused: "..who.." went offline."
-        elseif stage=="request" then message="No reply from "..who.." to "..detail.."."
+        elseif stage=="request" then message="No reply from "..who.." to "..(scope and "the transfer request" or detail).."."
         elseif stage=="receive" then message="Stopped receiving data from "..who.." ("..detail.." parts received)."
         elseif stage=="acknowledgement" then message=who.." did not acknowledge sent data after 3 retries ("..detail.." parts confirmed)."
         elseif stage=="completion" then message=who.." did not confirm synchronization of raid "..detail.."."
@@ -277,6 +279,7 @@ function Sync.New(options)
         elseif stage=="encode" then message="Could not prepare data for "..who.."."
         elseif stage=="send" then message="Client could not send a synchronization message: "..detail.."."
         else message="Sync with "..who..": "..(failureReasons[reason] or messages[reason] or "Data was rejected during validation.") end
+        if scope then message=string.gsub(scope,"^%l",string.upper).." · "..message end
         message=message.." ["..LogText(reason).."]"
         owner.failureMessage=message
         if not incompatible then self.lastErrorMessage=message end
@@ -389,7 +392,8 @@ function Sync.New(options)
         local peer=self.peers[name]
         local advertised=direction=="send" and peer and peer.advertised and peer.advertised[id]
         if advertised then advertised.transferKind=kind end
-        self.overallWork={direction=direction,kind=kind=="history" and "history" or "current"}
+        self.overallWork=self.overallWork or {}
+        self.overallWork.direction=direction;self.overallWork.kind=kind=="history" and "history" or "current";self.overallWork.peer=name
         if id and options.onRaidTransfer then options.onRaidTransfer(name,id,direction,"start",kind) end
     end
     function self:TrackReceivedRaid(id,complete)
@@ -399,15 +403,70 @@ function Sync.New(options)
             return
         end
         if not run or run.finished then
-            run={raids={},done=0,total=0};self.syncRun=run
+            self.receiveRunSerial=(self.receiveRunSerial or 0)+1
+            run={serial=self.receiveRunSerial,raids={},done=0,total=0};self.syncRun=run
         end
         if run.raids[id]~=nil then return end
         if run.total>=Sync.limits.progressRaids then run.capped=true;return end
         run.raids[id]=false;run.total=run.total+1
     end
+    function self:QueueWithReceiveProgress(peer,payload,priority)
+        local run=self.syncRun
+        local previous=peer.reportedReceiveProgress
+        local report
+        if run and run.raids[payload.raidId]~=nil and not run.capped then
+            local soleSource=true
+            local presenceRevision=options.presenceRevision and options.presenceRevision()
+            for name,other in pairs(self.peers) do
+                if name~=peer.name and other.connected and not other.unavailable and not other.blocked
+                    and (not options.isOnline or options.isOnline(name) or presenceRevision~=nil and other.presenceRevision==presenceRevision) then
+                    soleSource=false;break
+                end
+            end
+            if payload.type~="caught-up" then
+                if not soleSource or run.source and run.source~=peer.name then run.source=false
+                elseif run.source==nil then run.source=peer.name end
+            end
+            if soleSource and run.source==peer.name and peer.inventory and peer.inventory.complete then
+                if payload.type=="caught-up" then
+                    run.receiptRaids=run.receiptRaids or {}
+                    if not run.receiptRaids[payload.raidId] then
+                        run.receiptRaids[payload.raidId]=true;run.receiptCount=(run.receiptCount or 0)+1
+                    end
+                end
+                local done=math.max(run.done,run.receiptCount or 0)
+                if not previous or previous[1]~=run.serial or previous[2]~=done or previous[3]~=run.total then
+                    report={run.serial,done,run.total}
+                end
+            elseif previous and payload.type~="caught-up" then report=false end
+        elseif previous and payload.type~="caught-up" then report=false end
+        -- Optional presentation metadata shares existing request and receipt
+        -- envelopes. It is never consulted by inventory or range scheduling.
+        payload.receiveProgress=report
+        local queued,why=Queue(peer.name,payload,priority)
+        if queued and report~=nil then peer.reportedReceiveProgress=report or nil end
+        return queued,why
+    end
+    function self:AcceptReceiveProgress(peer,payload)
+        local report=payload.receiveProgress
+        if report==nil or peer.receiveProgressPacket and payload.request<=peer.receiveProgressPacket then return end
+        if report==false then
+            peer.receiveProgress=nil;peer.receiveProgressPacket=payload.request
+            return
+        end
+        if type(report)~="table" or not Integer(report[1],9007199254740991) or report[1]<1
+            or not Integer(report[3],Sync.limits.progressRaids) or report[3]<1 or not Integer(report[2],report[3]) then return end
+        local previous=peer.receiveProgress
+        if previous and (report[1]<previous.serial or report[1]==previous.serial and (report[2]<previous.done or report[3]<previous.total)) then return end
+        peer.receiveProgress={serial=report[1],done=report[2],total=report[3]}
+        peer.receiveProgressPacket=payload.request
+    end
     local function Request(peer,payload,priority)
         self.sequence=self.sequence+1;payload.request=self.sequence
-        local queued,failure=Queue(peer.name,payload,priority)
+        local queued,failure
+        if payload.type=="state-request" or payload.type=="range-request" and not payload.history then
+            queued,failure=self:QueueWithReceiveProgress(peer,payload,priority)
+        else queued,failure=Queue(peer.name,payload,priority) end
         if not queued then return false,failure end
         peer.scheduledAt=Now()
         self.request={peer=peer.name,id=payload.request,payload=payload,priority=priority,started=Now(),activity=Now(),generation=peer.generation}
@@ -548,6 +607,7 @@ function Sync.New(options)
         if peer then
             peer.advertised=nil;peer.completionPending=nil;peer.liveSummaries=nil;peer.deltaCursors=nil;peer.urgentRanges=nil
             peer.deltaSnapshots=nil;peer.redirty=nil;peer.dirtyRaids=nil;peer.snapshot=nil
+            peer.receiveProgress=nil;peer.receiveProgressPacket=nil;peer.reportedReceiveProgress=nil
         end
         if self.request and self.request.peer==name then self.request=nil end
         if self.backgroundRequest and self.backgroundRequest.peer==name then self.backgroundRequest=nil end
@@ -578,10 +638,10 @@ function Sync.New(options)
         if peer.connected and options.onDisconnected then options.onDisconnected(peer.name,reason,reported) end
         peer.connected=false
     end
-    local function InterruptPeer(name,reason,stage,detail)
+    local function InterruptPeer(name,reason,stage,detail,raidId,kind)
         local peer=self.peers[name]
         if not peer then return end
-        Failure(reason,name,stage,detail)
+        Failure(reason,name,stage,detail,raidId,kind)
         peer.interruptedRaids=peer.failureRaids
         ClearPeerWork(name);Disconnect(peer,reason,true)
         peer.unavailable=true;peer.interrupted=reason;peer.needsSummary=nil;peer.summary=nil;peer.offset=0;peer.contactConfirmed=nil
@@ -796,6 +856,7 @@ function Sync.New(options)
         if not StateEnabled() or not Text(payload.raidId,300) or not Integer(payload.offset,131072) then return Reject("invalid-state-request",peer.name) end
         if payload.token~=nil and not Text(payload.token,300) then return Reject("invalid-state-token",peer.name) end
         if not Allowed(payload.raidId) then Queue(peer.name,{type="done",request=payload.request,missing=true},1);return true end
+        self:AcceptReceiveProgress(peer,payload)
         local priority=Priority(payload.raidId)
         if not Runnable(priority,payload.raidId) then return self:ReplyDeferred(peer,payload) end
         self.stateExports=self.stateExports or {};self.stateCache=self.stateCache or {}
@@ -933,6 +994,7 @@ function Sync.New(options)
             if not Text(payload.raidId,300) or not Integer(payload.generation,9007199254740991) then return Reject("invalid-completion",peer.name) end
             local progress=peer.advertised and peer.advertised[payload.raidId]
             if not progress or progress.generation~=payload.generation then return true,"stale-completion" end
+            self:AcceptReceiveProgress(peer,payload)
             peer.advertised[payload.raidId]=nil;self.statusDirty=true
             if options.onRaidDelivered then options.onRaidDelivered(peer.name,payload.raidId,progress.confirmed,progress.lastOperationId) end
             return true
@@ -943,6 +1005,7 @@ function Sync.New(options)
             if payload.planLast~=nil and (not Integer(payload.planLast,9007199254740991) or payload.planLast<payload.last
                 or payload.urgent==true or payload.history==true) then return Reject("invalid-transfer-plan",peer.name) end
             if not Allowed(payload.raidId) then Queue(peer.name,{type="done",request=payload.request,missing=true},1);return true,"raid-sync-disabled" end
+            if not payload.history then self:AcceptReceiveProgress(peer,payload) end
             if not Runnable(payload.history==true and 3 or payload.urgent==true and 0 or Priority(payload.raidId),payload.history==true and nil or payload.raidId) then
                 return self:ReplyDeferred(peer,payload)
             end
@@ -1089,17 +1152,30 @@ function Sync.New(options)
     end
 
     local activityOrder={paused=1,checking=2,queued=3,waiting=4,applying=5,sending=6,receiving=6,retrying=7}
-    local function MarkOverallWork(work,direction,kind,pauseReason)
-        if direction=="receive" then work.receiving=true elseif direction=="send" then work.sending=true end
+    local function MarkOverallWork(work,direction,kind,pauseReason,name,phase)
+        if direction=="receive" then work.receiving=true
+        elseif direction=="send" then
+            work.sending=true
+            if kind~="history" and name then
+                if work.sendPeer==nil then work.sendPeer=name elseif work.sendPeer~=name then work.sendPeer=false end
+            end
+        end
         if kind=="history" then work.history=true else work.current=true end
         if pauseReason then
             if not work.pauseReason or pauseReason<work.pauseReason then work.pauseReason=pauseReason end
-        else work.moving=true end
+        else
+            work.moving=true
+            if direction=="send" and (phase=="sending" or phase=="retrying") then
+                work.sendingData=true
+                if kind=="history" then work.sendingHistory=true else work.sendingCurrent=true end
+            elseif direction=="receive" and phase=="receiving" then work.receivingData=true
+            elseif direction=="receive" and phase=="applying" then work.applyingData=true end
+        end
     end
     local function StatusActivities(raidId,overall)
         if not self.enabled or not next(self.peers) then return emptyValues end
         local activities={}
-        local function Offer(name,id,phase,direction,priority,done,total,unit,retries,kind)
+        local function Offer(name,id,phase,direction,priority,done,total,unit,retries,kind,overallPhase)
             if not name or (raidId and id~=raidId) then return end
             local pauseReason
             if priority then
@@ -1110,7 +1186,7 @@ function Sync.New(options)
             end
             if overall and overall.available[name] then
                 if phase=="checking" then overall.checking=true
-                elseif direction and kind then MarkOverallWork(overall,direction,kind,pauseReason) end
+                elseif direction and kind then MarkOverallWork(overall,direction,kind,pauseReason,name,overallPhase or phase) end
             end
             local current=activities[name]
             if current and (activityOrder[current.phase]>activityOrder[phase] or current.phase==phase and (current.priority or 4)<=(priority or 4)) then return end
@@ -1128,7 +1204,8 @@ function Sync.New(options)
             local waiting=primary and work.total and work.everSent==work.total and confirmed<work.total
             if waiting and phase=="sending" then phase="waiting" end
             if (work.attempts or 0)>0 then phase="retrying" end
-            Offer(target,WorkRaid(work),phase,"send",work.priority,work.total and confirmed,work.total,primary and "parts confirmed" or "parts sent",work.attempts,WorkKind(work))
+            Offer(target,WorkRaid(work),phase,"send",work.priority,work.total and confirmed,work.total,primary and "parts confirmed" or "parts sent",work.attempts,WorkKind(work),
+                waiting and "sending" or phase)
         end
         for _,field in ipairs(streamFields) do
             local work=self[field]
@@ -1142,14 +1219,15 @@ function Sync.New(options)
         if importing then
             local delivery=self.stateDelivery
             Offer(importing.peer,importing.raidId,(delivery or importing.last) and "applying" or "queued",
-                "receive",importing.priority,importing.offset+(delivery and math.min(delivery.index-1,Count(delivery.payload.entries)) or 0),importing.job.expected,"records staged",nil,"snapshot")
+                "receive",importing.priority,importing.offset+(delivery and math.min(delivery.index-1,Count(delivery.payload.entries)) or 0),importing.job.expected,"records staged",nil,"snapshot",
+                importing.last and "applying" or "receiving")
         end
         for _,work in pairs(self.incoming) do
             if work.checking then Offer(work.sender,nil,"checking",nil,work.priority)
             else Offer(work.sender,work.statusRaidId,"receiving","receive",work.priority,work.received,work.total,"parts received",nil,work.transferKind) end
         end
         for _,work in ipairs(self.decodes) do
-            Offer(work.sender,work.statusRaidId or work.raidId,"applying","receive",work.priority,nil,nil,nil,nil,work.transferKind)
+            Offer(work.sender,work.statusRaidId or work.raidId,"applying","receive",work.priority,nil,nil,nil,nil,work.transferKind,"receiving")
         end
         for _,work in ipairs(self.pendingApplications or emptyValues) do
             Offer(work.peer or work.sender,WorkRaid(work),"applying","receive",work.request.priority,nil,nil,nil,nil,WorkKind(work.request) or "updates")
@@ -1192,6 +1270,54 @@ function Sync.New(options)
         if not peer.connected or peer.blocked or peer.unavailable or not Authority(name) then return false end
         if options.isOnline then return options.isOnline(name) or presenceRevision~=nil and peer.presenceRevision==presenceRevision end
         return now-(peer.seen or 0)<=120
+    end
+    function self:ResolveOverallPhase(status,work)
+        if status.state~="syncing" then return end
+        local phase
+        if work.sendingData and (work.receivingData or work.applyingData) then phase="exchanging"
+        elseif work.sendingData then phase="sending"
+        elseif work.applyingData then phase="applying"
+        elseif work.receivingData then phase="receiving"
+        else
+            local previous=self.overallPhase
+            if previous and previous.direction==status.direction and previous.kind==status.kind then
+                phase=previous.value=="applying" and "receiving" or previous.value
+            else phase="preparing" end
+        end
+        status.phase=phase
+        self.overallPhase=self.overallPhase or {}
+        self.overallPhase.value=phase;self.overallPhase.direction=status.direction;self.overallPhase.kind=status.kind
+    end
+    function self:ResolveOverallProgress(status,work,run,pendingReceive)
+        local direction=status.direction
+        if status.phase=="sending" then direction="send"
+        elseif status.phase=="receiving" or status.phase=="applying" then direction="receive"
+        elseif status.phase=="exchanging" then direction="both" end
+        if status.state=="syncing" then
+            self.lastOverallDirection=direction
+            self.lastOverallKind=work.sendingHistory and not work.sendingCurrent and direction=="send" and "history" or status.kind
+            self.lastOverallPeer=work.sendPeer
+        end
+        local kind=status.kind
+        local target=work.sendPeer
+        if direction=="send" and target==nil and self.overallWork and self.overallWork.direction=="send" then target=self.overallWork.peer end
+        if status.state=="up-to-date" then
+            direction=self.lastOverallDirection;kind=self.lastOverallKind;target=self.lastOverallPeer
+        end
+        if direction==nil and status.state=="interrupted" then return end
+        if direction==nil and self.lastOverallDirection~="send" and run and run.done<run.total and pendingReceive then direction="receive" end
+        if direction=="send" and kind~="history" and not (work.sendingHistory and not work.sendingCurrent) then
+            local peer=target and self.peers[target]
+            local report=peer and peer.receiveProgress
+            if report then status.done=report.done;status.total=report.total;status.unit="raids" end
+        elseif (direction=="receive" or direction==nil and status.state=="up-to-date") and run and run.total>0 and not run.capped
+            and (kind~="history" or not run.finished or status.state=="up-to-date") then
+            if not work.inventoryOpen then run.inventoryMeasured=true end
+            if direction=="receive" or not pendingReceive then
+                status.done=run.done;status.unit="raids"
+                if run.inventoryMeasured then status.total=run.total end
+            end
+        end
     end
     function self:GetOverallStatus()
         local now=Now()
@@ -1266,11 +1392,8 @@ function Sync.New(options)
             if status.state=="syncing" and not status.kind and self.overallWork then
                 status.kind=self.overallWork.kind;status.direction=self.overallWork.direction
             end
-            if run and run.total>0 and not run.capped then
-                status.done=run.done;status.unit="raids received"
-                if not work.inventoryOpen then run.inventoryMeasured=true end
-                if run.inventoryMeasured then status.total=run.total end
-            end
+            self:ResolveOverallPhase(status,work)
+            self:ResolveOverallProgress(status,work,run,pendingReceive)
         end
         self.overallCache={revision=self.revision,directory=directory,combat=combat,background=background,
             presenceRevision=presenceRevision,expires=expires,status=status,activities=activities}
@@ -1404,6 +1527,7 @@ function Sync.New(options)
         if type(self.db.raidSyncPendingFrontiers)~="table" then Status("invalid-progress-state");return false,self.reason end
         self.catchupTargets=self.db.raidSyncPendingFrontiers;self.progressRanges=0;self.catchup={}
         if CountMap(self.catchupTargets)>Sync.limits.progressRaids then Status("progress-raid-limit");return false,self.reason end
+        local retired={}
         for id,targets in pairs(self.catchupTargets) do
             if not Text(id,300) or type(targets)~="table" then Status("invalid-progress-state");return false,self.reason end
             for key,entry in pairs(targets) do
@@ -1411,12 +1535,20 @@ function Sync.New(options)
                     or entry.first<1 or not Integer(entry.last,9007199254740991) or entry.last<entry.first
                     or key~=entry.origin.."\031"..entry.first..":"..entry.last then Status("invalid-progress-state");return false,self.reason end
             end
-            self.progressRanges=self.progressRanges+CountMap(targets)
-            if Allowed(id) then self.catchup[id]=true;self:TrackReceivedRaid(id) end
+            if state.raids[id] and state.raids[id].tombstone then retired[id]=true
+            else
+                self.progressRanges=self.progressRanges+CountMap(targets)
+                if Allowed(id) then self.catchup[id]=true end
+            end
         end
         if self.progressRanges>Sync.limits.progressRanges then Status("progress-range-limit");return false,self.reason end
         local held=options.getPendingRaidIds and options.getPendingRaidIds() or {}
-        for id,pending in pairs(held) do if pending and Allowed(id) then self.catchup[id]=true end end
+        for id,pending in pairs(held) do
+            if pending then
+                if state.raids[id] and state.raids[id].tombstone then retired[id]=true
+                elseif Allowed(id) then self.catchup[id]=true end
+            end
+        end
         self.session=tostring(Value(options.session) or (math.floor(Now()*1000).."-"..math.random(1,999999)))
         self.starts=(self.starts or 0)+1
         if self.starts>1 then self.session=string.sub(self.session,1,20).."-r"..self.starts end
@@ -1424,13 +1556,18 @@ function Sync.New(options)
         self.enabled=true;self.failureKey=nil;self.lastError=nil;self.lastErrorMessage=nil;self.lastTick=Now();self.tokens=Sync.limits.burst;self.discoveryRemaining=2;self.discoveryAt=Now()+3
         local queued,reason=Hello()
         if not queued then self:Stop(reason);return false,reason end
+        for id in pairs(retired) do
+            self.catchupTargets[id]=nil
+            if held[id] and options.onRetiredRaidPendingCleared then options.onRetiredRaidPendingCleared(id) end
+        end
         Status("discovering");return true
     end
     function self:Stop(reason)
         self.enabled=false;self.peers={};self.incompatiblePeers={};self.outbox={};self.controls={};self.incoming={};self.completed={};self.decodes={};self.exports={}
         self.dependencies={};self.sentOperations={};self.receipts={};self.receiptRanges=0;self.outgoing=nil;self.encoding=nil;self.request=nil;self.backgroundRequest=nil;self.backgroundOutgoing=nil;self.backgroundEncoding=nil;self.bufferBytes=0;self.discoveryAt=nil;self.announce=nil;self.deltaAt=nil;self.pausedAt=nil;self.pauseReason=nil;self.catchupCandidates={};self.importCounts=nil
         self.stateImport=nil;self.stateDelivery=nil;self.stateExports=nil;self.stateCache=nil;self.pendingApplications=nil;self.pendingBytes=0;self.stateCancels=nil;self.stateSources=nil
-        self.syncRun=nil;self.overallCache=nil;self.overallWork=nil
+        self.syncRun=nil;self.overallCache=nil;self.overallWork=nil;self.overallPhase=nil
+        self.lastOverallDirection=nil;self.lastOverallKind=nil;self.lastOverallPeer=nil
         Status(reason or "disabled")
     end
     function self:RefreshRaidPolicy(changedId)
@@ -1473,12 +1610,7 @@ function Sync.New(options)
             for operation,sent in pairs(self.sentOperations) do if sent.raidId==id then self.sentOperations[operation]=nil end end
         end
         CancelStateImport(cancelledImport)
-        if next(disabled) then
-            self.syncRun=nil
-            for id,targets in pairs(self.catchupTargets) do
-                if Allowed(id) and next(targets) then self:TrackReceivedRaid(id) end
-            end
-        end
+        if next(disabled) then self.syncRun=nil end
         -- Existing mixed inventory pages may reveal metadata, never private
         -- operation values. New requests rebuild their filtered inventory.
         for _,peer in pairs(self.peers) do peer.needsSummary=true;peer.offset=0;peer.inventory=nil;peer.summary=nil;peer.snapshot=nil end
@@ -1531,6 +1663,7 @@ function Sync.New(options)
             peer.summary=nil;peer.offset=0;peer.cooldown=nil;peer.unavailable=nil;peer.blocked=nil;peer.interrupted=nil
             peer.failureKey=nil;peer.contactConfirmed=nil;peer.connected=false;peer.needsSummary=true
             peer.advertised=nil;peer.completionPending=nil;peer.inventory=nil;peer.liveSummaries=nil;peer.deltaCursors=nil;peer.urgentRanges=nil;peer.deltaSnapshots=nil;peer.dirtyRaids=nil;peer.redirty=nil;peer.historyActive=nil
+            peer.receiveProgress=nil;peer.receiveProgressPacket=nil;peer.reportedReceiveProgress=nil
         end
         return self:Start()
     end
@@ -2317,7 +2450,7 @@ function Sync.New(options)
                 if now-transfer.activity>Sync.limits.timeout then
                     if transfer.multicast and transfer.ackPeer~=self.actor then
                         ReleaseIncoming(key);local peer=self.peers[transfer.sender];if peer then peer.needsSummary=true;peer.offset=0 end;self.statusDirty=true
-                    else InterruptPeer(transfer.sender,"transfer-timeout","receive",tostring(transfer.received).." of "..tostring(transfer.total)) end
+                    else InterruptPeer(transfer.sender,"transfer-timeout","receive",tostring(transfer.received).." of "..tostring(transfer.total),transfer.statusRaidId,transfer.transferKind) end
                 elseif transfer.ackRetryAt and now>=transfer.ackRetryAt then
                     -- A lost ACK can stall both directions at this window. One
                     -- bounded repeat can recover it without another data part.
@@ -2336,7 +2469,8 @@ function Sync.New(options)
             local request=self.request.payload
             local description=request.type=="summary-request" and "the raid list request"
                 or request.raidId and "the request for raid "..RaidLabel(request.raidId) or "the request for a missing raid change"
-            InterruptPeer(self.request.peer,"source-timeout","request",description)
+            local kind=request.type=="state-request" and "snapshot" or request.history==true and "history" or "updates"
+            InterruptPeer(self.request.peer,"source-timeout","request",description,request.raidId,kind)
             self.stats.retries=self.stats.retries+1
         end
         if self.deltaAt and now>=self.deltaAt then
@@ -2433,7 +2567,7 @@ function Sync.New(options)
                 for id,generation in pairs(peer.completionPending or emptyValues) do
                     if Count(self.outbox)>=Sync.limits.outbox then break end
                     self.sequence=self.sequence+1
-                    if Queue(name,{type="caught-up",request=self.sequence,raidId=id,generation=generation},1) then peer.completionPending[id]=nil end
+                    if self:QueueWithReceiveProgress(peer,{type="caught-up",request=self.sequence,raidId=id,generation=generation},1) then peer.completionPending[id]=nil end
                 end
             end
         end
@@ -2450,7 +2584,7 @@ function Sync.New(options)
         if outgoing and Runnable(outgoing.priority,outgoing.raidId) and now-outgoing.activity>Sync.limits.retry then
             outgoing.sent=outgoing.ack;outgoing.activity=now;outgoing.attempts=outgoing.attempts+1;self.stats.retries=self.stats.retries+1
             if outgoing.attempts>3 then
-                InterruptPeer(outgoing.ackPeer or outgoing.target,"transfer-timeout","acknowledgement",tostring(outgoing.ack).." of "..tostring(outgoing.total))
+                InterruptPeer(outgoing.ackPeer or outgoing.target,"transfer-timeout","acknowledgement",tostring(outgoing.ack).." of "..tostring(outgoing.total),outgoing.raidId,outgoing.transferKind)
                 local replacement=outgoing.audience and Primary(outgoing.audience,outgoing.ackPeer)
                 if replacement then outgoing.ackPeer=replacement;outgoing.ack=0;outgoing.sent=0;outgoing.activity=now;outgoing.attempts=0
                 else if self.outgoing==outgoing then self.outgoing=nil end;outgoing=nil end
@@ -2492,7 +2626,7 @@ function Sync.New(options)
         if not working and (self.overallWork or run and not run.finished and run.done==run.total) then
             self.overallCache=nil
             if self:GetOverallStatus().state=="up-to-date" then
-                self.overallWork=nil
+                self.overallWork=nil;self.overallPhase=nil
                 if run and run.done==run.total then run.finished=true end
             end
         end

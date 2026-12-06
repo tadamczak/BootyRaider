@@ -200,6 +200,13 @@ function Replica.Create(options)
     function api.GetSyncRaidLabel(id)
         return FindSyncRaidName(id,true)
     end
+    local transferScopes={snapshot={"current data","current raid data"},history={"history","raid history"},updates={"updates","raid updates"}}
+    function api.DescribeSyncTransfer(id,kind)
+        local scope=transferScopes[kind]
+        if not scope then return nil end
+        local label=api.GetSyncRaidLabel(id)
+        return label and "raid "..label.." ("..scope[1]..")" or scope[2]
+    end
     local function MatchLegacyRaidId(message,first,last,realmLength)
         if not realmLength or realmLength<1 or realmLength>96 then return end
         local actorPrefix=last+1+realmLength
@@ -432,11 +439,26 @@ function Replica.Create(options)
             if Canonical(id)~=previous.canonical or (state.aliasBlocked[id] and true or false)~=previous.blocked then Queue(id) end
         end
     end
+    local function ClearStoredProjectionHold(id)
+        if db.raidSyncProjectionPending then db.raidSyncProjectionPending[id]=nil end
+        if db.raidSyncProjectionAliases then db.raidSyncProjectionAliases[id]=nil end
+    end
+    function api.OnRetiredRaidPendingCleared(id)
+        local raid=Raid(id)
+        if not raid or raid.tombstone~=true then return false end
+        if not state.deferred[id] and not (db.raidSyncProjectionPending and db.raidSyncProjectionPending[id])
+            and not (db.raidSyncProjectionAliases and db.raidSyncProjectionAliases[id]) then return true end
+        ClearStoredProjectionHold(id)
+        state.deferred[id]=nil;state.raidInfo[id]=nil;state.aliasInputs[id]=nil;state.deletedSessions[id]=nil
+        state.receivedCounts[id],state.receivedSources[id],state.receivedLast[id]=nil,nil,nil
+        ReindexAndQueue();Queue(id)
+        if options.wake then options.wake() end
+        return true
+    end
     function api.OnRaidCaughtUp(id)
         if state.transport and state.transport.IsRaidCatchingUp and state.transport:IsRaidCatchingUp(id) then return false end
         if not state.deferred[id] and not (db.raidSyncProjectionPending and db.raidSyncProjectionPending[id]) then return true end
-        if db.raidSyncProjectionPending then db.raidSyncProjectionPending[id]=nil end
-        if db.raidSyncProjectionAliases then db.raidSyncProjectionAliases[id]=nil end
+        ClearStoredProjectionHold(id)
         ReindexAndQueue()
         local count=state.receivedCounts[id]
         if count then
@@ -1844,8 +1866,7 @@ function Replica.Create(options)
         state.receivedSinceLoad=true;state.receivedRaids=state.receivedRaids or {};state.receivedRaids[id]=true
         state.changedRaids[id]=true;state.latestOperations[id]=nil
         if source then
-            local label=api.GetSyncRaidLabel(id)
-            api.LogSync("Received current raid "..(label or "data").." from "..(SyncLabel(source) or "another officer")..".")
+            api.LogSync("Received "..api.DescribeSyncTransfer(id,"snapshot").." from "..(SyncLabel(source) or "another officer")..".")
         end
         state.deletedSessions[id]=nil;state.raidInfo[id]=nil;prepared[id]=nil;jobs[id]=nil;state.aliasInputs[id]=nil
         ReindexAndQueue();Queue(id);if options.wake then options.wake() end

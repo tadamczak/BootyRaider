@@ -6,7 +6,6 @@ local statusRefreshAt
 local lootRefresh,lootRefreshAt={},nil
 local onlineOfficers
 local transferStarts,transferStartCount,transferOrder={},0,0
-local transferContents={snapshot="current data",history="history"}
 local transferLogLimit=100
 
 local function ForgetTransfers(name,id,direction,keepHistory)
@@ -23,8 +22,7 @@ local function ForgetTransfers(name,id,direction,keepHistory)
 end
 local function TransferKey(name,id,direction,kind) return name.."\031"..id.."\031"..direction.."\031"..kind end
 local function LogTransferStart(name,id,direction,phase,kind)
-    local content=transferContents[kind]
-    if phase~="start" or not content or not id or not name or (direction~="send" and direction~="receive") then return end
+    if phase~="start" or (kind~="snapshot" and kind~="history") or not id or not name or (direction~="send" and direction~="receive") then return end
     local key=TransferKey(name,id,direction,kind)
     if transferStarts[key] then return end
     -- Keep deduplication bounded independently of raid history and peer count.
@@ -37,8 +35,7 @@ local function LogTransferStart(name,id,direction,phase,kind)
     end
     transferOrder=transferOrder+1;transferStartCount=transferStartCount+1
     transferStarts[key]={name=name,id=id,direction=direction,kind=kind,order=transferOrder}
-    local label=runtime.replica.GetSyncRaidLabel(id)
-    local subject=label and "raid "..label.." ("..content..")" or kind=="snapshot" and "current raid data" or "raid history"
+    local subject=runtime.replica.DescribeSyncTransfer(id,kind)
     if direction=="send" then runtime.replica.LogSync("Preparing "..subject.." for "..name..".")
     else runtime.replica.LogSync("Requested "..subject.." from "..name..".") end
     statusChanged=true;SyncRuntime.Wake()
@@ -311,12 +308,14 @@ function SyncRuntime.RefreshAuthority()
             send=function(prefix,text,channel) return SendAddonMessage(prefix,text,channel) end,
             activeRaidId=function() return runtime.replica.GetJoinedRaidId() end,
             raidLabel=function(id) return runtime.replica.GetSyncRaidLabel(id) or "with name pending" end,
+            describeTransfer=runtime.replica.DescribeSyncTransfer,
             isRaidEnabled=function(id) return runtime.replica.IsRaidSyncEnabled(id) end,
             getPendingRaidIds=function() return runtime.replica.GetPendingRaidIds() end,
             onRaidCaughtUp=function(id)
                 ForgetTransfers(nil,id,"receive",true)
                 runtime.replica.OnRaidCaughtUp(id)
             end,
+            onRetiredRaidPendingCleared=runtime.replica.OnRetiredRaidPendingCleared,
             priority=function(id)
                 local current=Raider.Database.GetRaidAttendance();if current and current.syncRaidId==id then return 1 end
                 local record=Raider.Services.RaidJournal.GetRecord(BootyRaiderDB,id,"saved:flags")
@@ -346,13 +345,10 @@ function SyncRuntime.RefreshAuthority()
                 ArmMaintenance()
                 local sentSnapshot=transferStarts[TransferKey(name,id,"send","snapshot")]
                 ForgetTransfers(name,id,"send",true)
+                if sentSnapshot then runtime.replica.LogSync(name.." confirmed "..runtime.replica.DescribeSyncTransfer(id,"snapshot")..".") end
                 local operation=count==1 and lastOperationId and Raider.Services.RaidJournal.GetOperation(BootyRaiderDB,lastOperationId)
                 if count>0 and (not operation or operation.kind~="raid.observe" and operation.kind~="raid.seed") then
                     runtime.replica.LogSyncRaidUpdates(id,name,"send",count,operation and not operation.compacted and operation or nil)
-                elseif sentSnapshot then
-                    local label=runtime.replica.GetSyncRaidLabel(id)
-                    local received=label and "synchronization of raid "..label or "receiving current raid data"
-                    runtime.replica.LogSync(name.." confirmed "..received..".")
                 end
             end,
             onStatus=function(status)
