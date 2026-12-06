@@ -1423,8 +1423,14 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
             end
         end
     end
+    local reserves=Raider.Services.RaidRes
+    local lateReserves,importChanged
+    if preservePrevious and attendance.softReserveImport and reserves and reserves.Reconcile then
+        local _,assigned,changed=reserves.Reconcile(previousAttendance,attendance)
+        lateReserves,importChanged=assigned,changed
+    end
     if preservePrevious and attendance.syncRaidId and Raider.Services.RaidAudit then
-        local ok,reason=Raider.Services.RaidAudit.ObserveRoster(attendance)
+        local ok,reason=Raider.Services.RaidAudit.ObserveRoster(attendance,lateReserves,importChanged,previousAttendance)
         if not ok then return nil,reason end
     end
     return table.getn(members), attendance, previousAttendance, preservePrevious

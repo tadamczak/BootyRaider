@@ -240,8 +240,6 @@ function Settings.Get()
         fields={}
         Field("raidSyncEnabled","Synchronize raids and CSR with other officers","checkbox",{"General"},nil,nil,nil,nil,
             "Share raid changes with authorized guild officers. Only saved, ended raids appear in Raid Stats and contribute to CSR.")
-        Field("raidLiveTrackingEnabled","Live tracking","checkbox",{"Addon UI","Raid","General"},nil,nil,nil,nil,
-            "Refresh the physical raid roster while the Raid view or Loot Master window is visible. Session loot recording remains active until the session is paused or ended.")
         Field("raidHideSectionHeader","Hide section header","checkbox",{"Addon UI","Raid","General"})
         Field("raidClassColors","Use class colors","checkbox",{"Addon UI","Raid","General"})
         Field("raidStatsHideSectionHeader","Hide section header","checkbox",{"Addon UI","Raid Stats","General"})

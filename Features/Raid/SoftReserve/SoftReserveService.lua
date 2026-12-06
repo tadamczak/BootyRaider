@@ -680,6 +680,44 @@ function RaidResService.GetRollForExport(attendance)
     return attendance and attendance.softReserveImport and attendance.softReserveImport.rollForExport or ""
 end
 
+-- Imported rows are replaced on successful edits. Keep the name index for as
+-- long as a roster observation still shares the same unmatched array.
+local reservationIndexes = setmetatable({}, {__mode="k"})
+local function ReservationPositions(reservations)
+    if not reservations then return nil end
+    local count = table.getn(reservations)
+    if count==0 then return nil end
+    local cached = reservationIndexes[reservations]
+    if cached and cached.count==count then return cached.positions end
+    local positions = {}
+    for index,reservation in ipairs(reservations) do
+        local key = NormalizeName(reservation.name)
+        if key~="" then
+            if positions[key]~=nil then positions[key]=false
+            else positions[key]=index end
+        end
+    end
+    reservationIndexes[reservations]={count=count,positions=positions}
+    return positions
+end
+
+local function PreviousMembers(attendance)
+    local result = {}
+    for _,field in ipairs(participantFields) do
+        for _,member in ipairs(attendance[field] or {}) do
+            local key = NormalizeName(member.name)
+            if not result[key] then result[key]=member end
+        end
+    end
+    return result
+end
+
+local function SameNames(left,right)
+    if not right or table.getn(left)~=table.getn(right) then return false end
+    for index,name in ipairs(left) do if name~=right[index] then return false end end
+    return true
+end
+
 function RaidResService.Reconcile(previousAttendance, attendance)
     local previousImport = previousAttendance and previousAttendance.softReserveImport
     if not attendance or type(attendance.members) ~= "table" or not previousImport then return false end
@@ -689,82 +727,78 @@ function RaidResService.Reconcile(previousAttendance, attendance)
     attendance.lastSavedAt = previousAttendance.lastSavedAt
     attendance._sessionDraft = previousAttendance._sessionDraft
     attendance.srCustomChanges = previousAttendance.srCustomChanges
-    local reservationsByName, manualReservations, previousAssignmentState = {}, {}, {}
-    local index
-    for index = 1, table.getn(previousImport.unmatchedReservations or {}) do
-        local reservation = previousImport.unmatchedReservations[index]
-        if reservation.manualOnly == true then
-            table.insert(manualReservations, { name = reservation.name, itemIds = reservation.itemIds, manualOnly = true })
-        else
-            reservationsByName[NormalizeName(reservation.name)] = { name = reservation.name, itemIds = reservation.itemIds }
-        end
-    end
-    for collectionIndex=1,2 do
-      local collection=collectionIndex==1 and previousAttendance.members or previousAttendance.departedMembers
-      for index = 1, table.getn(collection or {}) do
-        local member = collection[index]
-        local key = NormalizeName(member.name)
-        local assigned = member.srItemIds and table.getn(member.srItemIds) > 0
-        -- nil means a new roster member, false means an existing member with
-        -- no assignment, true means a previous assignment may be carried over.
-        -- This preserves saved assignments even for snapshots without a marker.
-        previousAssignmentState[key] = previousAssignmentState[key] == true or assigned and true or false
-        if assigned then
-            reservationsByName[key] = { name = member.srSourceName or member.name, itemIds = member.srItemIds }
-        end
-      end
-    end
-
+    local reservations = previousImport.unmatchedReservations
+    local positions = ReservationPositions(reservations)
+    local activeMatches, previousMembers, matchedRows, matchedMembers
     local missingNames = {}
-    for index = 1, table.getn(attendance.members) do
-        local member = attendance.members[index]
+    for _,member in ipairs(attendance.members) do
         local key = NormalizeName(member.name)
-        local reservation = reservationsByName[key]
-        if reservation and table.getn(reservation.itemIds or {}) == 0 then
-            -- An imported participant can join without reserving an item.
-            -- Remove their outside record, then report the normal missing SR.
-            reservationsByName[key] = nil
-            reservation = nil
+        -- Physical captures already carry current and departed SR state.
+        -- A bare roster, for example after restoring a saved snapshot, may
+        -- still need to recover those fields from its predecessor.
+        if member.sr==nil and not member.srItemIds and not member.srOptOut then
+            previousMembers=previousMembers or PreviousMembers(previousAttendance)
+            local previous=previousMembers[key]
+            if previous then
+                member.sr,member.srItemIds,member.srSourceName=previous.sr,previous.srItemIds,previous.srSourceName
+                member.srException,member.srOptOut=previous.srException,previous.srOptOut
+            end
         end
         if member.srOptOut then
-            reservationsByName[key]=nil
             member.sr="";member.srItemIds=nil;member.srSourceName=nil;member.srException=nil
-        elseif member.srItemIds and table.getn(member.srItemIds) > 0 then
-            reservationsByName[key] = nil
-        elseif reservation and previousAssignmentState[key] ~= false then
-            member.srItemIds = reservation.itemIds
-            member.srSourceName = reservation.name
-            local labels, itemIndex = {}, nil
-            for itemIndex = 1, table.getn(reservation.itemIds or {}) do labels[itemIndex] = tostring(reservation.itemIds[itemIndex]) end
-            member.sr = table.concat(labels, ", ")
-            reservationsByName[key] = nil
-        else
+        elseif table.getn(member.srItemIds or {})==0 then
             member.sr = ""; member.srItemIds = nil; member.srSourceName = nil
-            missingNames[table.getn(missingNames) + 1] = member.name
+        end
+        if positions and positions[key] then
+            -- Two roster names can normalize to the same spelling. A match
+            -- is only safe if exactly one current character owns that key.
+            activeMatches=activeMatches or {}
+            if activeMatches[key]~=nil then activeMatches[key]=false
+            else activeMatches[key]=member end
+        end
+        local exception = attendance.srCustomChanges and attendance.srCustomChanges["exception:"..key]
+        if exception and not member.srOptOut then member.srException=exception.allowed==true and true or nil end
+    end
+    if activeMatches then
+        for key,member in pairs(activeMatches) do
+            local index = positions[key]
+            local reservation = reservations[index]
+            local manual = attendance.srCustomChanges and attendance.srCustomChanges["items:"..key]
+            if member and reservation.manualOnly~=true and not manual and not member.srOptOut and not member.srItemIds then
+                matchedRows=matchedRows or {}
+                matchedRows[index]=true
+                if table.getn(reservation.itemIds or {})>0 then
+                    AssignItems(member,reservation.itemIds,reservation.name)
+                    matchedMembers=matchedMembers or {}
+                    table.insert(matchedMembers,member)
+                end
+            end
         end
     end
-
-    -- An observed participant's SR stays with that participant after leaving;
-    -- it is not a second, unassigned reservation available to another player.
-    for _,member in ipairs(attendance.departedMembers or {}) do reservationsByName[NormalizeName(member.name)]=nil end
-    local unmatchedNames, unmatchedReservations = {}, manualReservations
-    for index = 1, table.getn(manualReservations) do table.insert(unmatchedNames, manualReservations[index].name) end
-    local _, reservation
-    for _, reservation in pairs(reservationsByName) do
-        table.insert(unmatchedNames, reservation.name)
-        table.insert(unmatchedReservations, reservation)
+    for _,member in ipairs(attendance.members) do
+        if not member.srOptOut and not member.srItemIds then table.insert(missingNames,member.name) end
     end
-    table.sort(missingNames); table.sort(unmatchedNames)
-    table.sort(unmatchedReservations, function(a, b) return string.lower(a.name or "") < string.lower(b.name or "") end)
-    attendance.softReserveImport = previousImport
-    for _, change in pairs(attendance.srCustomChanges or {}) do
-        local member = FindMember(attendance, change.name)
-        if member then
-            if change.kind == "exception" and not member.srOptOut then member.srException = change.allowed == true and true or nil end
+    table.sort(missingNames)
+    attendance.softReserveImport=previousImport
+    if matchedRows or not SameNames(missingNames,previousImport.missingNames) then
+        local importInfo = {}
+        for key,value in pairs(previousImport) do importInfo[key]=value end
+        importInfo.missingNames=missingNames
+        if matchedRows then
+            local unmatchedNames, unmatchedReservations = {}, {}
+            for index,reservation in ipairs(reservations) do
+                if not matchedRows[index] then
+                    table.insert(unmatchedNames,reservation.name)
+                    table.insert(unmatchedReservations,reservation)
+                end
+            end
+            table.sort(unmatchedNames)
+            importInfo.unmatchedNames=unmatchedNames
+            importInfo.unmatchedReservations=unmatchedReservations
         end
+        attendance.softReserveImport=importInfo
     end
-    previousImport.missingNames = missingNames; previousImport.unmatchedNames = unmatchedNames; previousImport.unmatchedReservations = unmatchedReservations
-    return true
+    return true,matchedMembers,matchedRows~=nil
 end
 
 function RaidResService.SetUrl(attendance, value)

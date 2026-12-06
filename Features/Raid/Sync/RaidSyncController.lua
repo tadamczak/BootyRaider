@@ -1,7 +1,7 @@
 local Raider=BootyRaider
 local SyncRuntime={}
 Raider.Modules.RaidSyncRuntime=SyncRuntime
-local runtime,nextWake,changed,statusChanged,registered,rosterAt,lastRosterFailure
+local runtime,nextWake,changed,statusChanged,registered,rosterAt,rosterRetry,lastRosterFailure
 local statusRefreshAt
 local lootRefresh,lootRefreshAt={},nil
 local onlineOfficers
@@ -166,9 +166,7 @@ local function HiddenRecording()
     if not runtime or not runtime.replica or not LocalAuthority() then return false end
     local view=runtime.views.raid
     if view and view.page and (view.page:IsVisible() or view.page.lootMasterController and view.page.lootMasterController.IsVisible()) then return false end
-    return Raider.Database.GetSetting("raidLiveTrackingEnabled") and not Raider.raidSessionPaused and not Raider.raidSessionTransitionPending
-        and not runtime.IsTestRaid() and Raider.raidScanReady and not runtime.historicalLoaded and Raider.Services.Raid.IsInRaid()
-        and Raider.Services.RaidRes.HasSession(Raider.Database.GetRaidAttendance())
+    return runtime.CanRecordRaid()
 end
 function SyncRuntime.Tick()
     if not Raider.active then this:SetScript("OnUpdate",nil);nextWake=nil;return end
@@ -178,13 +176,19 @@ function SyncRuntime.Tick()
     if not HasWork() then this:SetScript("OnUpdate",nil);nextWake=nil;return end
     if runtime.raidSync then runtime.raidSync:Tick() end
     if rosterAt and now>=rosterAt then
-        rosterAt=nil
-        if HiddenRecording() then
+        local retry=rosterRetry
+        rosterAt=nil;rosterRetry=nil
+        if retry and runtime.HasRosterRetry() or not retry and HiddenRecording() then
             local count,reason=runtime.CaptureActiveRoster()
             if count==nil then
-                if reason~=lastRosterFailure then runtime.Print("Raid observation retained previous data: "..tostring(reason)) end
+                if reason~="raid-sr-projection-pending" and reason~=lastRosterFailure then
+                    runtime.Print("Raid observation retained previous data: "..tostring(reason))
+                end
                 lastRosterFailure=reason
-            else lastRosterFailure=nil end
+            else
+                lastRosterFailure=nil
+                if retry then changed=true end
+            end
         end
     end
     runtime.replica.Flush(1)
@@ -221,7 +225,8 @@ function SyncRuntime.QueueLootRefresh(id,names)
 end
 function SyncRuntime.OnRosterUpdate()
     if runtime and runtime.raidSync then runtime.raidSync:RefreshSchedulingPolicy() end
-    if HiddenRecording() then rosterAt=Now()+0.25 else rosterAt=nil end
+    if HiddenRecording() then rosterAt=Now()+0.25
+    elseif not rosterRetry then rosterAt=nil end
     SyncRuntime.Wake()
 end
 function SyncRuntime.Wake()
@@ -232,7 +237,7 @@ local function Restore(attendance)
         or Raider.Modules.MasterLootWindow.IsBusy and Raider.Modules.MasterLootWindow.IsBusy() then return false,"Finish the current loot action or Test Raid before recovering a session." end
     Raider.Database.StoreRaidAttendance(attendance)
     runtime.sessionController:RestoreActive();runtime.sessionController:Begin();runtime.historicalLoaded=true
-    if attendance.syncEnded then Raider.raidSessionPaused=true;Raider.raidLiveTracking=false end
+    if attendance.syncEnded then Raider.raidSessionPaused=true;runtime.PauseRaidRecording() end
     runtime.CloseSessionPrompts()
     attendance.syncRecoveryNotice=attendance.syncRecoveryNotice or "Recovered agreed data. Events missed by every recorder cannot be reconstructed."
     runtime.RefreshViews();return true
@@ -248,9 +253,7 @@ function SyncRuntime.Initialize(owner)
             recorderAvailable=function(name,id,peers)
                 if string.lower(name)==string.lower(UnitName("player") or "") then
                     local active=Raider.Database.GetRaidAttendance()
-                    return active and active.syncRaidId==id and Raider.Services.Raid.IsInRaid()
-                        and Raider.Database.GetSetting("raidLiveTrackingEnabled") and not Raider.raidSessionPaused
-                        and not Raider.raidSessionTransitionPending and not runtime.historicalLoaded
+                    return active and active.syncRaidId==id and runtime.CanRecordRaid(active)
                 end
                 local member=BootyLib.GuildDirectory.Find(name)
                 if not member or member.online==false then return false end
@@ -267,8 +270,11 @@ function SyncRuntime.Initialize(owner)
             onAttendance=function(previous,attendance)
                 Raider.Services.Raid.PreserveLootSession(previous,attendance)
                 if attendance.syncEnded then
-                    Raider.raidSessionPaused=true;Raider.raidLiveTracking=false
+                    Raider.raidSessionPaused=true;runtime.PauseRaidRecording()
                     runtime.ShowEndedSessionPrompt(attendance)
+                elseif runtime.HasRosterRetry(attendance) then
+                    rosterRetry=true;rosterAt=rosterAt or Now()+0.25
+                    SyncRuntime.Wake()
                 end
                 if previous.raidName~=attendance.raidName then
                     Raider.Services.AutoLoot.ApplyRaidPreset(attendance.raidName);Raider.OnSettingChanged("lmAutoLootPresets")
@@ -385,7 +391,7 @@ function SyncRuntime.Stop()
         runtime.events:SetScript("OnUpdate",nil)
         if registered then runtime.events:UnregisterEvent("CHAT_MSG_ADDON");runtime.events:UnregisterEvent("PLAYER_REGEN_ENABLED") end
     end
-    onlineOfficers=nil;registered=nil;nextWake=nil;rosterAt=nil;changed=nil;statusChanged=nil;statusRefreshAt=nil;maintenanceArmed=false;lastRosterFailure=nil
+    onlineOfficers=nil;registered=nil;nextWake=nil;rosterAt=nil;rosterRetry=nil;changed=nil;statusChanged=nil;statusRefreshAt=nil;maintenanceArmed=false;lastRosterFailure=nil
     lootRefresh={};lootRefreshAt=nil
     maintenanceJob=nil;maintenanceSeed=nil;maintenanceCursor=nil
     maintenance={};waitingConfirmation={};compactedAt={};ForgetTransfers()

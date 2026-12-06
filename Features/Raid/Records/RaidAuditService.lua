@@ -107,7 +107,7 @@ function Audit.MemberValue(member)
         guildMember=member.guildMember,level=member.level,subgroup=member.subgroup,raidRank=member.raidRank,online=member.online,zone=member.zone,
         joinedAt=member.joinedAt,leftAt=member.leftAt}
 end
-function Audit.ObserveRoster(attendance)
+function Audit.ObserveRoster(attendance,lateReserves,importChanged,previousAttendance)
     if not attendance or not attendance.syncRaidId or IsTest() then return true end
     local changes,included={},{}
     for collectionIndex=1,2 do
@@ -117,6 +117,37 @@ function Audit.ObserveRoster(attendance)
             if not included[key] then
                 table.insert(changes,{key="member:"..key,value=Audit.MemberValue(member)});included[key]=true
             end
+        end
+    end
+    if lateReserves or importChanged then
+        local db=Store()
+        local raid=db.raidJournal.raids[attendance.syncRaidId]
+        local records=raid and raid.records
+        local source=records and records["import:sr"]
+        -- A peer can commit a newer import before the local attendance is
+        -- projected. Assign only against the source we actually matched.
+        if source and (source.conflicted or source.pendingReconcile or source.pendingCheckpoint or source.deleted
+            or not Raider.Services.RaidJournal.Equal(source.value,Audit.ImportValue(previousAttendance.softReserveImport))) then
+            return false,"raid-sr-projection-pending"
+        end
+        if lateReserves then
+            for _,member in ipairs(lateReserves) do
+                local key="sr:"..string.lower(member.name)
+                local current=records and records[key]
+                local value=current and current.value
+                local assigned=Audit.SRValue(member,attendance)
+                if current and (current.conflicted or current.pendingReconcile or current.pendingCheckpoint
+                    or value and (value.optOut or value.custom and value.custom.items or table.getn(value.items or {})>0
+                        or (value.exception==true)~=assigned.exception
+                        or not Raider.Services.RaidJournal.Equal(value.custom and value.custom.exception,
+                            assigned.custom and assigned.custom.exception))) then
+                    return false,"raid-sr-projection-pending"
+                end
+                table.insert(changes,{key=key,value=assigned})
+            end
+        end
+        if importChanged then
+            table.insert(changes,{key="import:sr",value=Audit.ImportValue(attendance.softReserveImport)})
         end
     end
     local actor=type(UnitName)=="function" and UnitName("player") or "Unknown"

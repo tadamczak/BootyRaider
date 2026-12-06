@@ -13,7 +13,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Editable raid auto-loot presets; default inclusions cover MC cores and BWL Elementium Ore.
 - Rank checkboxes grant extra rights; ordinary MS / OS / eligible Tmog rolls do not require them.
 - Tmog uses equipment slots, including all main-hand, off-hand and ranged items.
-- Soft Reserve import, manual edits and item names without links.
+- Soft Reserve import, matching for late arrivals, manual edits and item names without links.
 - SR-only roll invitations list players with valid reserves, including explicit loot-rights exceptions.
 - Raid Stats and CSR points from saved, ended raids.
 - CSR can be read outside WoW from existing saved data using the shared Lua calculation.
@@ -46,8 +46,9 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 ## Session basics
 
 - **New Raid** starts a session, including before you join a group.
-- **Live tracking** is on by default; existing choices are preserved.
-- **Save Raid** saves while live tracking continues. **Leave Session** closes only your view.
+- New raids record the current group's roster changes and loot. The raid header shows the recording state.
+- Open a saved raid to view its data. Use **Resume with current group** to refresh the roster and record for that raid.
+- **Save Raid** saves while recording continues. **Leave Session** closes only your view.
 - To copy a saved raid, use **Session → Save Raid** with a new **Raid ID**.
 - **End & Save** saves and ends the shared raid; other officers can choose to continue.
 - **Session removed** means the saved snapshot remains; load it to start a new session.

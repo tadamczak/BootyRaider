@@ -8,7 +8,7 @@ function RaidSessionController.Create(dependencies)
     local state, session = dependencies.state, dependencies.session
     local controller = {}
     local pendingState
-    local pendingFields = {"raidSessionDraft", "raidSessionPaused", "raidScanReady", "raidLiveTracking",
+    local pendingFields = {"raidSessionDraft", "raidSessionPaused", "raidScanReady", "raidLiveTracking", "raidRecordingWanted",
         "raidSessionContinuedContext", "raidSessionTransitionPending", "raidSessionMismatchContext",
         "raidPhysicalRosterReady", "raidSessionAwaitingPhysicalAcceptance"}
 
@@ -30,11 +30,12 @@ function RaidSessionController.Create(dependencies)
             local ok,reason=session:CommitPendingRaid()
             if ok==false then return nil,reason end
         end
-        local live = count > 0 and dependencies.isLiveTrackingWanted()
+        if session.AttachCapturedRoster then session:AttachCapturedRoster(count) end
         state.pendingRaidSessionId = nil
         state.pendingRaidName = nil
         state.raidScanReady = true
-        state.raidLiveTracking = live
+        state.raidRecordingWanted = true
+        state.raidLiveTracking = count > 0
         pendingState = nil
         return count
     end
@@ -46,7 +47,7 @@ function RaidSessionController.Create(dependencies)
             dependencies.showSavedPopup()
             return true
         end
-        state.raidSessionDraft = false; state.raidSessionPaused = true; state.raidLiveTracking = false
+        state.raidSessionDraft = false; state.raidSessionPaused = true; self:PauseRecording()
         state.raidScanReady = false; state.raidSessionContinuedContext = nil
         state.raidSessionTransitionPending = false; state.raidSessionMismatchContext = nil
         state.raidPhysicalRosterReady = nil; state.raidSessionAwaitingPhysicalAcceptance = nil
@@ -57,7 +58,7 @@ function RaidSessionController.Create(dependencies)
     end
 
     function controller:Begin()
-        state.raidSessionPaused = false; state.raidSessionDraft = true
+        state.raidSessionPaused = false; state.raidSessionDraft = true; self:PauseRecording()
         state.raidSessionContinuedContext = nil
         state.raidSessionTransitionPending = false; state.raidSessionMismatchContext = nil
         state.raidPhysicalRosterReady = nil; state.raidSessionAwaitingPhysicalAcceptance = nil
@@ -79,7 +80,7 @@ function RaidSessionController.Create(dependencies)
             if session.BeginPendingRaid then session:BeginPendingRaid(syncEnabled) else session:ClearAttendance() end
             dependencies.setHistoricalLoaded(false)
             state.raidSessionPaused = false; state.raidSessionDraft = true
-            state.raidScanReady = false; state.raidLiveTracking = false
+            state.raidScanReady = false; self:PauseRecording()
             state.raidSessionTransitionPending = false; state.raidSessionMismatchContext = nil
             state.raidPhysicalRosterReady = nil; state.raidSessionAwaitingPhysicalAcceptance = nil
             if session.ResetPhysicalRaid then session:ResetPhysicalRaid() end
@@ -117,7 +118,7 @@ function RaidSessionController.Create(dependencies)
             pendingState = nil
         else
             state.raidSessionDraft = false; state.raidScanReady = false
-            state.raidLiveTracking = false; state.raidSessionPaused = true
+            self:PauseRecording(); state.raidSessionPaused = true
         end
         return true
     end
@@ -129,7 +130,7 @@ function RaidSessionController.Create(dependencies)
         if session.CommitPendingRaid then session:CommitPendingRaid() end
         pendingState = nil
         state.pendingRaidSessionId = nil; state.pendingRaidName = nil
-        state.raidSessionPaused = true; state.raidSessionDraft = false; state.raidLiveTracking = false
+        state.raidSessionPaused = true; state.raidSessionDraft = false; self:PauseRecording()
         dependencies.setHistoricalLoaded(false); state.raidScanReady = false; dependencies.clearSelection()
         state.raidSessionContinuedContext = nil
         state.raidSessionTransitionPending = false; state.raidSessionMismatchContext = nil
@@ -142,8 +143,8 @@ function RaidSessionController.Create(dependencies)
         state.raidSessionContinuedContext = contextKey; state.raidSessionPaused = false
         state.raidSessionTransitionPending = state.raidPhysicalRosterReady == false
         if contextKey and string.find(contextKey, "different-raid-context|", 1, true) == 1 then
-            if session.AcceptPhysicalRaid and session:AcceptPhysicalRaid() == false then state.raidSessionAwaitingPhysicalAcceptance = contextKey end
             state.raidSessionMismatchContext = nil; state.raidSessionPaused = true
+            self:PauseRecording()
             dependencies.setHistoricalLoaded(true)
         end
     end
@@ -189,17 +190,30 @@ function RaidSessionController.Create(dependencies)
 
     function controller:DismissTransition(contextKey)
         state.raidSessionContinuedContext = contextKey
-        state.raidSessionPaused = true; state.raidLiveTracking = false
+        state.raidSessionPaused = true; self:PauseRecording()
         state.raidSessionTransitionPending = true
     end
 
-    function controller:RefreshCurrentRaid()
-        if state.raidSessionTransitionPending then return false end
-        local count = self:CaptureActiveRoster()
-        if not count or count <= 0 then return false end
-        if session.AcceptPhysicalRaid then session:AcceptPhysicalRaid() end
+    function controller:PauseRecording()
+        state.raidRecordingWanted = false; state.raidLiveTracking = false
+    end
+
+    function controller:RefreshCurrentRaid(resumeRecording)
+        if resumeRecording == false then
+            if state.raidSessionTransitionPending or dependencies.getHistoricalLoaded and dependencies.getHistoricalLoaded() then return false end
+            local count,reason = session:CaptureActiveRoster(IsDraft, true)
+            return count and count > 0 or false,reason
+        end
+        -- Explicit acceptance can attach to a different group.
+        local count,reason = session:CaptureActiveRoster(IsDraft, true)
+        if not count or count <= 0 then return false,reason end
+        if session.AttachCapturedRoster then session:AttachCapturedRoster(count) end
         state.raidSessionPaused = false; state.raidScanReady = true
+        state.raidSessionContinuedContext = nil; state.raidSessionMismatchContext = nil
+        state.raidSessionTransitionPending = false; state.raidPhysicalRosterReady = true
+        state.raidSessionAwaitingPhysicalAcceptance = nil
         dependencies.setHistoricalLoaded(false)
+        state.raidRecordingWanted = true; state.raidLiveTracking = true
         return true
     end
 
@@ -209,6 +223,7 @@ function RaidSessionController.Create(dependencies)
 
     local function RestoreState(ready, draft)
         state.raidScanReady = ready; state.raidSessionDraft = draft; state.raidSessionPaused = false
+        controller:PauseRecording()
         state.raidSessionTransitionPending = false; state.raidSessionMismatchContext = nil
         state.raidPhysicalRosterReady = nil; state.raidSessionAwaitingPhysicalAcceptance = nil
         if session.ResetPhysicalRaid then session:ResetPhysicalRaid() end

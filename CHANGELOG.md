@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.2-dev.3 — 2026-12-06
+
+- Show recording status per raid and confirm before attaching the current group to a saved raid.
+- Assign an imported Soft Reserve when the matching player joins later.
+
 ## 2.0.2-dev.2 — 2026-12-06
 
 - Choose between missing raid changes and a snapshot using estimated transfer cost.

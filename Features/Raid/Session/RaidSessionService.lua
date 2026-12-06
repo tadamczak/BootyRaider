@@ -139,15 +139,14 @@ function Session:CancelPreparedSave(confirmation)
     return true
 end
 
-function Session:CaptureActiveRoster(isDraft)
+function Session:CaptureActiveRoster(isDraft, requirePhysicalRoster)
     local dependencies = self.dependencies
     if dependencies.testRaid.IsActive() then return dependencies.testRaid.GetRaidMemberCount() end
-    local previousAttendance = dependencies.database.GetRaidAttendance()
-    if previousAttendance and previousAttendance.syncEnded then return nil,"This session has ended. Reopen it in Raid Sync before recording." end
-    local count, failure = dependencies.raid.SaveRoster()
-    if count == nil then return nil, failure end
     local attendance = dependencies.database.GetRaidAttendance()
-    dependencies.raidRes.Reconcile(previousAttendance, attendance)
+    if attendance and attendance.syncEnded then return nil,"This session has ended. Reopen it in Raid Sync before recording." end
+    local count, failure = dependencies.raid.SaveRoster(requirePhysicalRoster)
+    if count == nil then return nil, failure end
+    attendance = dependencies.database.GetRaidAttendance()
     if attendance and isDraft() then attendance._sessionDraft = true end
     return count
 end
@@ -332,6 +331,11 @@ function Session:Complete(saveOptions)
         if request.endSession then dependencies.database.StoreRaidAttendance(nil)
         else
             staged._sessionDraft = true
+            local physical = self.physicalRaid
+            if physical and physical.sessionId == attendance.snapshotId and physical.startedAt == attendance.sessionStartedAt then
+                -- Save As renames the current recording. Its accepted physical roster remains the same.
+                physical.sessionId = staged.snapshotId
+            end
             dependencies.database.StoreRaidAttendance(staged)
             keepSession = true
         end
@@ -521,6 +525,30 @@ local function CopyMemberNames(names, members, playerName)
     return count
 end
 
+local function PhysicalRaid(self)
+    if not self.physicalRaid then self.physicalRaid = { reference = {}, current = {}, serial = 0 } end
+    return self.physicalRaid
+end
+
+function Session:AttachCapturedRoster(count)
+    local attendance = self.dependencies.database.GetRaidAttendance()
+    if not attendance or not count or count <= 0 then return end
+    local physical = PhysicalRaid(self)
+    local playerName = type(UnitName) == "function" and UnitName("player") or nil
+    playerName = playerName and string.lower(playerName)
+    physical.sessionId, physical.startedAt = attendance.snapshotId, attendance.sessionStartedAt
+    physical.referenceCount = CopyMemberNames(physical.reference, attendance.members, playerName)
+    physical.initialized, physical.left, physical.candidate = true, false, nil
+    physical.present, physical.ready = true, true
+end
+
+function Session:HasAcceptedPhysicalRaid(attendance)
+    local physical = self.physicalRaid
+    return attendance and physical and physical.initialized and physical.present and physical.ready
+        and not physical.left and not physical.candidate and physical.sessionId == attendance.snapshotId
+        and physical.startedAt == attendance.sessionStartedAt and true or false
+end
+
 function Session:ResetPhysicalRaid()
     local physical = self.physicalRaid
     if not physical then return end
@@ -536,11 +564,7 @@ end
 -- existing one-shot confirmation, never an idle poll or a roster capture.
 function Session:ReadPhysicalRaid(attendance)
     if type(GetNumRaidMembers) ~= "function" or type(GetRaidRosterInfo) ~= "function" then return nil, false end
-    local physical = self.physicalRaid
-    if not physical then
-        physical = { reference = {}, current = {}, serial = 0 }
-        self.physicalRaid = physical
-    end
+    local physical = PhysicalRaid(self)
     local playerName = type(UnitName) == "function" and UnitName("player") or nil
     playerName = playerName and string.lower(playerName)
     if not attendance then self:ResetPhysicalRaid(); return nil, true end
@@ -549,31 +573,39 @@ function Session:ReadPhysicalRaid(attendance)
         physical.referenceCount = CopyMemberNames(physical.reference, attendance.members, playerName)
         physical.initialized, physical.left, physical.candidate = true, false, nil
     end
-    local count = math.min(40, tonumber(GetNumRaidMembers()) or 0)
+    local count = GetNumRaidMembers()
     ClearNames(physical.current)
     physical.currentCount = 0
-    if count <= 0 then physical.present = false; physical.ready = true; return nil, true end
-    local index, namedCount, overlap = 0, 0, false
+    if type(count) ~= "number" or count ~= count or count < 0 or count > 40 or count ~= math.floor(count) then
+        physical.ready = false; return nil, false
+    end
+    if count == 0 then physical.present = false; physical.ready = true; return nil, true end
+    local overlap, seenPlayer = false, false
+    physical.present = true
+    physical.ready = false
     for index = 1, count do
         local name = GetRaidRosterInfo(index)
-        if name then
-            namedCount = namedCount + 1; name = string.lower(name)
-            if name ~= playerName then
-                if not physical.current[name] then physical.currentCount = physical.currentCount + 1 end
-                physical.current[name] = true
-                if physical.reference[name] then overlap = true end
-            end
+        if type(name) ~= "string" or name == "" then return nil, false end
+        name = string.lower(name)
+        if name == playerName then
+            if seenPlayer then return nil, false end
+            seenPlayer = true
+        else
+            if physical.current[name] then return nil, false end
+            physical.current[name] = true
+            physical.currentCount = physical.currentCount + 1
+            if physical.reference[name] then overlap = true end
         end
     end
-    physical.present = true
-    physical.ready = namedCount == count
+    physical.ready = GetNumRaidMembers() == count
     if not physical.ready then return nil, false end
     local different = physical.left or (physical.referenceCount > 0 and physical.currentCount > 0 and not overlap)
     if not different then
-        ClearNames(physical.reference)
-        local name
-        for name in pairs(physical.current) do physical.reference[name] = true end
-        physical.referenceCount = physical.currentCount
+        if physical.currentCount > 0 then
+            ClearNames(physical.reference)
+            for name in pairs(physical.current) do physical.reference[name] = true end
+            physical.referenceCount = physical.currentCount
+        end
         physical.candidate = nil
         return nil, true
     end

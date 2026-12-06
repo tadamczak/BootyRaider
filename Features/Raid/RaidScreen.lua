@@ -92,6 +92,7 @@ function Screen.Create(parent, host)
         selectedClasses=selectedClasses,selectedRanks=selectedRanks,countRefresh=function() Raider.Diagnostics.Count("uiRefreshes") end,
         isLootMasterMode=function() return false end,isLootMasterMinimized=function() return false end,
         isTestRaid=Runtime.IsTestRaid,isInRaid=Runtime.IsInRaid,isHistoricalLoaded=function() return Runtime.historicalLoaded end,
+        canRecordRaid=Runtime.CanRecordRaid,
         isScanReady=function() return Raider.raidScanReady end,setScanReady=function(value) Raider.raidScanReady=value end,
         getData=Runtime.GetAttendance,getSelectedName=function() return selectedName end,getSortKey=function() return sortKey end,
         getSettings=function() return BootyRaiderDB end,
@@ -143,14 +144,10 @@ function Screen.Create(parent, host)
     Loot.RegisterResetLootDialog({getAttendance=Runtime.GetAttendance,clearSelection=function() selectedName=nil end,
         refresh=Refresh,printMessage=Runtime.PrintAction})
     local lifecycle=Session.CreateLifecycle({
-        page=page,isInRaid=Runtime.IsInRaid,getTrackingEnabled=function()
-            return Raider.active and BootyRaiderDB.raidLiveTrackingEnabled and not Raider.raidSessionPaused and not Raider.raidSessionTransitionPending
-        end,
-        getScanReady=function() return Raider.raidScanReady end,isHistoricalLoaded=function() return Runtime.historicalLoaded end,
+        page=page,canRecordRaid=Runtime.CanRecordRaid,getRecordingStatus=Runtime.GetRaidRecordingStatus,
         isPresentationActive=function() return page:IsVisible() or page.lootMasterController and page.lootMasterController.IsVisible() end,
         isDetachedActive=function() return page.lootMasterController and page.lootMasterController.IsVisible() end,
-        saveRaidRoster=Runtime.CaptureActiveRoster,setLiveTracking=function(value) Raider.raidLiveTracking=value end,
-        setScanReady=function(value) Raider.raidScanReady=value end,refresh=Refresh,onWorldContextChanged=Runtime.worldContext.Update,
+        saveRaidRoster=Runtime.CaptureActiveRoster,refresh=Refresh,onWorldContextChanged=Runtime.worldContext.Update,
     }, SoftReserve.HideSoftReserveWarnings)
     Loot.CreateLootMasterController({page=page,getSettings=function() return BootyRaiderDB end,refresh=Refresh,
         refreshListView=Raid.RefreshListView,onToolChoice=Raid.InvokeToolChoice})
@@ -169,7 +166,11 @@ function Screen.Create(parent, host)
         cancelRaidSave=function(confirmation) return Runtime.session:CancelPreparedSave(confirmation) end,
         updateRaidMetadata=Raider.Database.UpdateRaidMetadata,
         showSavedPopup=function() UI.ShowOpaquePopup("BOOTY_RAIDER_ATTENDANCE_RELOAD") end,
-        acceptLoadedRaid=Runtime.AcceptLoadedSnapshot,
+        openSavedRaid=function()
+            Runtime.historicalLoaded=true
+            Runtime.sessionController:Begin()
+            Raider.raidScanReady=true
+        end,
         setHistoricalLoaded=function(value) Runtime.historicalLoaded=value and true or false end,getRules=Rules,
         saveRules=function(rules)
             if Runtime.IsTestRaid() then return Raider.Services.TestRaid.SaveLootRules(rules) else return Raider.Database.SaveLootRules(rules) end
@@ -191,12 +192,13 @@ function Screen.Create(parent, host)
         continueRaidSession=function(context) Runtime.sessionController:Continue(context) end,
         dismissRaidSessionTransition=function(context) Runtime.sessionController:DismissTransition(context) end,
         hasPendingRaidTransition=function() return Raider.raidSessionTransitionPending end,
-        refreshCurrentRaid=function() return Runtime.sessionController:RefreshCurrentRaid() end,
+        refreshCurrentRaid=function() return Runtime.sessionController:RefreshCurrentRaid(false) end,
         cancelPendingRaidScan=function() return Runtime.sessionController:CancelPendingRaidScan() end,
         getPendingRaidToken=function() return Runtime.session.pendingRaid end,
         dismissRaidStartReminder=function(context) Raider.raidStartReminderContext=context end,openRaidManagement=function() Runtime.OpenView("raid") end,
         startTestRaid=function() Runtime.sessionController:StartTest() end,refresh=Refresh,printMessage=Runtime.PrintAction,showPopup=UI.ShowOpaquePopup,
-        getLiveTracking=function() return Raider.raidLiveTracking end,setLiveTracking=function(value) Raider.raidLiveTracking=value end,
+        canRecordRaid=Runtime.CanRecordRaid,getRecordingStatus=Runtime.GetRaidRecordingStatus,
+        pauseRecording=Runtime.PauseRaidRecording,resumeWithCurrentGroup=Runtime.ResumeWithCurrentGroup,reportError=Runtime.Print,
         setScanReady=function(value) Raider.raidScanReady=value end,
     })
     Raid.AttachResizeHandler(page,Refresh);Roster.List.AttachListScroll(page,Refresh)

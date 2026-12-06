@@ -224,9 +224,9 @@ local function MeasureHistory(width, controls)
                 button.bootySnapshotTooltip=true
                 UI.AttachTooltip(button,function() return button.status:GetText() end,function()
                     if button.status:GetText()=="Session removed" then
-                        return "The active session was removed. This saved snapshot is kept. Load it to start a new session."
+                        return "The active session was removed. Open this snapshot to recover the saved roster in a new session."
                     end
-                    return "A saved copy of the raid. Load it to continue the session."
+                    return "A saved copy of the raid. Open it to view the saved roster."
                 end)
             end
             Raider.UI.ComponentsAPI.SetAlternatingRowColor(button, nil, index)
@@ -378,50 +378,33 @@ function Session.AttachHistoryActions(options, controls, resetIssueAttention)
             if snapshot and options.page.OpenRaidLog then options.page.OpenRaidLog(snapshot) end
         end)
     end
-    local liveLoadDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderLiveLoad", "Live Tracking", "Yes", "refresh")
+    local liveLoadDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation(
+        "BootyRaiderLiveLoad", "Resume with current group", "Resume with current group", "refresh")
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(liveLoadDialog, options.page) end
-    liveLoadDialog.no:SetText("No")
+    liveLoadDialog:SetWidth(390)
+    liveLoadDialog.yes:SetWidth(196)
+    liveLoadDialog.no:ClearAllPoints()
+    liveLoadDialog.no:SetPoint("RIGHT", liveLoadDialog.yes, "LEFT", -8, 0)
     liveLoadDialog.close:Hide()
-    local function StopLoadedTracking()
-        options.setLiveTracking(false)
-        if Raider.Database.SetSetting then Raider.Database.SetSetting("raidLiveTrackingEnabled", false) end
-        controls.refreshButton:SetInactive(false)
-        options.refresh()
-    end
     local function OfferCurrentRaidRefresh()
-        if not options.isInRaid() or (options.getAttendance() and options.getAttendance().syncEnded) then return end
-        liveLoadDialog:Open("Refresh members from your current raid? This replaces the member list. Matching members keep their loot and SR. Choose No to keep the current data.", function()
-            if options.acceptLoadedRaid and options.acceptLoadedRaid()==false then
-                if Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print("The current raid roster is not ready. Try Record raid events again in a moment.") end
-                return
-            end
-            local updated
-            if options.refreshCurrentRaid then updated = options.refreshCurrentRaid()
-            else options.saveRaidRoster(); options.setHistoricalLoaded(false); updated = true end
-            if updated == false then
-                if Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print("The current raid roster is not ready. Try Record raid events again in a moment.") end
-                return
-            end
-            Raider.Database.SetSetting("raidLiveTrackingEnabled", true); options.setLiveTracking(true); options.refresh()
-        end, StopLoadedTracking)
+        local attendance=options.getAttendance()
+        if not attendance or attendance.syncEnded or not options.isInRaid() then return end
+        liveLoadDialog:Open("Refresh the roster from your current group and start recording this session? Matching members keep their loot and Soft Reserves.", function()
+            local current=options.getAttendance()
+            if not Raider.Services.RaidSession.IsSameRecording(attendance,current) then return end
+            local resumed,reason=options.resumeWithCurrentGroup()
+            if not resumed then options.reportError(reason or "The current raid roster is not ready. Try again in a moment.") end
+            options.refresh()
+        end)
     end
     options.page.OfferCurrentRaidRefresh = OfferCurrentRaidRefresh
     local function LoadSelectedRaid()
         if not options.page.selectedRaidHistoryId then return false end
-        local resumeTracking = Raider.Database.GetSetting("raidLiveTrackingEnabled")
         local function Loaded(attendance,reason)
-            if not attendance then if reason and Raider.Runtime and Raider.Runtime.Print then Raider.Runtime.Print(reason) end;options.refresh();return end
-            if resumeTracking then Raider.Database.SetSetting("raidLiveTrackingEnabled", false); options.setLiveTracking(false) end
+            if not attendance then if reason then options.reportError(reason) end;options.refresh();return end
             resetIssueAttention(options.page)
-            options.beginRaidSession()
-            if options.acceptLoadedRaid then options.acceptLoadedRaid() end
-            options.setHistoricalLoaded(true); options.setScanReady(true); options.refresh()
-            if resumeTracking and not (options.getAttendance() and options.getAttendance().syncEnded) and not (options.hasPendingRaidTransition and options.hasPendingRaidTransition()) then
-                options.setLiveTracking(false)
-                liveLoadDialog:Open("Do you want to refresh saved raid data with current raid? Pressing No turns off Live Tracking option in Settings. Remember to turn it on if desired.", function()
-                    options.saveRaidRoster(); options.setHistoricalLoaded(false); Raider.Database.SetSetting("raidLiveTrackingEnabled", true); options.setLiveTracking(true); options.refresh()
-                end, StopLoadedTracking)
-            end
+            options.openSavedRaid()
+            options.refresh()
         end
         if options.beginLoadRaidSnapshot then
             local started,reason=options.beginLoadRaidSnapshot(options.page.selectedRaidHistoryId,Loaded)
@@ -441,5 +424,5 @@ function Session.AttachHistoryActions(options, controls, resetIssueAttention)
             LoadSelectedRaid()
         end)
     end
-    return LoadSelectedRaid, OfferCurrentRaidRefresh, StopLoadedTracking
+    return LoadSelectedRaid, OfferCurrentRaidRefresh
 end

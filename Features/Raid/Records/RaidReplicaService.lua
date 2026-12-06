@@ -1841,7 +1841,7 @@ function Replica.Create(options)
                 end
             end
             recordingGap=not found
-            if recordingGap and not blocked and not transport.lastError then message="Nobody is recording new raid events. Use Start Live Tracking to record on this character." end
+            if recordingGap and not blocked and not transport.lastError then message="Nobody is recording new raid events. In Session, choose Resume with current group to record here." end
         end
         local active=db.raidAttendance
         local localFailure=active and id and Canonical(active.syncRaidId)==Canonical(id) and active.syncLocalAuditFailure

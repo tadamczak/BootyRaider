@@ -79,7 +79,7 @@ function RaidManagement.CreateChrome(page, callbacks)
     Raider.UI.ComponentsAPI.AttachPlaceholder(view.searchBox,"Search...")
     view.refreshButton = Raider.UI.ComponentsAPI.CreateIconButton(page, nil, "Interface\\Buttons\\UI-RotationRight-Button-Up", 24)
     view.refreshButton:SetPoint("LEFT", view.searchBox, "RIGHT", 4, 0); view.refreshButton:Hide()
-    Raider.UI.ComponentsAPI.AttachTooltip(view.refreshButton, "Refresh raid data", "Refresh the raid roster now. Disabled while Live tracking is enabled in Settings.")
+    Raider.UI.ComponentsAPI.AttachTooltip(view.refreshButton, "Refresh raid data", "Refresh the raid roster when this session is not recording.")
     view.filterLabel = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
     view.filterLabel:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -82); view.filterLabel:SetText(""); view.filterLabel:Hide()
     view.filterToolbar = Raider.UI.ComponentsAPI.CreateToolbarSurface(page, false, true); page.filterToolbar = view.filterToolbar; view.filterToolbar:Hide()
@@ -206,7 +206,7 @@ function RaidManagement.CreateActionControls(page)
         controls.historyDeleteButtons[historyIndex] = deleteButton
         local load = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(controls.historyCanvas, "start")
         load.historyIndex = historyIndex; load:Hide()
-        Raider.UI.ComponentsAPI.AttachTooltip(load, "Load raid", "Open this saved raid snapshot.")
+        Raider.UI.ComponentsAPI.AttachTooltip(load, "Open saved raid", "Open this saved snapshot with its saved roster.")
         controls.historyLoadButtons[historyIndex] = load
         local edit = Raider.UI.ComponentsAPI.CreateGoldToolbarButton(controls.historyCanvas, "fix")
         edit.historyIndex = historyIndex; edit:Hide()
@@ -246,6 +246,8 @@ function RaidManagement.CreateActionControls(page)
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.session,"list",13,7,0)
     Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.session,0.35,0.35,0.35,1)
     page.sessionButton=controls.session
+    controls.trackingStatus=Raider.UI.ComponentsAPI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall")
+    controls.trackingStatus:SetJustifyH("LEFT"); controls.trackingStatus:Hide()
     controls.raidLeaderTools = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Raid Leader Tools", 118, 22); controls.raidLeaderTools:Hide()
     controls.raidLeaderTools.bootyClassicKeepNormalSurface = true
     controls.raidLeaderTools.bootyHoverTextColor = {1, 0.82, 0.28}
@@ -288,7 +290,7 @@ function RaidManagement.CreateActionControls(page)
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.resetLoot, "reset")
     controls.resetLoot:SetPoint("TOPRIGHT", page, "TOPRIGHT", -326, -42); controls.resetLoot:Hide()
     controls.resetLoot:SetScript("OnClick", function() RaidManagement.resetLootDialog:Open("Reset all recorded raid loot?", StaticPopupDialogs.BOOTY_RAIDER_RESET_LOOT.OnAccept) end)
-    controls.live = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Record raid events", 118, 22)
+    controls.live = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Resume with current group", 172, 22)
     controls.live:SetPoint("TOPRIGHT", page, "TOPRIGHT", -416, -42); controls.live:Hide()
     return controls
 end
@@ -428,7 +430,7 @@ function RaidManagement.MountChrome(page, chrome, actions)
         historyEmpty = actions.historyEmpty,
         export = actions.export,
         addStatistics = actions.addStatistics,
-        quit = actions.quit, leave = actions.leave, session = actions.session,
+        quit = actions.quit, leave = actions.leave, session = actions.session, trackingStatus=actions.trackingStatus,
         lootRules = actions.lootRules,
         sendLootRules = actions.sendLootRules,
         reycoin = actions.reycoin,
@@ -477,6 +479,7 @@ end
 
 function RaidManagement.ClearSessionHeader(page)
     SoftReserve.ResetIssueAttention(page)
+    page.refreshControls.trackingStatus:Hide()
     page.classicRaidName:Hide(); page.classicRaidName.bootyRaidName = nil; page.classicMeta:Hide(); page.classicMeta.bootyRaidId = nil; page.classicSaved:Hide(); page.classicIssues:Hide(); page.classicSummary:Hide()
     page.refreshControls.title:SetText("Raid"); if BootyRaiderDB and BootyRaiderDB.raidHideSectionHeader then page.refreshControls.title:Hide() else page.refreshControls.title:Show() end
 end
@@ -495,7 +498,7 @@ function RaidManagement.RefreshPage(renderer)
     local page, rows = renderer.page, renderer.rows
     renderer.countRefresh()
     RaidManagement.BeginRefresh(page, rows)
-    page.refreshControls.refreshButton:SetInactive(BootyRaiderDB.raidLiveTrackingEnabled)
+    page.refreshControls.refreshButton:SetInactive(not renderer.isInRaid() or renderer.canRecordRaid())
     local pageWidth, pageHeight = Roster.GetPageSpan(page)
     -- A late anchored size notification must recognize the host's completed layout.
     page.layoutWidth, page.layoutHeight = pageWidth, pageHeight
@@ -647,12 +650,14 @@ function RaidManagement.UpdateActionAvailability(page, testRaid)
         Raider.UI.ComponentsAPI.SetButtonEnabled(controls.raidSync,not testRaid)
     end
     if controls.live then
-        local runtime=Raider.Runtime
-        local historical=runtime and runtime.historicalLoaded
-        controls.live:SetText(not historical and Raider.raidLiveTracking and "Pause recording" or "Record raid events")
-        Raider.UI.ComponentsAPI.SetButtonEnabled(controls.live,not testRaid and runtime and runtime.IsInRaid() and not (runtime.GetAttendance() and runtime.GetAttendance().syncEnded))
+        local status=page.getRecordingStatus and page.getRecordingStatus()
+        local attendance=Raider.Runtime.GetAttendance()
+        controls.live:SetText(status=="recording" and "Pause recording" or "Resume with current group")
+        Raider.UI.ComponentsAPI.SetButtonEnabled(controls.live,not testRaid and status~=nil and attendance and not attendance.syncEnded and Raider.Runtime.IsInRaid())
     end
 end
+
+local trackingTitles={recording="Recording",saved="Saved view",waiting="Waiting for raid",paused="Recording paused"}
 
 function RaidManagement.ShowReadyState(page, lootMasterMode)
     if lootMasterMode and page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
@@ -660,6 +665,10 @@ function RaidManagement.ShowReadyState(page, lootMasterMode)
     if Raider.UI.ComponentsAPI.IsClassicSkin() and not lootMasterMode then page.classicToolbar:Show() else page.classicToolbar:Hide() end
     page.classicSummary:Hide()
     controls.mode:Show(); controls.scan:Hide(); controls.live:Hide()
+    local status=not lootMasterMode and page.getRecordingStatus and page.getRecordingStatus()
+    local caption=trackingTitles[status]
+    if caption then controls.trackingStatus:SetText(caption);controls.trackingStatus:Show()
+    else controls.trackingStatus:Hide() end
     controls.testRaid:Hide()
     Session.HideRaidHistoryControls(controls)
     controls.scan:ClearAllPoints(); controls.scan:SetPoint("TOPRIGHT", page, "TOPRIGHT", -4, -42); controls.scan:SetWidth(98); controls.scan:SetHeight(22); controls.scan:SetText("Scan again")
@@ -822,7 +831,8 @@ end
 local function ToolSpecs(page, kind)
     local controls = page.refreshControls
     page.toolActionSpecs = page.toolActionSpecs or {
-        session = {{key="save",source=controls.export,caption="Save Raid",icon="save"},
+        session = {{key="recording",source=controls.live,icon="refresh"},
+            {key="save",source=controls.export,caption="Save Raid",icon="save"},
             {key="sync",source=controls.raidSync,caption="Raid Sync",icon="refresh"},
             {key="leave",source=controls.leave,caption="Leave Session",icon="quit"},
             {key="quit",source=controls.quit,caption="End & Save",icon="save"}},
@@ -854,6 +864,11 @@ end
 local function ToolCaption(spec)
     local caption = spec.source and spec.source.label and spec.source.label:GetText()
     return spec.caption or caption
+end
+
+local function ToolAvailable(page,key)
+    if key~="recording" then return true end
+    return page.getRecordingStatus and page.getRecordingStatus()~=nil
 end
 
 function RaidManagement.InvokeToolChoice()
@@ -891,8 +906,10 @@ function RaidManagement.CreateQuickActions(options, loadSelectedRaid)
         RaidManagement.UpdateActionAvailability(page, state.test)
         for index = 1, table.getn(specs or {}) do
             local spec = specs[index]
-            entries[index] = {id = spec.key, text = ToolCaption(spec), icon = spec.source and spec.source.bootyClassicIconKey or spec.icon,
-                enabled = state.canTools and SourceEnabled(spec.source)}
+            if ToolAvailable(page,spec.key) then
+                entries[table.getn(entries)+1] = {id = spec.key, text = ToolCaption(spec), icon = spec.source and spec.source.bootyClassicIconKey or spec.icon,
+                    enabled = state.canTools and SourceEnabled(spec.source)}
+            end
         end
         return entries
     end
@@ -911,7 +928,7 @@ function RaidManagement.CreateQuickActions(options, loadSelectedRaid)
         return entries
     end
     local function OpenRaid()
-        if options.openRaidManagement then options.openRaidManagement() end
+        if not page:IsVisible() and options.openRaidManagement then options.openRaidManagement() end
     end
     function actions:Run(key, snapshotId)
         local state = self:GetState()
@@ -991,8 +1008,7 @@ function RaidManagement.UpdateToolSubmenu(page)
         if panel.SetClampedToScreen then panel:SetClampedToScreen(true) end
         for index = 1, table.getn(specs) do
             local option = UI.CreateButton(panel, nil, "", 222, 24)
-            option:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -4 - (index - 1) * 28)
-            option.toolSource = specs[index].source; option.toolCaption = specs[index].caption
+            option.toolKey=specs[index].key;option.toolSource=specs[index].source;option.toolCaption=specs[index].caption
             UI.SetProjectButtonOutline(option, false)
             option:SetScript("OnEnter", function() UI.SetProjectButtonOutline(this, true) end)
             option:SetScript("OnLeave", function() UI.SetProjectButtonOutline(this, false) end)
@@ -1008,15 +1024,19 @@ function RaidManagement.UpdateToolSubmenu(page)
         end)
         page.toolDropdowns[key] = panel
     end
-    local choiceWidth = 1
+    local choiceWidth,visible = 1,0
     for index = 1, table.getn(panel.options) do
         local option = panel.options[index]
-        local sourceLabel = option.toolSource and (option.toolSource.label or option.toolSource)
-        local caption = sourceLabel and sourceLabel.GetText and sourceLabel:GetText()
-        option:SetText(option.toolCaption or caption)
-        option.label:ClearAllPoints(); option.label:SetPoint("LEFT", option, "LEFT", 4, 0); option.label:SetWidth(0)
-        choiceWidth = math.max(choiceWidth, option.label:GetStringWidth() + 16)
-        UI.SetButtonEnabled(option, SourceEnabled(option.toolSource))
+        if ToolAvailable(page,option.toolKey) then
+            local sourceLabel = option.toolSource and (option.toolSource.label or option.toolSource)
+            local caption = sourceLabel and sourceLabel.GetText and sourceLabel:GetText()
+            option:SetText(option.toolCaption or caption)
+            option:ClearAllPoints();option:SetPoint("TOPLEFT",panel,"TOPLEFT",4,-4-visible*28)
+            option.label:ClearAllPoints(); option.label:SetPoint("LEFT", option, "LEFT", 4, 0); option.label:SetWidth(0)
+            choiceWidth = math.max(choiceWidth, option.label:GetStringWidth() + 16)
+            UI.SetButtonEnabled(option, SourceEnabled(option.toolSource))
+            option:Show();visible=visible+1
+        else option:Hide() end
     end
     for index = 1, table.getn(panel.options) do
         panel.options[index]:SetWidth(choiceWidth)
@@ -1024,6 +1044,7 @@ function RaidManagement.UpdateToolSubmenu(page)
         panel.options[index].label:SetJustifyV("MIDDLE")
     end
     panel:SetWidth(choiceWidth + 8)
+    panel:SetHeight(8+visible*24+math.max(0,visible-1)*4)
     panel:Show(); UI.RefreshDropdownLayers(panel, toggle)
 end
 
@@ -1054,6 +1075,13 @@ local function PlaceRaidHeaderLabel(page, control, width, y, left)
 end
 
 function RaidManagement.LayoutActions(page)
+    local tracking=page.refreshControls.trackingStatus
+    local trackingWidth=0
+    if tracking:IsShown() then
+        RestoreHeaderFont(tracking)
+        trackingWidth=tracking:GetStringWidth()+4
+    end
+    local trackingSpace=trackingWidth>0 and trackingWidth+8 or 0
     if Raider.UI.ComponentsAPI.IsClassicSkin() then
         local toolbarOffset = page.classicToolbarOffset or 0
         local sectionOffset = page.classicSectionOffset or 0
@@ -1082,7 +1110,7 @@ function RaidManagement.LayoutActions(page)
         local nameWidth = math.max(48, nameLabel:GetStringWidth() + 4)
         local metaWidth = math.max(42, metaLabel:GetStringWidth() + 4)
         local savedWidth = math.min(pageWidth-24, math.max(108, page.classicSaved.label:GetStringWidth()+20))
-        local total = nameWidth + metaWidth + savedWidth + (showIssues and 96 or 0) + 88 + (showIssues and 48 or 40)
+        local total = nameWidth + metaWidth + savedWidth + (showIssues and 96 or 0) + 88 + (showIssues and 48 or 40) + trackingSpace
         local compact = total > available
         page.classicActionOffset = compact and math.max(30, nameLabel:GetHeight()+4, metaLabel:GetHeight()+4) or 0
         local actionOffset = page.classicActionOffset
@@ -1108,7 +1136,7 @@ function RaidManagement.LayoutActions(page)
                 left = PlaceRaidHeaderButton(page, page.sessionButton, 26, top - actionOffset, left, 1)
                 page.sessionButton.label:Hide()
             else
-                scale = math.min(1, math.max(1, available - gaps) / actionsWidth)
+                scale = math.min(1, math.max(1, available - gaps - trackingSpace) / actionsWidth)
                 if showIssues then left = PlaceRaidHeaderButton(page, page.classicIssues, math.floor(96 * scale), top - actionOffset, left, scale) end
                 left = PlaceRaidHeaderButton(page, page.sessionButton, math.floor(88 * scale), top - actionOffset, left, scale)
             end
@@ -1119,6 +1147,9 @@ function RaidManagement.LayoutActions(page)
             left = PlaceRaidHeaderButton(page, page.classicSaved, savedWidth, top, left, scale)
             if showIssues then left = PlaceRaidHeaderButton(page, page.classicIssues, 96, top, left, scale) end
             left=PlaceRaidHeaderButton(page,page.sessionButton,88,top,left,scale)
+        end
+        if trackingWidth>0 then
+            PlaceRaidHeaderLabel(page,tracking,math.min(trackingWidth,math.max(1,available+6-left)),top-actionOffset,left)
         end
         page.classicActionScale = scale
         UI.SetButtonLabelInsets(page.classicSaved, 8, 4)
@@ -1164,7 +1195,7 @@ function RaidManagement.LayoutActions(page)
     local baseWidth = math.max(1, (actionCount - 1) * 6)
     local actionIndex
     for actionIndex = 1, actionCount do baseWidth = baseWidth + page.actions[actionIndex].width end
-    local widthScale = math.min(1, math.max(1, page:GetWidth() - 12) / baseWidth)
+    local widthScale = math.min(1, math.max(1, Roster.GetPageSpan(page) - 12 - trackingSpace) / baseWidth)
     local actionX = 6
     for actionIndex = 1, actionCount do
         local action = page.actions[actionIndex]
@@ -1173,10 +1204,14 @@ function RaidManagement.LayoutActions(page)
         action.button:SetPoint("TOPLEFT", page, "TOPLEFT", actionX, -42)
         actionX = actionX + width + 6
     end
+    if trackingWidth>0 then
+        PlaceRaidHeaderLabel(page,tracking,math.min(trackingWidth,math.max(1,Roster.GetPageSpan(page)-6-actionX)),-44,actionX)
+    end
 end
 
 function RaidManagement.AttachActionHandlers(options)
     options.page.getSoftReserveRules = options.getRules
+    options.page.getRecordingStatus=options.getRecordingStatus
     local controls = options.page.refreshControls
     local contestedItemsDialog = Loot.CreateHighlyContestedItemsDialog(options)
     options.openHighlyContestedItems = function() contestedItemsDialog:OpenItems() end
@@ -1187,19 +1222,23 @@ function RaidManagement.AttachActionHandlers(options)
     options.page.lootRulesDialog = lootRulesDialog
     options.page.contestedItemsDialog = contestedItemsDialog
     options.page.softReserveImportDialog = importDialog
-    local loadSelectedRaid, offerCurrentRaidRefresh, stopLoadedTracking = Session.AttachHistoryActions(options, controls, SoftReserve.ResetIssueAttention)
+    local loadSelectedRaid, offerCurrentRaidRefresh = Session.AttachHistoryActions(options, controls, SoftReserve.ResetIssueAttention)
     controls.searchBox:SetScript("OnTextChanged", function() options.refresh() end)
     Raider.UI.ComponentsAPI.AttachPlaceholder(controls.searchBox,"Search...")
     controls.refreshButton:SetScript("OnClick", function()
-        if this.inactive or BootyRaiderDB.raidLiveTrackingEnabled or not options.isInRaid() then return end
+        if this.inactive or options.canRecordRaid() or not options.isInRaid() then return end
+        local attendance=options.getAttendance()
+        if attendance and attendance.syncEnded then return end
+        local status=options.getRecordingStatus()
+        if status=="saved" or status=="waiting" then offerCurrentRaidRefresh();return end
         if options.hasPendingRaidTransition and options.hasPendingRaidTransition() then
             options.page.ShowSessionTransitionPrompt("different-raid-context|refresh")
             return
         end
         this:SetInactive(true)
-        if options.refreshCurrentRaid then options.refreshCurrentRaid() else options.saveRaidRoster() end
-        options.setScanReady(true); options.refresh()
-        this:SetInactive(BootyRaiderDB.raidLiveTrackingEnabled)
+        local refreshed,reason=options.refreshCurrentRaid()
+        if not refreshed and reason then options.reportError(reason) end
+        options.refresh()
     end)
     controls.scan:SetScript("OnClick", function()
         newRaidDialog:Open()
@@ -1233,9 +1272,8 @@ function RaidManagement.AttachActionHandlers(options)
     end)
     controls.live:SetScript("OnClick", function()
         if options.isTestRaid and options.isTestRaid() then return end
-        local historical=Raider.Runtime and Raider.Runtime.historicalLoaded
-        if not historical and options.getLiveTracking() then stopLoadedTracking()
-        elseif options.isInRaid() then offerCurrentRaidRefresh() end
+        if options.getRecordingStatus()=="recording" then options.pauseRecording();options.refresh()
+        else offerCurrentRaidRefresh() end
     end)
     return RaidManagement.CreateQuickActions(options, loadSelectedRaid)
 end

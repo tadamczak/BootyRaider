@@ -330,7 +330,7 @@ function Sync.Create(parent,api)
                 end
             end
             local confirm=controller.reopenDialog;confirm.raidId=entry.id;confirm.revision=entry.lifecycleRevision
-            confirm.label:SetText("Reopen "..entry.name.." for all officers? Recording stays off until you start Live Tracking.")
+            confirm.label:SetText("Reopen "..entry.name.." for all officers? To record, choose Resume with current group in Session.")
             confirm:Show();confirm:LayoutContent(confirm:GetWidth(),confirm:GetHeight())
             if UI.WindowStack then UI.WindowStack.Raise(confirm,frame) end
         elseif kind=="conflicts" then
