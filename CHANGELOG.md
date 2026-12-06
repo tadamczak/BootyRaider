@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2-dev.13 — 2026-12-06
+
+- Name the raid in the sync bar and measure its whole snapshot when the queue total is unavailable.
+- Identify bootstrap transfers as raid snapshots, including for ended raids.
+- Discard late fragments from an already cancelled per-raid transfer.
+
 ## 2.0.2-dev.12 — 2026-12-06
 
 - Finish a confirmed raid save once pending reconciliation settles after a group disbands.

@@ -214,7 +214,7 @@ function Replica.Create(options)
     function api.GetSyncRaidLabel(id)
         return FindSyncRaidName(id,true)
     end
-    local transferScopes={snapshot={"current data","current raid data"},history={"history","raid history"},updates={"updates","raid updates"}}
+    local transferScopes={snapshot={"snapshot","raid snapshot"},history={"history","raid history"},updates={"updates","raid updates"}}
     function api.DescribeSyncTransfer(id,kind)
         local scope=transferScopes[kind]
         if not scope then return nil end
@@ -238,14 +238,16 @@ function Replica.Create(options)
     end
     function api.FormatSyncLogMessage(message)
         if string.find(message,"an unnamed raid",1,true) then
-            message=string.gsub(message,"^Requested an unnamed raid %(current data%) from ","Requested current raid data from ")
+            message=string.gsub(message,"^Requested an unnamed raid %(current data%) from ","Requested raid snapshot from ")
             message=string.gsub(message,"^Requested an unnamed raid %(history%) from ","Requested raid history from ")
-            message=string.gsub(message,"^Preparing an unnamed raid %(current data%) for ","Preparing current raid data for ")
+            message=string.gsub(message,"^Preparing an unnamed raid %(current data%) for ","Preparing raid snapshot for ")
             message=string.gsub(message,"^Preparing an unnamed raid %(history%) for ","Preparing raid history for ")
             message=string.gsub(message,"^(.+) confirmed an unnamed raid: ","%1 confirmed a raid update: ")
             message=string.gsub(message,"^(.+) confirmed an unnamed raid %((%d+ updates?)%)%.$","%1 confirmed %2.")
             message=string.gsub(message,"^Received an unnamed raid from (.+) %((%d+ updates?)%)%.$","Received %2 from %1.")
         end
+        message=string.gsub(message,"^Requested current raid data from ","Requested raid snapshot from ")
+        message=string.gsub(message,"^Preparing current raid data for ","Preparing raid snapshot for ")
         local first,last,realmLength=string.find(message,"r:(%d+):")
         if not first then return message end
         local parts={};local start=1
@@ -2003,7 +2005,7 @@ function Replica.Create(options)
         for _,peer in ipairs(transport.peers or {}) do
             local activity=peer.activity
             if activity and activity.raidId then
-                activity.raidName=FindSyncRaidName(Canonical(activity.raidId))
+                activity.raidName=FindSyncRaidName(Canonical(activity.raidId)) or activity.raidName
             end
         end
         local catchingUp=id and api.IsRaidSyncEnabled(id) and CatchingUp(id) or false

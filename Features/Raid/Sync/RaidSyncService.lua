@@ -17,6 +17,13 @@ local function Count(values) return table.getn(values) end
 local function Text(value,maximum)
     return type(value)=="string" and string.len(value)>0 and string.len(value)<=maximum and not string.find(value,"[%c|~]")
 end
+local function DisplayRaidLabel(value,id)
+    if Text(value,96) and value~=id and not string.find(value,"^%s*r:%d+:") and string.find(value,"%S") then return value end
+end
+local function InventoryRaidLabel(peer,id)
+    local entry=id and peer and peer.inventory and peer.inventory.raids[id]
+    return entry and entry.raidName
+end
 local function Session(value) return Text(value,32) and not string.find(value,":",1,true) end
 local function Integer(value,maximum)
     return type(value)=="number" and value==value and value>=0 and value<=maximum and value==math.floor(value)
@@ -137,6 +144,36 @@ function Sync.New(options)
     end
     local function Allowed(raidId)
         return not raidId or (not options.isRaidEnabled or options.isRaidEnabled(raidId)) and not (self.db.raidSyncDisabled and self.db.raidSyncDisabled[raidId])
+    end
+    function self:ReadLocalRaidLabel(id)
+        local record=self.journal.GetRecord(self.db,id,"raid:metadata")
+        return type(record and record.value)=="table" and DisplayRaidLabel(record.value.id,id) or nil
+    end
+    function self:AttachSummaryLabels(summary,previousId)
+        local seen,labels={},nil
+        if previousId then seen[previousId]=true end
+        for index,entry in ipairs(summary.entries) do
+            local id=entry.raidId
+            if not seen[id] and Allowed(id) then
+                local label=self:ReadLocalRaidLabel(id)
+                if label then labels=labels or {};labels[index]=label end
+                seen[id]=true
+            end
+        end
+        summary.raidLabels=labels
+    end
+    function self:ReadSummaryLabels(summary)
+        local wire=summary.raidLabels
+        summary.raidLabels=nil
+        if type(wire)~="table" then return nil end
+        local labels
+        -- Use only positions in the validated page and never retain the wire map.
+        for index,entry in ipairs(summary.entries) do
+            local id=entry.raidId
+            local label=Allowed(id) and DisplayRaidLabel(wire[index],id)
+            if label then labels=labels or {};labels[id]=label end
+        end
+        return labels
     end
     local function ActiveRaid() local id=Value(options.activeRaidId);return Allowed(id) and id or nil end
     local function Summary(offset,limit,priority)
@@ -538,7 +575,7 @@ function Sync.New(options)
             peer.completionPending=peer.completionPending or {};peer.completionPending[id]=entry.generation or inventory.generation;entry.sent=true
         end
     end
-    local function ObserveInventory(peer,summary,offset,delta)
+    local function ObserveInventory(peer,summary,offset,delta,labels)
         if not peer.inventory or offset==0 and not delta then peer.inventory={raids={},generation=tonumber(peer.generation)} end
         local inventory=peer.inventory
         for _,entry in ipairs(summary.entries) do
@@ -556,6 +593,7 @@ function Sync.New(options)
             end
             if not delta then inventory.openRaid=id end;inventory.raids[id]=inventory.raids[id] or {ranges={}}
             local advertised=inventory.raids[id]
+            if labels and labels[id] then advertised.raidName=labels[id] end
             if delta then
                 if advertised.generation~=summary.generation then advertised.sent=nil end
                 advertised.delta=true;advertised.generation=summary.generation;advertised.closed=not summary.nextOffset
@@ -638,6 +676,16 @@ function Sync.New(options)
     local function ReleaseIncoming(key)
         local transfer=self.incoming[key]
         if transfer then self.bufferBytes=self.bufferBytes-transfer.bytes;self.incoming[key]=nil end
+    end
+    function self:RememberReceivedTransfer(key,total)
+        if CountMap(self.completed)>=64 and not self.completed[key] then
+            local oldestKey,oldest
+            for candidate,cached in pairs(self.completed) do
+                if not oldest or cached.time<oldest then oldestKey=candidate;oldest=cached.time end
+            end
+            self.completed[oldestKey]=nil
+        end
+        self.completed[key]={total=total,cancelledLocally=total==nil or nil,time=Now()}
     end
     local function ClearPeerWork(name)
         local peer=self.peers[name]
@@ -1035,7 +1083,7 @@ function Sync.New(options)
                 if reason=="state-source-incomplete" or reason=="reconciliation-pending" then return self:ReplyBusy(peer,payload.request) end
                 return Reject(reason,peer.name)
             end
-            export={raidId=payload.raidId,priority=priority,job=job,revision=status.revision,waiters={},subscribers={},activity=Now()};self.stateExports[payload.raidId]=export
+            export={raidId=payload.raidId,raidName=self:ReadLocalRaidLabel(payload.raidId),priority=priority,job=job,revision=status.revision,waiters={},subscribers={},activity=Now()};self.stateExports[payload.raidId]=export
         end
         export.subscribers=export.subscribers or {};export.subscribers[peer.name]=peer.session
         export.waiters[peer.name]={request=payload.request,offset=payload.offset,token=payload.token,session=peer.session}
@@ -1074,6 +1122,7 @@ function Sync.New(options)
         if payload.offset+count>current.job.expected or payload.last~=(payload.offset+count==current.job.expected) or count==0 and not payload.last then return Reject("invalid-state-page",peer.name) end
         if self.stateDelivery then return Reject("state-page-backpressure",peer.name) end
         if payload.leader~=nil and (not Text(payload.leader,96) or payload.broadcast and not payload.audience[payload.leader]) then return Reject("invalid-state-leader",peer.name) end
+        if payload.offset==0 then current.raidName=InventoryRaidLabel(peer,payload.raidId) end
         current.leader=payload.leader;current.activity=Now();current.repair=nil
         self.stateDelivery={payload=payload,index=1,request=request};return true
     end
@@ -1130,6 +1179,8 @@ function Sync.New(options)
             if payload.offset+Count(summary.entries)<summary.total then summary.nextOffset=payload.offset+Count(summary.entries) end
             local failure
             if not summary then return Reject(failure,peer.name) end
+            local previous=snapshot.entries[payload.offset]
+            self:AttachSummaryLabels(summary,previous and previous.raidId)
             local queued=Queue(peer.name,{type="summary",request=payload.request,summary=summary,activeRaidId=ActiveRaid(),
                 generation=snapshot.generation,transferPlan=self.transferPlanning,historyProgressVersion=StateEnabled() and 1 or nil},1)
             if not queued then return Busy() end
@@ -1224,7 +1275,7 @@ function Sync.New(options)
                 if Priority(entry.raidId)==1 then peer.urgentRanges[entry.raidId.."\031"..entry.origin]={raidId=entry.raidId,origin=entry.origin,first=entry.high,last=entry.high} end
             end
             summary.total=Count(summary.entries)
-            local observed,failure=ObserveInventory(peer,payload.summary,payload.offset,true)
+            local observed,failure=ObserveInventory(peer,payload.summary,payload.offset,true,self:ReadSummaryLabels(payload.summary))
             if not observed then return Reject(failure,peer.name) end
             self.statusDirty=true;return true
         end
@@ -1276,10 +1327,11 @@ function Sync.New(options)
             peer.generation=tostring(payload.generation)
             if payload.transferPlan==true then peer.transferPlan=true end
             if payload.historyProgressVersion==1 then peer.historyProgressVersion=1 end
+            local labels=self:ReadSummaryLabels(payload.summary)
             for index=Count(payload.summary.entries),1,-1 do if not Allowed(payload.summary.entries[index].raidId) then table.remove(payload.summary.entries,index) end end
             peer.activeRaidId=Allowed(payload.activeRaidId) and payload.activeRaidId or nil
             peer.summary=payload.summary;peer.needsSummary=false;DropRequest(request)
-            local observed,failure=ObserveInventory(peer,payload.summary,request.payload.offset)
+            local observed,failure=ObserveInventory(peer,payload.summary,request.payload.offset,nil,labels)
             if not observed then return Reject(failure,peer.name) end
             self:CompletePeerRecovery(peer)
             return true
@@ -1349,7 +1401,8 @@ function Sync.New(options)
             end
             local current=activities[name]
             if current and (activityOrder[current.phase]>activityOrder[phase] or current.phase==phase and (current.priority or 4)<=(priority or 4)) then return end
-            activities[name]={phase=phase,raidId=id,direction=direction,priority=priority,done=done,total=total,unit=total and unit or nil,retries=retries,pauseReason=pauseReason,kind=kind}
+            local label=direction=="receive" and InventoryRaidLabel(self.peers[name],id) or nil
+            activities[name]={phase=phase,raidId=id,raidName=label,direction=direction,priority=priority,done=done,total=total,unit=total and unit or nil,retries=retries,pauseReason=pauseReason,kind=kind}
         end
         local function SendActivity(target,work,phase)
             local kind=work.messageKind
@@ -1425,6 +1478,25 @@ function Sync.New(options)
             if overall or not activities[name] or activities[name].phase=="checking" or activities[name].phase=="paused" then
                 for id,progress in pairs(peer.advertised or emptyValues) do
                     if progress.transferring then Offer(name,id,"waiting","send",Priority(id),nil,nil,nil,nil,progress.transferKind) end
+                end
+            end
+        end
+        for name,activity in pairs(activities) do
+            if activity.direction=="receive" and not activity.raidId then
+                -- Multicast parts can arrive before their envelope is decoded.
+                -- Name the outstanding raid only when all sent requests agree.
+                local requested
+                for _,field in ipairs(requestFields) do
+                    local request=self[field]
+                    if request and request.sent and request.peer==name then
+                        local id=WorkRaid(request)
+                        if not id or requested and requested~=id then requested=nil;break end
+                        requested=id
+                    end
+                end
+                if requested then
+                    activity.raidId=requested
+                    activity.raidName=InventoryRaidLabel(self.peers[name],requested)
                 end
             end
         end
@@ -1509,7 +1581,7 @@ function Sync.New(options)
             local done=importing.offset+(delivery and math.min(delivery.index-1,Count(delivery.payload.entries)) or 0)
             if importing.job.expected>0 then
                 status.transfer={kind="snapshot",direction="receive",raidId=importing.raidId,peer=importing.peer,
-                    done=done,total=importing.job.expected,unit="entries"}
+                    raidName=importing.raidName or activity.raidName,done=done,total=importing.job.expected,unit="entries"}
             end
         elseif direction=="send" and work.sendPeer then
             local peer=self.peers[work.sendPeer]
@@ -1519,7 +1591,7 @@ function Sync.New(options)
             if export and export.subscribers[work.sendPeer]==peer.session and activity and activity.raidId==export.raidId
                 and activity.kind=="snapshot" and export.result.manifest.entries>0 then
                 status.transfer={kind="snapshot",direction="send",raidId=export.raidId,peer=work.sendPeer,
-                    done=progress.offset,total=export.result.manifest.entries,unit="entries"}
+                    raidName=export.raidName,done=progress.offset,total=export.result.manifest.entries,unit="entries"}
             end
         end
     end
@@ -1651,7 +1723,7 @@ function Sync.New(options)
                         id,entry=next(inventory,id)
                     end
                     if not activity and nextRaid then
-                        activity={phase=nextPause and "paused" or "queued",raidId=nextRaid,direction="receive",pauseReason=nextPause}
+                        activity={phase=nextPause and "paused" or "queued",raidId=nextRaid,raidName=InventoryRaidLabel(peer,nextRaid),direction="receive",pauseReason=nextPause}
                     end
                     if not activity and not raidId and peer.needsSummary then activity={phase="checking"} end
                 end
@@ -1817,7 +1889,14 @@ function Sync.New(options)
                 local decode=self.decodes[index]
                 if WorkRaid(decode)==id then self.bufferBytes=self.bufferBytes-decode.bytes;table.remove(self.decodes,index) end
             end
-            for key,transfer in pairs(self.incoming) do if WorkRaid(transfer)==id then ReleaseIncoming(key) end end
+            for key,transfer in pairs(self.incoming) do
+                if transfer.statusRaidId==id then
+                    -- Keep this transfer's identity while its cancellation
+                    -- crosses the wire, so delayed fragments cannot reopen it.
+                    self:RememberReceivedTransfer(key)
+                    ReleaseIncoming(key)
+                elseif not transfer.statusRaidId and WorkRaid(transfer)==id then ReleaseIncoming(key) end
+            end
             for operation,dependency in pairs(self.dependencies) do if dependency.raidId==id then self.dependencies[operation]=nil end end
             self.catchup[id]=nil;self.catchupCandidates[id]=nil
             self.progressRanges=self.progressRanges-CountMap(self.catchupTargets[id] or {});self.catchupTargets[id]=nil
@@ -2078,9 +2157,10 @@ function Sync.New(options)
             if Count(fields)~=8 or not Text(fields[4],20) or not Integer(index,16384) or index<1
                 or not Integer(total,16384) or total<index or not Integer(priority,3) or priority<0
                 or string.len(fields[8])==0 then return Reject("invalid-chunk",sender) end
-            if self.stateImport and self.stateImport.peer==sender and self.stateImport.session==sourceSession then self.stateImport.activity=Now() end
             local key=sender..":"..fields[3]..":"..fields[4]
             local completed=self.completed[key]
+            if completed and completed.cancelledLocally then return true,"cancelled-local-transfer" end
+            if self.stateImport and self.stateImport.peer==sender and self.stateImport.session==sourceSession then self.stateImport.activity=Now() end
             if completed then
                 if completed.cancelled then return true,"cancelled-transfer" end
                 if completed.total~=total then return Reject("chunk-collision",sender) end
@@ -2142,12 +2222,7 @@ function Sync.New(options)
             if transfer.contiguous==total then
                 table.insert(self.decodes,{sender=sender,bytes=transfer.bytes,priority=priority,raidId=transfer.raidId,statusRaidId=transfer.statusRaidId,transferKind=transfer.transferKind,chunks=transfer.chunks,receiptId=transfer.id,receiptSession=transfer.session})
                 self.incoming[key]=nil
-                if CountMap(self.completed)>=64 then
-                    local oldestKey,oldest
-                    for cachedKey,cached in pairs(self.completed) do if not oldest or cached.time<oldest then oldestKey=cachedKey;oldest=cached.time end end
-                    self.completed[oldestKey]=nil
-                end
-                self.completed[key]={total=total,time=Now()}
+                self:RememberReceivedTransfer(key,total)
             end
             return true
         end
@@ -2156,6 +2231,7 @@ function Sync.New(options)
 
     function self:Receive(prefix,text,channel,sender)
         local accepted,reason=ReceivePacket(prefix,text,channel,sender)
+        if reason=="cancelled-local-transfer" then return accepted,reason end
         local peer=self.peers[sender]
         if accepted and peer then
             peer.seen=Now()
@@ -2805,6 +2881,7 @@ function Sync.New(options)
                         if summary then
                             for index=offset+1,math.min(summary.total,offset+Sync.limits.summary) do table.insert(summary.entries,snapshot.entries[index]) end
                             if offset+Count(summary.entries)<summary.total then summary.nextOffset=offset+Count(summary.entries) end
+                            if offset==0 and not (peer.inventory and peer.inventory.raids[id]) then self:AttachSummaryLabels(summary) end
                             self.sequence=self.sequence+1
                             if Queue(name,{type="raid-summary",request=self.sequence,raidId=id,offset=offset,summary=summary,generation=snapshot.generation,
                                 activeRaidId=ActiveRaid(),transferPlan=self.transferPlanning},Priority(id)==1 and 0 or 1) then

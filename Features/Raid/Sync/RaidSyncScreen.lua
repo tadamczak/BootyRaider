@@ -96,11 +96,31 @@ local overallLabels={checking="Checking for changes",syncing="Synchronizing raid
 local transferLabels={preparing="Preparing data",sending="Sending",receiving="Receiving",
     exchanging="Sending and receiving",applying="Applying updates"}
 local progressTones={syncing="active",paused="paused",interrupted="error",error="error",["up-to-date"]="complete"}
-local overallKinds={current="Current raid data",history="Raid history",mixed="Current raid data and history"}
+local activeTransferPhases={sending=true,receiving=true,applying=true,retrying=true}
+local overallKinds={current="Raid snapshots and updates",history="Raid history",mixed="Raid data and history"}
 local overallDirections={receive="Receiving",send="Sending",both="Sending and receiving"}
 local raidStatusDescription="Check which raids are shared, review conflicts, or compare with the open raid. Sync runs automatically."
 local function HasMeasurement(done,total)
     return type(done)=="number" and done>=0 and type(total)=="number" and total>0 and done<=total
+end
+local function ProgressRaid(status)
+    local progress=status.overall or emptyProgress
+    if progress.state~="syncing" and progress.state~="paused" then return end
+    local transfer=progress.transfer
+    local id,name,kind,weight,multiple
+    if transfer and transfer.raidId then id,name,kind,weight=transfer.raidId,transfer.raidName,transfer.kind,3 end
+    for _,peer in ipairs(status.peers or {}) do
+        local activity=peer.activity
+        if peer.available and activity and activity.raidId then
+            local score=(activeTransferPhases[activity.phase] or activity.unit) and 2 or 1
+            if not weight or score>weight then
+                id,name,kind,weight,multiple=activity.raidId,activity.raidName,activity.kind,score,false
+            elseif id==activity.raidId then name=activity.raidName or name
+            elseif score==weight then multiple=true end
+        end
+    end
+    if multiple then return "Multiple raids" end
+    return name,kind
 end
 local function ReadProgressMeasurement(status)
     local progress=status.overall or emptyProgress
@@ -113,26 +133,10 @@ local function ReadProgressMeasurement(status)
     local active=progress.state=="syncing" or progress.state=="paused"
     if measured and (done>0 or not active) then return done,total,"raids" end
     local transfer=active and progress.transfer
-    local measuredSnapshot=transfer and HasMeasurement(transfer.done,transfer.total)
-    if measuredSnapshot and transfer.done>0 then return transfer.done,transfer.total,"records" end
-    if progress.state=="syncing" then
-        local batch
-        for _,peer in ipairs(status.peers or {}) do
-            local activity=peer.activity
-            if peer.available and activity and activity.unit and HasMeasurement(activity.done,activity.total) then
-                if batch then batch=nil;break end
-                batch=activity
-            end
-        end
-        if batch and batch.done>0 then
-            local unit=batch.unit=="records staged" and "records" or "parts"
-            return batch.done,batch.total,unit
-        end
-    end
-    if measuredSnapshot then return transfer.done,transfer.total,"records" end
+    if transfer and HasMeasurement(transfer.done,transfer.total) then return transfer.done,transfer.total end
     if measured then return done,total,"raids" end
 end
-local function SetProgressBar(bar,status)
+local function SetProgressBar(bar,status,name,kind)
     local progress=status.overall or emptyProgress
     local caption=progress.state=="syncing" and transferLabels[progress.phase] or overallLabels[progress.state]
         or StableSyncStatus(status) or "Waiting for another officer"
@@ -142,8 +146,9 @@ local function SetProgressBar(bar,status)
         counter=tostring(math.floor(100*done/total)).."%"
         if unit then counter=counter.." · "..done.."/"..total.." "..unit end
     end
-    if unit=="records" then caption=caption.." · Snapshot"
-    elseif unit=="parts" then caption=caption.." · Batch" end
+    if kind=="history" and (progress.phase=="sending" or progress.phase=="receiving") then caption=caption.." history" end
+    if name then caption=caption.." · "..name
+    elseif kind=="snapshot" and progress.state=="syncing" then caption=caption.." · Raid snapshot" end
     local value,maximum=done or 0,total or 1
     if UI.ProgressBar.SetStatus then
         UI.ProgressBar.SetStatus(bar,caption,counter,value,maximum,progressTones[progress.state] or "neutral")
@@ -305,9 +310,7 @@ function Sync.Create(parent,api)
     controller.progress:SetJustifyV("MIDDLE")
     controller.progress:SetTextColor(unpack(UI.Theme.colors.goldText))
     controller.progressBar=UI.ProgressBar.Create(frame,410,22,true)
-    controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progressBar,"Sync progress",function()
-        return controller:DescribeProgress()
-    end)
+    controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progressBar,"Sync progress",function() return controller.progressDetail or "" end)
     controller.raidStatusDescription=Label(frame,raidStatusDescription,14,0,638)
     controller.headings={}
     for _,title in ipairs({"#","Raid ID","Raid","Status","Sync status","Conflicts","Actions"}) do table.insert(controller.headings,Label(frame,title,10,-112,100,18)) end
@@ -671,9 +674,11 @@ function Sync.Create(parent,api)
         local progress,oldProgress=status.overall or emptyProgress,previous.overall or emptyProgress
         local done,total,unit=ReadProgressMeasurement(status)
         local oldDone,oldTotal,oldUnit=ReadProgressMeasurement(previous)
+        local name,kind=ProgressRaid(status)
+        local oldName,oldKind=ProgressRaid(previous)
         local progressChanged=progress.state~=oldProgress.state or progress.phase~=oldProgress.phase or progress.done~=oldProgress.done or progress.total~=oldProgress.total
             or progress.kind~=oldProgress.kind or progress.direction~=oldProgress.direction or progress.pauseReason~=oldProgress.pauseReason
-            or done~=oldDone or total~=oldTotal or unit~=oldUnit
+            or done~=oldDone or total~=oldTotal or unit~=oldUnit or name~=oldName or kind~=oldKind
             or not progress.state and StableSyncStatus(status)~=StableSyncStatus(previous)
         local statuses={}
         if self.raidId then statuses[self.raidId]=status end
@@ -705,31 +710,19 @@ function Sync.Create(parent,api)
         self.officersSummary=summary
         self.officersText=details[1] and table.concat(details,"\n") or summary
     end
-    function controller:DescribeProgress()
-        local detail=self.progressDetail or ""
-        local status=self.api.GetStatus()
-        local measured
-        for _,peer in ipairs(status.peers or {}) do
-            local activity=peer.activity
-            if peer.available and activity and activity.unit and activity.total and activity.total>0 and activity.done then
-                if measured then return detail end
-                local name=activity.raidId and self.api.GetSyncRaidLabel and self.api.GetSyncRaidLabel(activity.raidId)
-                local scope=name and (name.." · "..peer.name) or peer.name
-                measured=scope.." · "..activity.done.."/"..activity.total.." "..activity.unit
-            end
-        end
-        if measured then return detail~="" and (detail.."\n"..measured) or measured end
-        return detail
-    end
     function controller:RefreshProgress(status)
         local progress=status.overall or emptyProgress
-        local kind,direction=overallKinds[progress.kind],overallDirections[progress.direction]
-        local detail=kind and direction and direction.." · "..kind or kind
+        local name,kind=ProgressRaid(status)
+        local scope=kind=="snapshot" and "Raid snapshot" or kind=="history" and "Raid history"
+            or kind=="updates" and "Raid updates" or overallKinds[progress.kind]
+        local direction=overallDirections[progress.direction]
+        local detail=scope and direction and direction.." · "..scope or scope
+        if name then detail=detail and (detail.."\n"..name) or name end
         local pause=pauseLabels[progress.pauseReason]
         if pause then detail=detail and detail.."\n"..pause or pause end
         self.progressDetail=detail
         if detail then self.progressTooltip:Show() else self.progressTooltip:Hide() end
-        SetProgressBar(self.progressBar,status)
+        SetProgressBar(self.progressBar,status,name,kind)
     end
     function controller:Refresh(status,statuses)
         if not self:IsVisible() then return end
