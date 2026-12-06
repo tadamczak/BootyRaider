@@ -24,6 +24,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - After seven unchanged days, completed raids use smaller technical history; saved raids, SR/CSR and officer actions remain available.
 - Deleted unsaved sessions keep a small permanent deletion marker. Cleanup runs outside raids and combat.
 - Recover current raid data first; earlier actions download in the background outside raids.
+- Catch-up chooses between sending missing changes and transferring the current raid snapshot.
 - Live changes take priority and are shared with connected officers without a separate payload copy per recipient.
 
 ## Installation

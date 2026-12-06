@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2-dev.2 — 2026-12-06
+
+- Choose between missing raid changes and a snapshot using estimated transfer cost.
+
 ## 2.0.2-dev.1 — 2026-12-06
 
 - Show real officer and transfer progress, including waits and retries.

@@ -1267,6 +1267,159 @@ end
 local function MutationVersion(raid)
     return StateVersion(raid)..":"..tostring(raid and table.getn(raid.operationIds or {}) or 0)..":"..tostring(raid and raid.logRevision or 0)
 end
+
+function Journal.HasRaidMetadata(db,raidId)
+    if not Text(raidId,300) then return false end
+    local state=Journal.Ensure(db)
+    local raid=state and state.raids[raidId]
+    return (raid and raid.records and raid.records["raid:metadata"]~=nil)==true
+end
+
+local function ReplayOperation(state,group,sequence)
+    local id=group and group.ids[sequence]
+    local operation=id and state.operations[id]
+    if operation and not operation.compacted then return operation end
+end
+
+-- Only borrow actual indexed operations. A relay can advertise logical state
+-- coverage while holding neither the payload nor an applicable checkpoint.
+function Journal.GetReplayOperation(db,raidId,origin,sequence)
+    if not Text(raidId,300) or not Text(origin,256) or not Integer(sequence) then return nil end
+    local state=Journal.Ensure(db);if not state then return nil end
+    return ReplayOperation(state,SyncIndex(state).groups[GroupKey(raidId,origin)],sequence)
+end
+
+local rangePlanSamples,rangePlanNodes=128,8192
+local function EstimatedNodeBytes(value)
+    local kind=type(value)
+    if kind=="string" then return string.len(value)+4 end
+    if kind=="number" then return 12 end
+    if kind=="table" then return 6 end
+    return 2
+end
+local function EstimateValue(value)
+    local frames={}
+    if type(value)=="table" then frames[1]={value=value} end
+    return {frames=frames,bytes=EstimatedNodeBytes(value)}
+end
+local function EstimateUnit(measure)
+    local frames=measure.frames;local depth=table.getn(frames);local frame=frames[depth]
+    if not frame then return true end
+    local key,value=next(frame.value,frame.key)
+    frame.key=key
+    if not key then frames[depth]=nil
+    else
+        measure.bytes=measure.bytes+EstimatedNodeBytes(key)+EstimatedNodeBytes(value)
+        if type(value)=="table" then frames[depth+1]={value=value} end
+    end
+    return depth==1 and not key
+end
+
+function Journal.BeginRangeTransferPlan(db,raidId,origin,first,last,pricing,requiredLast)
+    requiredLast=requiredLast or first
+    if not Text(raidId,300) or not Text(origin,256) or not Integer(first) or first<1 or not Integer(last) or last<first then
+        return nil,"invalid-range"
+    end
+    if not Integer(requiredLast) or requiredLast<first or requiredLast>last or requiredLast-first>=rangePlanSamples
+        or type(pricing)~="function" then return nil,"invalid-range-plan" end
+    local state,reason=Journal.Ensure(db);if not state then return nil,reason end
+    local raid=state.raids[raidId];if not raid then return nil,"state-source-incomplete" end
+    local version=MutationVersion(raid);local records=raid.records or emptyInventory
+    local group=SyncIndex(state).groups[GroupKey(raidId,origin)]
+    local count=last-first+1
+    local sampleCount=math.min(rangePlanSamples,count)
+    local prefix=requiredLast-first+1
+    local retained=raid.archive~=nil or raid.tombstone
+    local hasConflict=next(raid.conflicts or emptyInventory)~=nil
+    local samples,headBytes={},{}
+    local scale=count/sampleCount
+    local job={verified=0,sample=0,nodes=0,updates=0,projection=256,history=0,headCredit=0,headCount=0}
+    local function Complete(decision,reason)
+        job.decision=decision;job.reason=reason
+        return true,decision,reason
+    end
+
+    function job:Step(budget)
+        if self.decision then return true,self.decision,self.reason end
+        if db.raidJournal~=state or state.raids[raidId]~=raid or (raid.records or emptyInventory)~=records or MutationVersion(raid)~=version then
+            return Complete("updates","range-plan-stale")
+        end
+        for unit=1,PageNumber(budget,32,1,128) do
+            if self.verified<prefix then
+                if not ReplayOperation(state,group,first+self.verified) then return Complete("state") end
+                self.verified=self.verified+1
+            elseif hasConflict then
+                return Complete("updates")
+            elseif self.measure then
+                self.nodes=self.nodes+1
+                if self.nodes>=rangePlanNodes then return Complete("updates") end
+                if EstimateUnit(self.measure) then
+                    local bytes=self.measure.bytes
+                    if self.operation then
+                        local operation=self.operation
+                        -- Old silent operations can be represented by markers
+                        -- after state arrives. Audit payloads remain full.
+                        local historyCost=(operation.audit or operation.resolution) and bytes
+                            or math.min(bytes,180+table.getn(operation.changes)*128)
+                        samples[operation.id]={bytes=bytes,history=historyCost}
+                        self.history=self.history+historyCost
+                        self.updates=self.updates+bytes
+                    else self.projection=self.projection+bytes end
+                    self.measure=nil;self.operation=nil
+                end
+            elseif self.sample<sampleCount then
+                -- The first slice was verified separately. Spread the size
+                -- samples evenly over longer ranges.
+                local offset=self.sample
+                if sampleCount<count then
+                    offset=math.floor(offset/(sampleCount-1)*(count-1))
+                end
+                local operation=ReplayOperation(state,group,first+math.min(count-1,offset))
+                if not operation then return Complete("state") end
+                self.sample=self.sample+1;self.operation=operation;self.measure=EstimateValue(operation)
+            else
+                if not self.totalUpdates then
+                    self.totalUpdates=self.updates*scale
+                    if retained then
+                        local operations=table.getn(raid.operationIds or emptyInventory)
+                        -- A retained export includes every indexed operation.
+                        -- Estimate older checkpoint entries and allow for
+                        -- shared strings across entries in a snapshot page.
+                        self.projection=self.projection+math.max(0,operations-count)*150+self.totalUpdates*0.8
+                    end
+                end
+                if not pricing(self.totalUpdates,count,self.projection,0,0) then return Complete("updates") end
+                local key,record=next(records,self.key)
+                self.key=key
+                if key then
+                    self.projection=self.projection+112+string.len(key)+2*string.len(record.revision or "")
+                    if not retained and record.revision and not headBytes[record.revision] then
+                        headBytes[record.revision]=true
+                        local sample=samples[record.revision]
+                        local operation=Operation(state,record.revision)
+                        if sample then
+                            self.projection=self.projection+sample.bytes
+                            self.headCredit=self.headCredit+sample.history
+                            self.headCount=self.headCount+1
+                        elseif operation and not operation.compacted then self.measure=EstimateValue(operation)
+                        else self.measure=EstimateValue(record.value) end
+                    elseif not record.revision then self.measure=EstimateValue(record.value) end
+                    self.nodes=self.nodes+1
+                    if self.nodes>=rangePlanNodes then return Complete("updates") end
+                else
+                    local historyBytes,historyCount=0,0
+                    if not retained then
+                        historyBytes=math.max(0,self.history*scale-self.headCredit)
+                        historyCount=count-self.headCount
+                    end
+                    return Complete(pricing(self.totalUpdates,count,self.projection,historyBytes,historyCount) and "state" or "updates")
+                end
+            end
+        end
+        return false
+    end
+    return job
+end
 local function StateRecord(operation,key)
     for _,change in ipairs(operation and operation.changes or {}) do if change.key==key then return change end end
 end

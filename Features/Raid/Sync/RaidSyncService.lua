@@ -65,6 +65,19 @@ local function StateEntryBudget(value,budget)
     end
     return budget
 end
+local function EstimatedChunkCost(bytes)
+    -- Include routing fields and cumulative receipts for the usual chunk size.
+    return bytes+math.ceil(bytes/160)*46
+end
+local function EstimatedRangeCost(bytes,count)
+    if count==0 then return 0 end
+    return count*(EstimatedChunkCost(bytes/count+100)+25)+math.ceil(count/Sync.limits.range)*220
+end
+local function PreferSnapshot(updates,count,projection,history,historyCount)
+    local snapshot=EstimatedChunkCost(projection)+math.ceil(projection/1400)*210+EstimatedRangeCost(history,historyCount)
+    -- Require a clear saving before preferring a full transfer over a replay.
+    return snapshot*1.15<EstimatedRangeCost(updates,count)
+end
 local messages={
     ["disabled"]="Synchronization is off.",
     ["unavailable"]="Synchronization is waiting for the guild directory and client messaging.",
@@ -308,6 +321,18 @@ function Sync.New(options)
     local function StateEnabled()
         return options.onStateAvailable and self.journal.BeginStateExport and self.journal.BeginStateImport
     end
+    self.transferPlanning=StateEnabled() and self.journal.BeginRangeTransferPlan and self.journal.GetReplayOperation
+        and self.journal.HasRaidMetadata and true or nil
+    local function RequestedSnapshot(peer, id)
+        local inventory=peer.inventory and peer.inventory.raids[id]
+        return inventory and inventory.transferSnapshot==tostring(inventory.generation or peer.generation)
+    end
+    local function NeedsState(peer, range)
+        if peer.transferPlan and self.transferPlanning then
+            return RequestedSnapshot(peer,range.raidId) or not self.journal.HasRaidMetadata(self.db,range.raidId)
+        end
+        return self.journal.ShouldRequestState(self.db,range.raidId,range)
+    end
     local function StateDeclined(peer,id)
         local rejected=peer.stateDeclined and peer.stateDeclined[id]
         return rejected and rejected.declined and rejected.generation==peer.generation
@@ -334,6 +359,11 @@ function Sync.New(options)
         if not queued then return false,failure end
         peer.scheduledAt=Now()
         self.request={peer=peer.name,id=payload.request,payload=payload,priority=priority,started=Now(),activity=Now(),generation=peer.generation}
+        if payload.planLast then
+            local inventory=peer.inventory and peer.inventory.raids[payload.raidId]
+            self.request.raidInventory=inventory
+            self.request.raidGeneration=tostring(inventory and inventory.generation or peer.generation)
+        end
         local kind=payload.type
         if kind=="state-request" and payload.offset==0 then RaidTransfer(peer.name,payload.raidId,"receive","snapshot")
         elseif kind=="range-request" then RaidTransfer(peer.name,payload.raidId,"receive",payload.history and "history" or "updates") end
@@ -824,7 +854,8 @@ function Sync.New(options)
             if payload.offset+Count(summary.entries)<summary.total then summary.nextOffset=payload.offset+Count(summary.entries) end
             local failure
             if not summary then return Reject(failure,peer.name) end
-            local queued=Queue(peer.name,{type="summary",request=payload.request,summary=summary,activeRaidId=ActiveRaid(),generation=snapshot.generation},1)
+            local queued=Queue(peer.name,{type="summary",request=payload.request,summary=summary,activeRaidId=ActiveRaid(),
+                generation=snapshot.generation,transferPlan=self.transferPlanning},1)
             if not queued then return Busy() end
             peer.advertised=peer.advertised or {}
             for _,entry in ipairs(summary.entries) do
@@ -846,15 +877,29 @@ function Sync.New(options)
             if not Text(payload.raidId,300) or not Text(payload.origin,256) or not Integer(payload.first,9007199254740991)
                 or payload.first<1 or not Integer(payload.last,9007199254740991) or payload.last<payload.first
                 or payload.last-payload.first>=Sync.limits.range then return Reject("invalid-range",peer.name) end
+            if payload.planLast~=nil and (not Integer(payload.planLast,9007199254740991) or payload.planLast<payload.last
+                or payload.urgent==true or payload.history==true) then return Reject("invalid-transfer-plan",peer.name) end
             if not Allowed(payload.raidId) then Queue(peer.name,{type="done",request=payload.request,missing=true},1);return true,"raid-sync-disabled" end
             if not Runnable(payload.history==true and 3 or payload.urgent==true and 0 or Priority(payload.raidId),payload.history==true and nil or payload.raidId) then
                 self.deferredOffers=true;Queue(peer.name,{type="deferred",request=payload.request,raidId=payload.raidId},1);return true
             end
             if Count(self.exports)>=(payload.urgent==true and Sync.limits.peers+8 or 8) then return Busy() end
             local progress=peer.advertised and peer.advertised[payload.raidId];if progress then progress.transferring=true end
-            table.insert(self.exports,{peer=peer.name,request=payload.request,raidId=payload.raidId,origin=payload.origin,
-                cursor=payload.first,last=payload.last,history=payload.history,priority=payload.history==true and 3 or payload.urgent==true and 0 or Priority(payload.raidId)})
-            RaidTransfer(peer.name,payload.raidId,"send",payload.history and "history" or "updates")
+            local task={peer=peer.name,request=payload.request,raidId=payload.raidId,origin=payload.origin,
+                cursor=payload.first,last=payload.last,history=payload.history,priority=payload.history==true and 3 or payload.urgent==true and 0 or Priority(payload.raidId)}
+            if payload.planLast and self.transferPlanning then
+                local previous=peer.replayPlan
+                task.planLast=payload.planLast;task.generation=self.generation
+                if previous and previous.generation==self.generation and previous.raidId==payload.raidId and previous.origin==payload.origin
+                    and previous.last==payload.planLast and previous.first<=payload.first then
+                    task.replay=true
+                else
+                    task.plan=self.journal.BeginRangeTransferPlan(self.db,payload.raidId,payload.origin,payload.first,payload.planLast,PreferSnapshot,payload.last)
+                    task.snapshot=not task.plan
+                end
+            end
+            table.insert(self.exports,task)
+            if not task.plan and not task.snapshot then RaidTransfer(peer.name,payload.raidId,"send",payload.history and "history" or "updates") end
             return true
         elseif kind=="operation-request" then
             if not Text(payload.id,300) then return Reject("invalid-operation-request",peer.name) end
@@ -886,6 +931,7 @@ function Sync.New(options)
             if not cursor or cursor.generation~=payload.generation or cursor.offset~=payload.offset or cursor.total~=payload.summary.total then return true,"stale-summary-page" end
             if payload.summary.total>Sync.limits.progressRanges or payload.offset+Count(payload.summary.entries)>payload.summary.total
                 or payload.summary.nextOffset and payload.summary.nextOffset~=payload.offset+Count(payload.summary.entries) then return Reject("invalid-summary-cursor",peer.name) end
+            if payload.transferPlan==true then peer.transferPlan=true end
             local summary={schema=self.journal.schema,entries={},raidId=payload.raidId};peer.liveSummaries[payload.raidId..":"..payload.offset]=summary
             cursor.offset=cursor.offset+Count(payload.summary.entries)
 
@@ -946,6 +992,7 @@ function Sync.New(options)
                 return true,"inventory-changed"
             end
             peer.generation=tostring(payload.generation)
+            if payload.transferPlan==true then peer.transferPlan=true end
             for index=Count(payload.summary.entries),1,-1 do if not Allowed(payload.summary.entries[index].raidId) then table.remove(payload.summary.entries,index) end end
             peer.activeRaidId=Allowed(payload.activeRaidId) and payload.activeRaidId or nil
             peer.summary=payload.summary;peer.needsSummary=false;DropRequest(request)
@@ -956,6 +1003,18 @@ function Sync.New(options)
             return ApplyIncomingOperation(peer,payload,receiptId,receiptSession,request)
         elseif kind=="done" then
             if request.payload.type=="summary-request" then return Reject("unexpected-done",peer.name) end
+            if payload.snapshot~=nil then
+                local id=request.payload.raidId
+                if payload.snapshot~=true or payload.missing or not request.payload.planLast or id~=payload.raidId then
+                    return Reject("unexpected-transfer-plan",peer.name)
+                end
+                local inventory=peer.inventory and peer.inventory.raids[id]
+                if inventory and request.raidInventory==inventory
+                    and request.raidGeneration==tostring(inventory.generation or peer.generation) then
+                    inventory.transferSnapshot=request.raidGeneration
+                end
+                self.catchupCandidates[id]=true;DropRequest(request);return true
+            end
             if payload.missing then
                 peer.cooldown=Now()+Sync.limits.timeout
                 if request.payload.id and self.dependencies[request.payload.id] then self.dependencies[request.payload.id].peer=nil end
@@ -1343,6 +1402,7 @@ function Sync.New(options)
             if peer.session~=fields[3] then
                 for _,raid in pairs(self.receipts[sender] or emptyValues) do for _,ranges in pairs(raid) do self.receiptRanges=self.receiptRanges-Count(ranges) end end
                 self.receipts[sender]=nil
+                peer.transferPlan=nil;peer.replayPlan=nil
             end
             if peer.session~=fields[3] or peer.generation~=fields[7] or peer.unavailable or not peer.connected then peer.needsSummary=true;peer.offset=0;peer.inventory=nil end
             local returning=peer.unavailable or not peer.connected
@@ -1788,7 +1848,7 @@ function Sync.New(options)
                         local parked=self.backgroundRequest and self.backgroundRequest.payload
                         local duplicate=parked and parked.raidId==candidate.raidId and parked.origin==candidate.origin and parked.first==candidate.first
                         if not duplicate and not (self.stateImport and self.stateImport.raidId==candidate.raidId)
-                            and not (StateEnabled() and self.stateImport and self.journal.ShouldRequestState(self.db,candidate.raidId,candidate)) and not (peer.deferredRaids and peer.deferredRaids[candidate.raidId]) and Runnable(rank,candidate.raidId) and not (dependencyId and priority<=rank) and Better(peer,rank,chosen,priority) then
+                            and not (StateEnabled() and self.stateImport and NeedsState(peer,candidate)) and not (peer.deferredRaids and peer.deferredRaids[candidate.raidId]) and Runnable(rank,candidate.raidId) and not (dependencyId and priority<=rank) and Better(peer,rank,chosen,priority) then
                             chosen=peer;range=candidate;priority=rank;dependencyId=nil
                         end
                         end
@@ -1828,14 +1888,15 @@ function Sync.New(options)
         if chosen and priority<=1 or not inventory and chosen and not self.backgroundRequest then
             if dependencyId then Request(chosen,{type="operation-request",id=dependencyId,urgent=priority==0 or nil},priority)
             else
-                local stateWanted=priority~=0 and not range.history and StateEnabled() and not self.stateImport and not StateDeclined(chosen,range.raidId) and self.journal.ShouldRequestState(self.db,range.raidId,range)
+                local canRequestState=priority~=0 and not range.history and StateEnabled() and not self.stateImport and not StateDeclined(chosen,range.raidId)
+                local stateWanted=canRequestState and NeedsState(chosen,range)
                 if stateWanted then
                     -- A local edit invalidates staging, not the source's ability
                     -- to supply it. Reuse that source while it still advertises
                     -- the needed range; rotate only after loss/incomplete coverage.
                     local source=self.stateSources and self.stateSources[range.raidId]
                     local best,score
-                    for _,candidate in pairs(self.peers) do
+                    for _,candidate in pairs(RequestedSnapshot(chosen,range.raidId) and emptyValues or self.peers) do
                         if Eligible(candidate,now) and not StateDeclined(candidate,range.raidId) and not (candidate.deferredRaids and candidate.deferredRaids[range.raidId]) then
                             local entry=candidate.inventory and candidate.inventory.raids[range.raidId]
                             local covers,total,origins=false,0,{}
@@ -1853,7 +1914,12 @@ function Sync.New(options)
                     chosen=best or chosen
                     self.stateSources=self.stateSources or {};self.stateSources[range.raidId]={peer=chosen.name,session=chosen.session}
                     Request(chosen,{type="state-request",raidId=range.raidId,offset=0},priority)
-                else Request(chosen,{type="range-request",raidId=range.raidId,origin=range.origin,first=range.first,last=math.min(range.last,range.first+Sync.limits.range-1),history=range.history,urgent=priority==0 or nil},priority) end
+                else
+                    local inventory=chosen.inventory and chosen.inventory.raids[range.raidId]
+                    local planLast=canRequestState and inventory and chosen.transferPlan and self.transferPlanning and range.last or nil
+                    Request(chosen,{type="range-request",raidId=range.raidId,origin=range.origin,first=range.first,
+                        last=math.min(range.last,range.first+Sync.limits.range-1),history=range.history,urgent=priority==0 or nil,planLast=planLast},priority)
+                end
             end
         elseif inventory then Request(inventory,{type="summary-request",offset=inventory.offset or 0},1)
         elseif self.backgroundRequest then self.request=self.backgroundRequest;self.backgroundRequest=nil end
@@ -1867,13 +1933,44 @@ function Sync.New(options)
         if not index then return end
         local task=self.exports[index]
         if task.priority>0 and Count(self.outbox)>=Sync.limits.outbox-1 then return end
-        if not Allowed(task.raidId or task.operation and task.operation.raidId) then task.operation=nil;task.done=true end
+        if not Allowed(task.raidId or task.operation and task.operation.raidId) then
+            task.operation=nil;task.plan=nil;task.snapshot=nil;task.done=true
+        end
+        if task.plan then
+            local done,decision=task.plan:Step(32)
+            if not done then
+                local now=Now()
+                if not task.keepalive or now-task.keepalive>=1 then
+                    local peer=self.peers[task.peer]
+                    if peer and Control(table.concat({"W",task.peer,peer.session,tostring(task.request)},"~")) then task.keepalive=now end
+                end
+                table.remove(self.exports,index);table.insert(self.exports,task)
+                return
+            end
+            task.plan=nil;task.snapshot=decision=="state";task.replay=not task.snapshot
+            if task.replay then
+                local peer=self.peers[task.peer]
+                if peer and decision=="updates" and task.generation==self.generation then
+                    peer.replayPlan={raidId=task.raidId,origin=task.origin,first=task.cursor,last=task.planLast,generation=task.generation}
+                end
+                RaidTransfer(task.peer,task.raidId,"send","updates")
+            end
+        end
+        if task.replay and not task.done then
+            task.operation=self.journal.GetReplayOperation(self.db,task.raidId,task.origin,task.cursor)
+            task.snapshot=not task.operation
+        end
+        if task.snapshot then
+            if Queue(task.peer,{type="done",request=task.request,raidId=task.raidId,snapshot=true},task.priority) then table.remove(self.exports,index) end
+            return
+        end
         if task.done then
             Queue(task.peer,{type="done",request=task.request,raidId=task.raidId},task.priority);table.remove(self.exports,index);return
         end
         local operation=task.operation
         local transferCheckpoint
-        if operation then operation,transferCheckpoint=self.journal.GetTransferOperation(self.db,operation.id,true);task.operation=nil;task.done=true
+        if task.replay then task.operation=nil;task.cursor=task.cursor+1;task.done=task.cursor>task.last
+        elseif operation then operation,transferCheckpoint=self.journal.GetTransferOperation(self.db,operation.id,true);task.operation=nil;task.done=true
         else
             local operations,nextSequence=self.journal.GetTransferRange(self.db,task.raidId,task.origin,task.cursor,1,task.last)
             if not operations then Reject(nextSequence,task.peer);task.done=true;return end
@@ -2022,7 +2119,8 @@ function Sync.New(options)
                             for index=offset+1,math.min(summary.total,offset+Sync.limits.summary) do table.insert(summary.entries,snapshot.entries[index]) end
                             if offset+Count(summary.entries)<summary.total then summary.nextOffset=offset+Count(summary.entries) end
                             self.sequence=self.sequence+1
-                            if Queue(name,{type="raid-summary",request=self.sequence,raidId=id,offset=offset,summary=summary,generation=snapshot.generation,activeRaidId=ActiveRaid()},Priority(id)==1 and 0 or 1) then
+                            if Queue(name,{type="raid-summary",request=self.sequence,raidId=id,offset=offset,summary=summary,generation=snapshot.generation,
+                                activeRaidId=ActiveRaid(),transferPlan=self.transferPlanning},Priority(id)==1 and 0 or 1) then
                                 peer.dirtyRaids[id]=summary.nextOffset
                                 if not summary.nextOffset then
                                     peer.deltaSnapshots[id]=nil
