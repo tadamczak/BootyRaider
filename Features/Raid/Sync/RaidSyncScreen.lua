@@ -105,12 +105,17 @@ local function SetProgressBar(bar,status)
         or StableSyncStatus(status) or "Waiting for another officer"
     local done,total=progress.done,progress.total
     local value,maximum=0,1
-    local counter
+    local counter,measured
     if type(done)=="number" and done>=0 and type(total)=="number" and total>0 and done<=total then
         value,maximum=done,total
         counter=done.."/"..total.." raids"
+        measured=true
     end
-    if progress.state=="up-to-date" then value=maximum end
+    if progress.state=="up-to-date" then value=maximum;measured=true end
+    if measured then
+        local percent=tostring(math.floor(100*value/maximum)).."%"
+        counter=counter and (percent.." · "..counter) or percent
+    end
     if UI.ProgressBar.SetStatus then
         UI.ProgressBar.SetStatus(bar,caption,counter,value,maximum,progressTones[progress.state] or "neutral")
     else
@@ -271,7 +276,9 @@ function Sync.Create(parent,api)
     controller.progress:SetJustifyV("MIDDLE")
     controller.progress:SetTextColor(unpack(UI.Theme.colors.goldText))
     controller.progressBar=UI.ProgressBar.Create(frame,410,22,true)
-    controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progressBar,"Sync progress",function() return controller.progressDetail or "" end)
+    controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progressBar,"Sync progress",function()
+        return controller:DescribeProgress()
+    end)
     controller.raidStatusDescription=Label(frame,raidStatusDescription,14,0,638)
     controller.headings={}
     for _,title in ipairs({"#","Raid ID","Raid","Status","Sync status","Conflicts","Actions"}) do table.insert(controller.headings,Label(frame,title,10,-112,100,18)) end
@@ -665,6 +672,22 @@ function Sync.Create(parent,api)
         end
         self.officersSummary=summary
         self.officersText=details[1] and table.concat(details,"\n") or summary
+    end
+    function controller:DescribeProgress()
+        local detail=self.progressDetail or ""
+        local status=self.api.GetStatus()
+        local measured
+        for _,peer in ipairs(status.peers or {}) do
+            local activity=peer.activity
+            if peer.available and activity and activity.unit and activity.total and activity.total>0 and activity.done then
+                if measured then return detail end
+                local name=activity.raidId and self.api.GetSyncRaidLabel and self.api.GetSyncRaidLabel(activity.raidId)
+                local scope=name and (name.." · "..peer.name) or peer.name
+                measured=scope.." · "..activity.done.."/"..activity.total.." "..activity.unit
+            end
+        end
+        if measured then return detail~="" and (detail.."\n"..measured) or measured end
+        return detail
     end
     function controller:RefreshProgress(status)
         local progress=status.overall or emptyProgress

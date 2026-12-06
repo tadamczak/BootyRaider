@@ -159,6 +159,20 @@ function Replica.Create(options)
         if syncLog[1] and syncLog[1].message==message then return end
         return PushSyncLog(message,time())
     end
+    function api.LogSyncProgress(message,previous)
+        if previous then
+            for index,row in ipairs(syncLog) do
+                if row==previous then
+                    if row.message==message then return row end
+                    row.message=message;row.timestamp=time()
+                    if index>1 then table.remove(syncLog,index);table.insert(syncLog,1,row) end
+                    state.revision=state.revision+1
+                    return row
+                end
+            end
+        end
+        return PushSyncLog(message,time())
+    end
     function api.GetSyncLog() return syncLog end
     local function Authorized()
         if options.authorize then return options.authorize() end

@@ -21,10 +21,27 @@ local function ForgetTransfers(name,id,direction,keepHistory)
     end
 end
 local function TransferKey(name,id,direction,kind) return name.."\031"..id.."\031"..direction.."\031"..kind end
-local function LogTransferStart(name,id,direction,phase,kind)
-    if phase~="start" or (kind~="snapshot" and kind~="history") or not id or not name or (direction~="send" and direction~="receive") then return end
+local function LogTransfer(name,id,direction,phase,kind,count,complete)
+    if (kind~="snapshot" and kind~="history") or not id or not name or (direction~="send" and direction~="receive") then return end
     local key=TransferKey(name,id,direction,kind)
-    if transferStarts[key] then return end
+    local entry=transferStarts[key]
+    if phase=="history-progress" and kind=="history" and entry then
+        local amount=count or 1
+        entry.confirmed=(entry.confirmed or 0)+amount
+        local unit
+        if count then unit=entry.confirmed==1 and "change" or "changes"
+        else unit=entry.confirmed==1 and "batch confirmed" or "batches confirmed" end
+        local action=direction=="send" and "Sent " or "Received "
+        local officer=direction=="send" and " to " or " from "
+        local subject=runtime.replica.DescribeSyncTransfer(id,kind)
+        entry.complete=entry.complete or complete
+        local message=(entry.complete and "History complete. " or "")..action..subject..officer..name.." ("..entry.confirmed.." "..unit..")."
+        entry.row=runtime.replica.LogSyncProgress(message,entry.row)
+        statusChanged=true;SyncRuntime.Wake()
+        return
+    end
+    if phase~="start" or entry and not entry.complete then return end
+    if entry then transferStarts[key]=nil;transferStartCount=transferStartCount-1 end
     -- Keep deduplication bounded independently of raid history and peer count.
     if transferStartCount>=transferLogLimit then
         local oldest
@@ -34,10 +51,11 @@ local function LogTransferStart(name,id,direction,phase,kind)
         transferStarts[oldest]=nil;transferStartCount=transferStartCount-1
     end
     transferOrder=transferOrder+1;transferStartCount=transferStartCount+1
-    transferStarts[key]={name=name,id=id,direction=direction,kind=kind,order=transferOrder}
     local subject=runtime.replica.DescribeSyncTransfer(id,kind)
-    if direction=="send" then runtime.replica.LogSync("Preparing "..subject.." for "..name..".")
-    else runtime.replica.LogSync("Requested "..subject.." from "..name..".") end
+    local message=direction=="send" and "Preparing "..subject.." for "..name.."." or "Requested "..subject.." from "..name.."."
+    local row
+    if kind=="history" then row=runtime.replica.LogSyncProgress(message) else runtime.replica.LogSync(message) end
+    transferStarts[key]={name=name,id=id,direction=direction,kind=kind,order=transferOrder,row=row}
     statusChanged=true;SyncRuntime.Wake()
 end
 local maintenance,waitingConfirmation,compactedAt,maintenanceArmed={},{},{},false
@@ -357,7 +375,7 @@ function SyncRuntime.RefreshAuthority()
                 if reason=="source-timeout" or reason=="transfer-timeout" or reason=="send-failed" then ForgetTransfers(name) end
                 runtime.replica.LogSync(message);statusChanged=true;SyncRuntime.Wake()
             end,
-            onRaidTransfer=LogTransferStart,
+            onRaidTransfer=LogTransfer,
             onRaidDelivered=function(name,id,count,lastOperationId)
                 ArmMaintenance()
                 local sentSnapshot=transferStarts[TransferKey(name,id,"send","snapshot")]

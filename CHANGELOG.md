@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2-dev.11 — 2026-12-06
+
+- Keep synchronization progress visible while raid history is transferred, with a measured percentage and clear history status in the Sync log.
+
 ## 2.0.2-dev.10 — 2026-12-06
 
 - Resume interrupted synchronization when an officer returns after a reload or an instance transition.

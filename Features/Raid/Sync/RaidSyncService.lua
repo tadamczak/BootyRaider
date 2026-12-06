@@ -462,13 +462,49 @@ function Sync.New(options)
         peer.receiveProgress={serial=report[1],done=report[2],total=report[3]}
         peer.receiveProgressPacket=payload.request
     end
+    function self:AcceptHistoryProgress(peer,payload)
+        local report=payload.historyProgress
+        if type(report)~="table" or not Integer(report[1],9007199254740991) or report[1]<1
+            or not Integer(report[3],Sync.limits.progressRaids) or report[3]<1 or not Integer(report[2],report[3])
+            or payload.historyCancelled~=true and (payload.type=="caught-up")~=(report[2]==report[3])
+            or peer.historyProgressRequest and payload.request<=peer.historyProgressRequest then return end
+        local previous=peer.historySent
+        if payload.type=="caught-up" and (not previous or previous.serial~=report[1]) or previous and report[1]<previous.serial then return end
+        if payload.historyCancelled==true then
+            if payload.type~="caught-up" then return end
+            peer.historySent=nil
+        else peer.historySent={serial=report[1],done=report[2],total=report[3],raidId=payload.raidId} end
+        peer.historyProgressRequest=payload.request
+        self.statusDirty=true
+    end
+    function self:SingleHistorySource(peer)
+        for name,other in pairs(self.peers) do
+            if name~=peer.name and other.connected and not other.unavailable and not other.blocked then return false end
+        end
+        return true
+    end
+    local function HistoryReport(peer,payload)
+        local plan=peer.historyPlan
+        if plan and plan.measured and not plan.capped and plan.total>0 and peer.inventory and peer.inventory.complete
+            and not peer.needsSummary and self:SingleHistorySource(peer)
+            and (plan.reportedRaid~=payload.raidId or plan.reportedDone~=plan.done or plan.reportedTotal~=plan.total) then
+            payload.historyProgress={plan.serial,plan.done,plan.total}
+        end
+    end
     local function Request(peer,payload,priority)
         self.sequence=self.sequence+1;payload.request=self.sequence
         local queued,failure
         if payload.type=="state-request" or payload.type=="range-request" and not payload.history then
             queued,failure=self:QueueWithReceiveProgress(peer,payload,priority)
-        else queued,failure=Queue(peer.name,payload,priority) end
+        else
+            if payload.history and peer.historyProgressVersion==1 then HistoryReport(peer,payload) end
+            queued,failure=Queue(peer.name,payload,priority)
+        end
         if not queued then return false,failure end
+        if payload.historyProgress then
+            local plan=peer.historyPlan
+            plan.reportedRaid=payload.raidId;plan.reportedDone=plan.done;plan.reportedTotal=plan.total
+        end
         peer.scheduledAt=Now()
         self.request={peer=peer.name,id=payload.request,payload=payload,priority=priority,started=Now(),activity=Now(),generation=peer.generation}
         if payload.planLast then
@@ -530,7 +566,13 @@ function Sync.New(options)
                 self:TrackReceivedRaid(id)
             end
             if StateEnabled() and entry.historyComplete~=false then
-                peer.historyRanges=peer.historyRanges or {};peer.historyRanges[key]={raidId=id,origin=entry.origin,first=entry.first,last=entry.last}
+                peer.historyRanges=peer.historyRanges or {}
+                if not peer.historyRanges[key] then
+                    peer.historyRanges[key]={raidId=id,origin=entry.origin,first=entry.first,last=entry.last}
+                end
+                if not peer.historyActive and not self.journal.GetStateStatus(self.db,id).historyComplete then
+                    peer.historyActive=peer.historyRanges[key]
+                end
             end
             self.catchupCandidates[id]=true
         end
@@ -612,6 +654,8 @@ function Sync.New(options)
             peer.advertised=nil;peer.completionPending=nil;peer.liveSummaries=nil;peer.deltaCursors=nil;peer.urgentRanges=nil
             peer.deltaSnapshots=nil;peer.redirty=nil;peer.dirtyRaids=nil;peer.snapshot=nil
             peer.receiveProgress=nil;peer.receiveProgressPacket=nil;peer.reportedReceiveProgress=nil
+            peer.historySent=nil;peer.historyActive=nil
+            if peer.historyPlan then peer.historyPlan.reportedDone=nil;peer.historyPlan.measured=nil end
         end
         if self.request and self.request.peer==name then self.request=nil end
         if self.backgroundRequest and self.backgroundRequest.peer==name then self.backgroundRequest=nil end
@@ -706,9 +750,22 @@ function Sync.New(options)
         end
         return recovery.probing==true
     end
+    function self:ReportHistoryReceived(request)
+        local count=request.historyReceived
+        if count and options.onRaidTransfer then
+            request.historyReceived=nil
+            local id=request.payload.raidId
+            local history=self.journal.GetStateStatus(self.db,id)
+            options.onRaidTransfer(request.peer,id,"receive","history-progress","history",count,history and history.ready and history.historyComplete)
+        end
+    end
     local function InterruptPeer(name,reason,stage,detail,raidId,kind)
         local peer=self.peers[name]
         if not peer then return end
+        for _,field in ipairs(requestFields) do
+            local request=self[field]
+            if request and request.peer==name then self:ReportHistoryReceived(request) end
+        end
         Failure(reason,name,stage,detail,raidId,kind)
         peer.interruptedRaids=peer.failureRaids
         local recovery=peer.recovery or {raids={}}
@@ -757,6 +814,8 @@ function Sync.New(options)
     local function PeerBusy(peer)
         local name=peer.name
         if HasPendingDelivery(peer) or peer.completionPending and next(peer.completionPending)
+            or peer.historySent and peer.historySent.done<peer.historySent.total
+            or peer.historyPlan and peer.historyPlan.done<peer.historyPlan.total
             or peer.needsSummary or self.request and self.request.peer==name or self.outgoing and self.outgoing.target==name
             or self.encoding and self.encoding.target==name then return true end
         for _,queued in ipairs(self.outbox) do if queued.target==name then return true end end
@@ -925,6 +984,12 @@ function Sync.New(options)
                     source.historyPending=nil
                 end
                 operations.Publish(operation,reason,peer.name,self.scope)
+                if request.payload.history and options.onRaidTransfer then
+                    request.historyReceived=(request.historyReceived or 0)+1
+                    if not request.historyReported or request.historyDone then
+                        request.historyReported=true;self:ReportHistoryReceived(request)
+                    end
+                end
                 -- The supplying officer already has this operation. Advertise
                 -- the received range once to other peers, not back to its source
                 -- after every operation (which would trigger inventory echoes).
@@ -1064,7 +1129,7 @@ function Sync.New(options)
             local failure
             if not summary then return Reject(failure,peer.name) end
             local queued=Queue(peer.name,{type="summary",request=payload.request,summary=summary,activeRaidId=ActiveRaid(),
-                generation=snapshot.generation,transferPlan=self.transferPlanning},1)
+                generation=snapshot.generation,transferPlan=self.transferPlanning,historyProgressVersion=StateEnabled() and 1 or nil},1)
             if not queued then return Busy() end
             peer.advertised=peer.advertised or {}
             for _,entry in ipairs(summary.entries) do
@@ -1077,6 +1142,7 @@ function Sync.New(options)
             return true
         elseif kind=="caught-up" then
             if not Text(payload.raidId,300) or not Integer(payload.generation,9007199254740991) then return Reject("invalid-completion",peer.name) end
+            if payload.history==true then self:AcceptHistoryProgress(peer,payload);return true end
             local progress=peer.advertised and peer.advertised[payload.raidId]
             if not progress or progress.generation~=payload.generation then return true,"stale-completion" end
             self:AcceptReceiveProgress(peer,payload)
@@ -1096,7 +1162,8 @@ function Sync.New(options)
                 return self:ReplyDeferred(peer,payload)
             end
             if Count(self.exports)>=(payload.urgent==true and Sync.limits.peers+8 or 8) then return Busy() end
-            local progress=peer.advertised and peer.advertised[payload.raidId];if progress then progress.transferring=true end
+            if payload.history then self:AcceptHistoryProgress(peer,payload) end
+            local progress=not payload.history and peer.advertised and peer.advertised[payload.raidId];if progress then progress.transferring=true end
             local task={peer=peer.name,request=payload.request,raidId=payload.raidId,origin=payload.origin,
                 cursor=payload.first,last=payload.last,history=payload.history,priority=payload.history==true and 3 or payload.urgent==true and 0 or Priority(payload.raidId)}
             if payload.planLast and self.transferPlanning then
@@ -1205,6 +1272,7 @@ function Sync.New(options)
             end
             peer.generation=tostring(payload.generation)
             if payload.transferPlan==true then peer.transferPlan=true end
+            if payload.historyProgressVersion==1 then peer.historyProgressVersion=1 end
             for index=Count(payload.summary.entries),1,-1 do if not Allowed(payload.summary.entries[index].raidId) then table.remove(payload.summary.entries,index) end end
             peer.activeRaidId=Allowed(payload.activeRaidId) and payload.activeRaidId or nil
             peer.summary=payload.summary;peer.needsSummary=false;DropRequest(request)
@@ -1233,6 +1301,7 @@ function Sync.New(options)
                 if request.payload.id and self.dependencies[request.payload.id] then self.dependencies[request.payload.id].peer=nil end
             end
             if request.payload.raidId then self.catchupCandidates[request.payload.raidId]=true end
+            if request.payload.history then request.historyDone=true;self:ReportHistoryReceived(request) end
             DropRequest(request);return true
         end
         return Reject("unknown-message",peer.name)
@@ -1284,7 +1353,7 @@ function Sync.New(options)
             if kind=="summary" or kind=="summary-request" or kind=="raid-summary" then
                 Offer(target,WorkRaid(work),"checking",nil,work.priority);return
             end
-            if kind=="caught-up" or kind=="deferred" or kind=="state-reset" or kind=="done" or kind=="state-cancel"
+            if kind=="caught-up" or kind=="deferred" or kind=="state-reset" or (kind=="done" and work.transferKind~="history") or kind=="state-cancel"
                 or kind=="state-request" or kind=="range-request" or kind=="operation-request" then return end
             local primary=not work.audience or target==work.ackPeer
             local confirmed=primary and (work.ack or 0) or (work.everSent or 0)
@@ -1333,7 +1402,8 @@ function Sync.New(options)
             local id=WorkRaid(work)
             if checking then Offer(work.target,id,"checking",nil,work.priority)
             elseif id and body.type~="caught-up" and body.type~="deferred" and body.type~="state-reset" and body.type~="state-cancel"
-                and body.type~="state-request" and body.type~="range-request" and body.type~="operation-request" then
+                and body.type~="state-request" and body.type~="range-request" and body.type~="operation-request"
+                and (body.type~="done" or work.transferKind=="history") then
                 if body.audience then for name in pairs(body.audience) do Offer(name,id,"queued","send",work.priority,nil,nil,nil,nil,WorkKind(work)) end
                 else Offer(work.target,id,"queued","send",work.priority,nil,nil,nil,nil,WorkKind(work)) end
             end
@@ -1345,6 +1415,10 @@ function Sync.New(options)
         end
         StateWaiters(self.stateExports);StateWaiters(self.stateCache)
         for name,peer in pairs(self.peers) do
+            local history=peer.historySent
+            if history and history.done<history.total and Allowed(history.raidId) then
+                Offer(name,history.raidId,"waiting","send",3,nil,nil,nil,nil,"history")
+            end
             if overall or not activities[name] or activities[name].phase=="checking" or activities[name].phase=="paused" then
                 for id,progress in pairs(peer.advertised or emptyValues) do
                     if progress.transferring then Offer(name,id,"waiting","send",Priority(id),nil,nil,nil,nil,progress.transferKind) end
@@ -1391,6 +1465,19 @@ function Sync.New(options)
         if status.state=="up-to-date" then
             direction=self.lastOverallDirection;kind=self.lastOverallKind;target=self.lastOverallPeer
         end
+        if kind=="history" or status.kind=="history" then
+            local name,count
+            for candidate in pairs(work.available) do name=candidate;count=(count or 0)+1 end
+            if count==1 then
+                local peer=self.peers[name]
+                local history=direction=="send" and peer.historySent or direction=="receive" and peer.historyPlan
+                if history and history.total>0 and (direction=="send" or history.measured and not history.capped) then
+                    status.done=history.done;status.total=history.total;status.unit="raids"
+                    return
+                end
+            end
+            if status.state~="up-to-date" then return end
+        elseif kind=="mixed" and status.state~="up-to-date" then return end
         if direction==nil and status.state=="interrupted" then return end
         if direction==nil and self.lastOverallDirection~="send" and run and run.done<run.total and pendingReceive then direction="receive" end
         if direction=="send" and kind~="history" and not (work.sendingHistory and not work.sendingCurrent) then
@@ -1451,6 +1538,9 @@ function Sync.New(options)
                 local history=peer.historyActive
                 if history and Allowed(history.raidId) then
                     local _,reason=self:RequestRunnable(peer,3,history.raidId)
+                    MarkOverallWork(work,"receive","history",reason)
+                elseif peer.historyPlan and peer.historyPlan.done<peer.historyPlan.total then
+                    local _,reason=Runnable(3,nil)
                     MarkOverallWork(work,"receive","history",reason)
                 end
             end
@@ -1688,6 +1778,9 @@ function Sync.New(options)
             end
             for name,peer in pairs(self.peers) do
                 CancelExports(name,nil,id);ForgetAdvertisement(peer,id);peer.snapshot=nil
+                if peer.historyPlan and peer.historyPlan.raids[id] and not peer.historyPlan.finished then
+                    peer.historyPlan.cancelled=true
+                end
             end
             for index=Count(self.decodes),1,-1 do
                 local decode=self.decodes[index]
@@ -1758,6 +1851,7 @@ function Sync.New(options)
             peer.failureKey=nil;peer.contactConfirmed=nil;peer.connected=false;peer.needsSummary=true
             peer.advertised=nil;peer.completionPending=nil;peer.inventory=nil;peer.liveSummaries=nil;peer.deltaCursors=nil;peer.urgentRanges=nil;peer.deltaSnapshots=nil;peer.dirtyRaids=nil;peer.redirty=nil;peer.historyActive=nil
             peer.receiveProgress=nil;peer.receiveProgressPacket=nil;peer.reportedReceiveProgress=nil
+            peer.historyPlan=nil;peer.historySent=nil
             peer.recovery=nil
             self:MarkRecoveryProgress(peer)
         end
@@ -1924,6 +2018,9 @@ function Sync.New(options)
                 outgoing.activity=Now();outgoing.attempts=0
             end
             if outgoing.ack==outgoing.total then
+                if outgoing.messageKind=="done" and outgoing.transferKind=="history" and options.onRaidTransfer then
+                    options.onRaidTransfer(sender,outgoing.raidId,"send","history-progress","history")
+                end
                 if self.outgoing==outgoing then self.outgoing=nil else self.backgroundOutgoing=nil end
             end
             return true
@@ -2135,6 +2232,44 @@ function Sync.New(options)
     local function Better(peer,rank,chosen,priority)
         return not priority or rank<priority or rank==priority and (peer.scheduledAt or -1)<(chosen.scheduledAt or -1)
     end
+    local function MeasureHistoryRange(peer,range,missing)
+        local plan=peer.historyPlan
+        if missing and (not plan or range.historyProgress~=plan) then
+            if not plan or plan.finished then
+                self.historyRunSerial=(self.historyRunSerial or 0)+1
+                plan={serial=self.historyRunSerial,raids={},done=0,total=0};peer.historyPlan=plan
+            end
+            local pending=plan.raids[range.raidId]
+            if pending==nil then
+                if plan.total>=Sync.limits.progressRaids then plan.capped=true;return end
+                plan.total=plan.total+1
+            elseif pending==0 then plan.done=plan.done-1 end
+            plan.raids[range.raidId]=(pending or 0)+1;range.historyProgress=plan
+            self.statusDirty=true
+        elseif not missing and range.historyProgress==plan and plan then
+            local pending=plan.raids[range.raidId]-1
+            plan.raids[range.raidId]=pending
+            if pending==0 then plan.done=plan.done+1 end
+            range.historyProgress=nil
+            self.statusDirty=true
+        end
+    end
+    function self:ReportHistoryCompletion(peer,withdraw)
+        local plan=peer.historyPlan
+        if not plan or plan.finished then return end
+        local cancelled=plan.cancelled or withdraw
+        if not cancelled and (plan.done~=plan.total or peer.needsSummary or not peer.inventory or not peer.inventory.complete) then return end
+        if plan.reportedRaid then
+            self.sequence=self.sequence+1
+            local generation=peer.inventory and peer.inventory.generation or 0
+            local payload={type="caught-up",request=self.sequence,history=true,raidId=plan.reportedRaid,generation=generation,
+                historyProgress={plan.serial,plan.done,plan.total},historyCancelled=cancelled or nil}
+            if not Queue(peer.name,payload,1) then return end
+        end
+        if plan.cancelled then peer.historyPlan=nil;self.statusDirty=true
+        elseif withdraw then plan.reportedRaid=nil
+        else plan.finished=true end
+    end
     local function PendingReady()
         local selected
         for index,pending in ipairs(self.pendingApplications or emptyValues) do
@@ -2341,24 +2476,31 @@ function Sync.New(options)
                 end
             end
         end
-        if StateEnabled() and not chosen and not self.stateImport and Runnable(3,nil) then
+        if StateEnabled() and not chosen and not self.stateImport and not self.request and not self.backgroundRequest and Runnable(3,nil) then
             for _,peer in pairs(self.peers) do if Eligible(peer,now) then
                 for key,candidate in pairs(peer.historyRanges or emptyValues) do
                     if not Allowed(candidate.raidId) then
                         peer.historyRanges[key]=nil
                         if peer.historyActive==candidate then peer.historyActive=nil end
-                    elseif not (peer.deferredRaids and peer.deferredRaids[candidate.raidId]) then
+                        if peer.historyPlan and candidate.historyProgress==peer.historyPlan then peer.historyPlan.cancelled=true end
+                    elseif not (peer.historyPlan and peer.historyPlan.cancelled) then
                         local missing=self.journal.GetHistoryMissingRanges(self.db,{schema=self.journal.schema,entries={candidate}},1)
+                        if missing then MeasureHistoryRange(peer,candidate,missing[1]) end
                         if not missing or not missing[1] then
                             peer.historyRanges[key]=nil
                             if peer.historyActive==candidate then peer.historyActive=nil end
-                        elseif Better(peer,3,chosen,priority) then
+                        elseif not (peer.deferredRaids and peer.deferredRaids[candidate.raidId]) and Better(peer,3,chosen,priority) then
                             chosen=peer;range=Unreserved(missing[1]);priority=3
                             if range then range.history=true;peer.historyActive=candidate end
                             dependencyId=nil
                         end
                     end
                 end
+                if peer.historyPlan and peer.inventory and peer.inventory.complete then
+                    if not peer.historyPlan.measured then self.statusDirty=true end
+                    peer.historyPlan.measured=true
+                end
+                self:ReportHistoryCompletion(peer)
             end end
         end
         if not self.request then
@@ -2456,7 +2598,8 @@ function Sync.New(options)
             return
         end
         if task.done then
-            Queue(task.peer,{type="done",request=task.request,raidId=task.raidId},task.priority);table.remove(self.exports,index);return
+            Queue(task.peer,{type="done",request=task.request,raidId=task.raidId},task.priority,task.historyCount and "history" or nil)
+            table.remove(self.exports,index);return
         end
         local operation=task.operation
         local transferCheckpoint
@@ -2476,7 +2619,8 @@ function Sync.New(options)
         end
         if operation then
             local checkpoint=transferCheckpoint or self.journal.IsCheckpointOperation and self.journal.IsCheckpointOperation(self.db,operation) or operation.compacted==true
-            Queue(task.peer,{type="operation",request=task.request,operation=operation,checkpoint=checkpoint or nil},task.priority,WorkKind(task))
+            local queued=Queue(task.peer,{type="operation",request=task.request,operation=operation,checkpoint=checkpoint or nil},task.priority,WorkKind(task))
+            if queued and task.history then task.historyCount=true end
             -- Rotate after each operation so one long range cannot monopolize
             -- another officer's pending recovery request.
             table.remove(self.exports,index);table.insert(self.exports,task)
@@ -2694,6 +2838,10 @@ function Sync.New(options)
         FinishCatchup()
         for name,peer in pairs(self.peers) do
             if peer.connected and not peer.blocked and not peer.unavailable then
+                local plan=peer.historyPlan
+                if plan and (plan.cancelled or plan.reportedRaid and not self:SingleHistorySource(peer)) then
+                    self:ReportHistoryCompletion(peer,true)
+                end
                 for id,generation in pairs(peer.completionPending or emptyValues) do
                     if Count(self.outbox)>=Sync.limits.outbox then break end
                     self.sequence=self.sequence+1
