@@ -137,12 +137,12 @@ function Runtime.SaveSession(options)
     if type(options)=="table" and options.endSession and Runtime.ShowEndedSessionPrompt(Raider.Database.GetRaidAttendance()) then
         return false,"This raid has already ended. Choose Continue Session or Quit."
     end
-    local saved,failure=Runtime.sessionController:Complete(options)
+    local saved,failure,reconcilingRaid=Runtime.sessionController:Complete(options)
     if saved then
         if not Raider.raidSessionDraft then Runtime.PauseRaidRecording() end
         Runtime.CloseSessionPrompts();Runtime.RefreshViews()
     end
-    return saved,failure
+    return saved,failure,reconcilingRaid
 end
 function Runtime.QuitSession(leaveOnly)
     local ok,reason=Runtime.sessionController:Quit(leaveOnly)

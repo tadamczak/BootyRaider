@@ -99,23 +99,52 @@ local progressTones={syncing="active",paused="paused",interrupted="error",error=
 local overallKinds={current="Current raid data",history="Raid history",mixed="Current raid data and history"}
 local overallDirections={receive="Receiving",send="Sending",both="Sending and receiving"}
 local raidStatusDescription="Check which raids are shared, review conflicts, or compare with the open raid. Sync runs automatically."
+local function HasMeasurement(done,total)
+    return type(done)=="number" and done>=0 and type(total)=="number" and total>0 and done<=total
+end
+local function ReadProgressMeasurement(status)
+    local progress=status.overall or emptyProgress
+    local done,total=progress.done,progress.total
+    local measured=HasMeasurement(done,total)
+    if progress.state=="up-to-date" then
+        if measured and done==total then return done,total,"raids" end
+        return 1,1
+    end
+    local active=progress.state=="syncing" or progress.state=="paused"
+    if measured and (done>0 or not active) then return done,total,"raids" end
+    local transfer=active and progress.transfer
+    local measuredSnapshot=transfer and HasMeasurement(transfer.done,transfer.total)
+    if measuredSnapshot and transfer.done>0 then return transfer.done,transfer.total,"records" end
+    if progress.state=="syncing" then
+        local batch
+        for _,peer in ipairs(status.peers or {}) do
+            local activity=peer.activity
+            if peer.available and activity and activity.unit and HasMeasurement(activity.done,activity.total) then
+                if batch then batch=nil;break end
+                batch=activity
+            end
+        end
+        if batch and batch.done>0 then
+            local unit=batch.unit=="records staged" and "records" or "parts"
+            return batch.done,batch.total,unit
+        end
+    end
+    if measuredSnapshot then return transfer.done,transfer.total,"records" end
+    if measured then return done,total,"raids" end
+end
 local function SetProgressBar(bar,status)
     local progress=status.overall or emptyProgress
     local caption=progress.state=="syncing" and transferLabels[progress.phase] or overallLabels[progress.state]
         or StableSyncStatus(status) or "Waiting for another officer"
-    local done,total=progress.done,progress.total
-    local value,maximum=0,1
-    local counter,measured
-    if type(done)=="number" and done>=0 and type(total)=="number" and total>0 and done<=total then
-        value,maximum=done,total
-        counter=done.."/"..total.." raids"
-        measured=true
+    local done,total,unit=ReadProgressMeasurement(status)
+    local counter
+    if total then
+        counter=tostring(math.floor(100*done/total)).."%"
+        if unit then counter=counter.." · "..done.."/"..total.." "..unit end
     end
-    if progress.state=="up-to-date" then value=maximum;measured=true end
-    if measured then
-        local percent=tostring(math.floor(100*value/maximum)).."%"
-        counter=counter and (percent.." · "..counter) or percent
-    end
+    if unit=="records" then caption=caption.." · Snapshot"
+    elseif unit=="parts" then caption=caption.." · Batch" end
+    local value,maximum=done or 0,total or 1
     if UI.ProgressBar.SetStatus then
         UI.ProgressBar.SetStatus(bar,caption,counter,value,maximum,progressTones[progress.state] or "neutral")
     else
@@ -640,8 +669,11 @@ function Sync.Create(parent,api)
             if peer.name~=old.name or OfficerPhase(peer)~=OfficerPhase(old) then return true end
         end
         local progress,oldProgress=status.overall or emptyProgress,previous.overall or emptyProgress
+        local done,total,unit=ReadProgressMeasurement(status)
+        local oldDone,oldTotal,oldUnit=ReadProgressMeasurement(previous)
         local progressChanged=progress.state~=oldProgress.state or progress.phase~=oldProgress.phase or progress.done~=oldProgress.done or progress.total~=oldProgress.total
             or progress.kind~=oldProgress.kind or progress.direction~=oldProgress.direction or progress.pauseReason~=oldProgress.pauseReason
+            or done~=oldDone or total~=oldTotal or unit~=oldUnit
             or not progress.state and StableSyncStatus(status)~=StableSyncStatus(previous)
         local statuses={}
         if self.raidId then statuses[self.raidId]=status end

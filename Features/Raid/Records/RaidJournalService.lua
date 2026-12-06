@@ -1860,9 +1860,9 @@ function Journal.SetDeferredReconciliation(db,enabled)
     if conflicts and conflicts.SetDeferred then return conflicts.SetDeferred(state,enabled) end
     return false,"conflict-engine-unavailable"
 end
-function Journal.HasReconcileWork(db)
+function Journal.HasReconcileWork(db,raidId)
     local state=Journal.Ensure(db);local conflicts=Raider.Services.RaidConflict
-    return state and conflicts and conflicts.HasPending(state) or false
+    return state and conflicts and conflicts.HasPending(state,raidId) or false
 end
 function Journal.IsReconciling(db,raidId)
     local state=Journal.Ensure(db);local conflicts=Raider.Services.RaidConflict

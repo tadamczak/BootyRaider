@@ -654,6 +654,7 @@ function Sync.New(options)
             peer.advertised=nil;peer.completionPending=nil;peer.liveSummaries=nil;peer.deltaCursors=nil;peer.urgentRanges=nil
             peer.deltaSnapshots=nil;peer.redirty=nil;peer.dirtyRaids=nil;peer.snapshot=nil
             peer.receiveProgress=nil;peer.receiveProgressPacket=nil;peer.reportedReceiveProgress=nil
+            peer.snapshotProgress=nil
             peer.historySent=nil;peer.historyActive=nil
             if peer.historyPlan then peer.historyPlan.reportedDone=nil;peer.historyPlan.measured=nil end
         end
@@ -920,6 +921,7 @@ function Sync.New(options)
         if peer.summary then for index=Count(peer.summary.entries),1,-1 do if peer.summary.entries[index].raidId==id then table.remove(peer.summary.entries,index) end end end
         if peer.inventory and peer.inventory.raids then peer.inventory.raids[id]=nil end
         if peer.advertised then peer.advertised[id]=nil end
+        if peer.snapshotProgress and peer.snapshotProgress.raidId==id then peer.snapshotProgress=nil end
         if peer.completionPending then peer.completionPending[id]=nil end
         if peer.dirtyRaids then peer.dirtyRaids[id]=nil end
         if peer.urgentRanges then for key,range in pairs(peer.urgentRanges) do if range.raidId==id then peer.urgentRanges[key]=nil end end end
@@ -1147,6 +1149,7 @@ function Sync.New(options)
             if not progress or progress.generation~=payload.generation then return true,"stale-completion" end
             self:AcceptReceiveProgress(peer,payload)
             if progress.confirmed>0 or progress.transferKind=="snapshot" then self:MarkRecoveryProgress(peer) end
+            if peer.snapshotProgress and peer.snapshotProgress.raidId==payload.raidId then peer.snapshotProgress=nil end
             peer.advertised[payload.raidId]=nil;self.statusDirty=true
             if options.onRaidDelivered then options.onRaidDelivered(peer.name,payload.raidId,progress.confirmed,progress.lastOperationId) end
             return true
@@ -1493,6 +1496,33 @@ function Sync.New(options)
             end
         end
     end
+    function self:ResolveSnapshotProgress(status,work,activities)
+        if status.state~="syncing" and status.state~="paused" then return end
+        local direction=status.direction
+        if status.phase=="sending" then direction="send"
+        elseif status.phase=="receiving" or status.phase=="applying" then direction="receive" end
+        local importing=self.stateImport
+        if direction=="receive" and importing and work.available[importing.peer] then
+            local activity=activities[importing.peer]
+            if not activity or activity.raidId~=importing.raidId or activity.kind~="snapshot" then return end
+            local delivery=self.stateDelivery
+            local done=importing.offset+(delivery and math.min(delivery.index-1,Count(delivery.payload.entries)) or 0)
+            if importing.job.expected>0 then
+                status.transfer={kind="snapshot",direction="receive",raidId=importing.raidId,peer=importing.peer,
+                    done=done,total=importing.job.expected,unit="entries"}
+            end
+        elseif direction=="send" and work.sendPeer then
+            local peer=self.peers[work.sendPeer]
+            local progress=peer and peer.snapshotProgress
+            local activity=activities[work.sendPeer]
+            local export=progress and self.stateCache and self.stateCache[progress.token]
+            if export and export.subscribers[work.sendPeer]==peer.session and activity and activity.raidId==export.raidId
+                and activity.kind=="snapshot" and export.result.manifest.entries>0 then
+                status.transfer={kind="snapshot",direction="send",raidId=export.raidId,peer=work.sendPeer,
+                    done=progress.offset,total=export.result.manifest.entries,unit="entries"}
+            end
+        end
+    end
     function self:GetOverallStatus()
         local now=Now()
         local directory=DirectoryReady()
@@ -1572,6 +1602,7 @@ function Sync.New(options)
             end
             self:ResolveOverallPhase(status,work)
             self:ResolveOverallProgress(status,work,run,pendingReceive)
+            self:ResolveSnapshotProgress(status,work,activities)
         end
         self.overallCache={revision=self.revision,directory=directory,combat=combat,background=background,
             presenceRevision=presenceRevision,expires=expires,status=status,activities=activities}
@@ -1851,6 +1882,7 @@ function Sync.New(options)
             peer.failureKey=nil;peer.contactConfirmed=nil;peer.connected=false;peer.needsSummary=true
             peer.advertised=nil;peer.completionPending=nil;peer.inventory=nil;peer.liveSummaries=nil;peer.deltaCursors=nil;peer.urgentRanges=nil;peer.deltaSnapshots=nil;peer.dirtyRaids=nil;peer.redirty=nil;peer.historyActive=nil
             peer.receiveProgress=nil;peer.receiveProgressPacket=nil;peer.reportedReceiveProgress=nil
+            peer.snapshotProgress=nil
             peer.historyPlan=nil;peer.historySent=nil
             peer.recovery=nil
             self:MarkRecoveryProgress(peer)
@@ -2413,7 +2445,20 @@ function Sync.New(options)
         local queued
         if count>1 then payload.requests=requests;queued=QueueShared(payload,export.priority,audience)
         else for name,id in pairs(requests) do payload.request=id;queued=Queue(name,payload,export.priority) end end
-        if queued then for name in pairs(requests) do export.waiters[name]=nil end;export.activity=Now() end
+        if queued then
+            for name in pairs(requests) do
+                local peer=self.peers[name]
+                local progress=peer.snapshotProgress
+                -- A request for this offset proves the previous entries reached
+                -- staging. ACKs only prove receipt of transport parts.
+                if not progress or progress.token~=result.manifest.token or progress.offset~=first.offset then
+                    peer.snapshotProgress={token=result.manifest.token,raidId=export.raidId,offset=first.offset}
+                    self.statusDirty=true
+                end
+                export.waiters[name]=nil
+            end
+            export.activity=Now()
+        end
     end
     local function Schedule()
         local importing=self.stateImport

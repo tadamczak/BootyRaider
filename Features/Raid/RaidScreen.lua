@@ -164,6 +164,7 @@ function Screen.Create(parent, host)
         loadRaidSnapshot=function(id) return Runtime.session:LoadSnapshot(id) end,
         prepareRaidSave=function(options) return Runtime.session:PrepareSave(options) end,
         cancelRaidSave=function(confirmation) return Runtime.session:CancelPreparedSave(confirmation) end,
+        waitForRaidReconciliation=function(id,complete) return Runtime.replica.AfterReconciliation(id,complete) end,
         updateRaidMetadata=Raider.Database.UpdateRaidMetadata,
         showSavedPopup=function() UI.ShowOpaquePopup("BOOTY_RAIDER_ATTENDANCE_RELOAD") end,
         openSavedRaid=function()
@@ -219,6 +220,7 @@ function Screen.Create(parent, host)
     function controller:OnRosterUpdate() self:OnGroupChanged();lifecycle:OnRosterUpdate() end
     function controller:SyncTrackingSetting(skipRefresh) lifecycle:SyncTrackingSetting(skipRefresh) end
     function controller:Stop()
+        page.CancelSessionSave()
         if Raider.Modules.RaidLog then Raider.Modules.RaidLog.Close() end
         if page.lootMasterController then page.lootMasterController.Close() end
         page:Hide();lifecycle:Hide();lifecycle:CancelRosterUpdate()

@@ -56,11 +56,32 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     saveDialog.cancel:SetPoint("BOTTOMLEFT", saveDialog, "BOTTOMLEFT", 12, 12)
     saveDialog.save = Raider.UI.ComponentsAPI.CreateButton(saveDialog, nil, "Save Raid", 112, 24)
     saveDialog.save:SetPoint("BOTTOMRIGHT", saveDialog, "BOTTOMRIGHT", -12, 12)
-    local pendingSaveRequest
+    local pendingSaveRequest, cancelSaveWait
     local overwriteDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderOverwriteRaid", "Replace Saved Raid", "Replace", "save")
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(overwriteDialog, saveDialog) end
     saveDialog.overwriteDialog = overwriteDialog
+    local function SetWaiting(waiting)
+        local UI = Raider.UI.ComponentsAPI
+        saveDialog.save:SetText(waiting and "Saving…" or saveDialog.endSession and "End & Save" or "Save")
+        UI.SetButtonEnabled(saveDialog.save, not waiting)
+        UI.Settings.SetTextFieldEnabled(saveDialog.raidId, not waiting)
+        UI.SetButtonEnabled(saveDialog.statistics, not waiting)
+        UI.SetButtonEnabled(saveDialog.csr, not waiting)
+        UI.SetButtonEnabled(saveDialog.endTimeCheck, not waiting and not saveDialog.endSession)
+        if waiting then
+            saveDialog.raidId:ClearFocus()
+            UI.SetButtonEnabled(saveDialog.attendance, false)
+            UI.Settings.SetTextFieldEnabled(saveDialog.raidEndTime, false)
+        else
+            SyncAttendanceOption()
+            SyncEndTimeInput()
+        end
+    end
     local function CancelPreparedSave()
+        if cancelSaveWait then
+            cancelSaveWait(); cancelSaveWait=nil
+            SetWaiting(false)
+        end
         if pendingSaveRequest and options.cancelRaidSave then options.cancelRaidSave(pendingSaveRequest.confirmation) end
         pendingSaveRequest = nil
     end
@@ -90,13 +111,24 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     end
     local function SubmitSave(request)
         if StopEndedTransition() then return end
-        pendingSaveRequest = nil
-        local saved, failure = options.saveRaidSession(request)
-        if saved == true then saveDialog.transitionContext = nil; saveDialog:Hide()
-        else
-            if options.cancelRaidSave then options.cancelRaidSave(request.confirmation) end
-            SaveFailure(failure)
+        local saved, failure, reconcilingRaid = options.saveRaidSession(request)
+        if saved == true then
+            saveDialog.transitionContext = nil; saveDialog:Hide()
+            return
         end
+        if failure=="reconciliation-pending" then
+            if reconcilingRaid and options.waitForRaidReconciliation then
+                cancelSaveWait=options.waitForRaidReconciliation(reconcilingRaid,function()
+                    if pendingSaveRequest~=request then return end
+                    cancelSaveWait=nil; SetWaiting(false)
+                    SubmitSave(request)
+                end)
+                if cancelSaveWait then saveDialog.error:Hide(); SetWaiting(true); return end
+            end
+            failure="Raid data is still being prepared. Try again shortly."
+        end
+        CancelPreparedSave()
+        SaveFailure(failure)
     end
     local saveHide = saveDialog:GetScript("OnHide")
     saveDialog:SetScript("OnHide", function()
@@ -110,6 +142,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
         if transitionContext and not StopEndedTransition() then options.page.ShowSessionTransitionPrompt(transitionContext) end
     end)
     saveDialog.save:SetScript("OnClick", function()
+        if cancelSaveWait then return end
         if StopEndedTransition() then return end
         local raidId=string.gsub(tostring(saveDialog.raidId:GetText() or ""),"^%s+","");raidId=string.gsub(raidId,"%s+$","")
         if raidId=="" then saveDialog.error:SetText("Raid ID is required.");saveDialog.error:Show();return end

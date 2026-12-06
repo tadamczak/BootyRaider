@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.2-dev.12 — 2026-12-06
+
+- Finish a confirmed raid save once pending reconciliation settles after a group disbands.
+- Fill the sync bar from the current snapshot or batch while the full raid count is being discovered.
+
 ## 2.0.2-dev.11 — 2026-12-06
 
 - Keep synchronization progress visible while raid history is transferred, with a measured percentage and clear history status in the Sync log.

@@ -41,9 +41,9 @@ function RaidSessionController.Create(dependencies)
     end
 
     function controller:Complete(saveOptions)
-        local saved, failure, keepSession = session:Complete(saveOptions)
-        if not saved then return false, failure end
-        if keepSession then
+        local saved, failure, result = session:Complete(saveOptions)
+        if not saved then return false, failure, result end
+        if result then
             dependencies.showSavedPopup()
             return true
         end

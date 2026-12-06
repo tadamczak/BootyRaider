@@ -125,7 +125,7 @@ function Replica.Create(options)
     local state={revision=0,dirty={},deferred={},receivedCounts={},receivedSources={},catalogEntries={},dirtyNames={},aliases={},aliasSources={},mergeConflicts={},metadata={},transport=nil,projected={},waiting={}}
     local api={}
     local jobs,prepared,recoveries,snapshotRequests={},{},{},{}
-    local CompleteRecovery
+    local CompleteRecovery, reconciliationWaiter
     local CatalogEntry
     local publishedConflicts={}
     local function Operation(id) return J.GetReferenceOperation and J.GetReferenceOperation(db,id) or J.GetOperation(db,id) end
@@ -1800,6 +1800,15 @@ function Replica.Create(options)
         if recovery and recovery.callback then recovery.callback(false,reason,id) end
         if request then request.callback(nil,reason,id) end
     end
+    function api.AfterReconciliation(id,onComplete)
+        if reconciliationWaiter or not J.HasReconcileWork(db,id) then return nil end
+        local request={id=id,callback=onComplete}
+        reconciliationWaiter=request
+        if options.wake then options.wake() end
+        return function()
+            if reconciliationWaiter==request then reconciliationWaiter=nil end
+        end
+    end
     function api.Flush(limit,onlyRaid,workBudget,timeBudget)
         local used,units=0,0;local budget=math.max(1,math.min(8192,math.floor(tonumber(workBudget or options.projectionWorkBudget) or 512)))
         local clock=type(options.now)=="function" and options.now or GetTime
@@ -1807,7 +1816,8 @@ function Replica.Create(options)
         local deadline=started and started+duration
         local active=not onlyRaid and db.raidAttendance and db.raidAttendance.syncRaidId
         if J.HasReconcileWork and J.HasReconcileWork(db) then
-            local completed;units,completed=J.StepReconcile(db,math.min(128,budget),onlyRaid or active);units=units or 0
+            local preferred=onlyRaid or reconciliationWaiter and reconciliationWaiter.id or active
+            local completed;units,completed=J.StepReconcile(db,math.min(128,budget),preferred);units=units or 0
             local reindex=false
             for _,id in ipairs(completed or {}) do if state.aliasPending and state.aliasPending[id] then state.aliasPending[id]=nil;state.aliasInputs[id]=nil;reindex=true end end
             if reindex then ReindexAndQueue() end
@@ -1862,6 +1872,12 @@ function Replica.Create(options)
             end
         end
         state.lastProjectionUnits=units
+        local waiting=reconciliationWaiter
+        if waiting and (not onlyRaid or onlyRaid==waiting.id) and not state.dirty[Canonical(waiting.id)]
+            and not J.HasReconcileWork(db,waiting.id) then
+            reconciliationWaiter=nil
+            waiting.callback()
+        end
         return used,units
     end
     function api.FlushSync(limit,onlyRaid)
@@ -1875,7 +1891,7 @@ function Replica.Create(options)
         end
         return count
     end
-    function api.HasWork() return next(state.dirty)~=nil or J.HasReconcileWork and J.HasReconcileWork(db) or false end
+    function api.HasWork() return reconciliationWaiter~=nil or next(state.dirty)~=nil or J.HasReconcileWork and J.HasReconcileWork(db) or false end
     function api.OnStateSnapshotApplied(id,source)
         state.receivedSinceLoad=true;state.receivedRaids=state.receivedRaids or {};state.receivedRaids[id]=true
         state.changedRaids[id]=true;state.latestOperations[id]=nil

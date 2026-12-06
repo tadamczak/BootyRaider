@@ -700,11 +700,20 @@ function C.GetSessionDeleted(state,raidOrId)
     local raid=type(raidOrId)=="table" and raidOrId or state.raids[raidOrId]
     return raid and deletedRaids[raid]
 end
-function C.HasPending(state)
+function C.HasPending(state,raidId)
     local own=deferred[state];if not own then return false end
-    if next(own.raids) or next(own.audits) then return true end
-    for _,id in ipairs(own.contextOrder) do if own.contexts[id] and not own.contexts[id].done then return true end end
-    for _,signature in ipairs(own.commonOrder) do if own.common[signature] and not own.common[signature].done then return true end end
+    local raid=raidId and state.raids[raidId]
+    if raidId then
+        if raid and (own.raids[raid] or own.audits[raid]) then return true end
+    elseif next(own.raids) or next(own.audits) then return true end
+    for _,id in ipairs(own.contextOrder) do
+        local item=own.contexts[id]
+        if item and not item.done and (not raidId or item.raidId==raidId) then return true end
+    end
+    for _,signature in ipairs(own.commonOrder) do
+        local item=own.common[signature]
+        if item and not item.done and (not raidId or item.raidId==raidId) then return true end
+    end
     return false
 end
 function C.RequestAudit(state,raid)
