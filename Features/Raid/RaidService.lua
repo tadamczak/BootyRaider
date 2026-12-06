@@ -13,6 +13,7 @@ local indexedGuildData
 local indexedGuildGeneration, indexedGuildName, indexedGuildRealm
 local indexedGuildMembers = {}
 local emptyGuildMembers = {}
+local guildRanksPending, guildRankViewRevision = false, 0
 -- Provenance belongs to observed member objects, never persisted rank fields.
 -- Scalar values avoid retaining an attendance graph through Lua 5.0 weak keys.
 local trustedGuildRanks = setmetatable({}, { __mode = "k" })
@@ -1197,9 +1198,33 @@ local function GetGuildMemberIndex(guildData)
     return indexedGuildMembers
 end
 
+function RaidService.GetGuildRankViewRevision() return guildRankViewRevision end
+
+function RaidService.GetRosterGuildRank(member)
+    local rank = member.guildRank
+    if rank and rank ~= "" then return rank end
+    if guildRanksPending and member.raidIndex and not member.leftAt and trustedGuildRanks[member] == nil then
+        return "Pending"
+    end
+    return "Guest"
+end
+
+function RaidService.PreserveRosterGuildRank(previous, projected)
+    local rank = trustedGuildRanks[previous]
+    if rank == nil then return end
+    projected.guildRank = rank or ""
+    projected.guildMember = rank ~= false
+    trustedGuildRanks[projected] = rank
+end
+
 local function CurrentGuildMembers()
     local guildData = Raider.Database.GetRosterData()
     local inGuild = type(IsInGuild) ~= "function" or IsInGuild()
+    local pending = not guildData and type(IsInGuild) == "function" and inGuild and inGuild ~= 0 and true or false
+    if pending ~= guildRanksPending then
+        guildRanksPending = pending
+        guildRankViewRevision = guildRankViewRevision + 1
+    end
     if not inGuild or inGuild == 0 then
         if indexedGuildData then
             indexedGuildData, indexedGuildGeneration, indexedGuildName, indexedGuildRealm = nil, nil, nil, nil
@@ -1242,6 +1267,7 @@ function RaidService.RefreshGuildRanks(attendance)
             changed = true
         end
     end
+    if changed then guildRankViewRevision = guildRankViewRevision + 1 end
     return changed
 end
 
@@ -1802,7 +1828,7 @@ function RaidService.GetFilterValues(members)
     local memberIndex
     for memberIndex = 1, table.getn(members) do
         local className = members[memberIndex].class ~= "" and members[memberIndex].class or "Unknown"
-        local rankName = members[memberIndex].guildRank ~= "" and members[memberIndex].guildRank or "Guest"
+        local rankName = RaidService.GetRosterGuildRank(members[memberIndex])
         if not seenClasses[className] then seenClasses[className] = true; classes[table.getn(classes) + 1] = className end
         if not seenRanks[rankName] then seenRanks[rankName] = true; ranks[table.getn(ranks) + 1] = rankName end
     end

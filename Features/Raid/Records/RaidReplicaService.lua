@@ -2,6 +2,7 @@ local Raider=BootyRaider
 local Replica={policy=2}
 Raider.Services.RaidReplica=Replica
 local Operations=Raider.Services.RaidOperations
+local PreserveRosterGuildRank=Raider.Services.Raid and Raider.Services.Raid.PreserveRosterGuildRank
 Replica.ValidateOperation=Operations.ValidateOperation
 Replica.ValidateCheckpoint=Operations.ValidateCheckpoint
 local function Copy(value)
@@ -771,12 +772,14 @@ function Replica.Create(options)
             member.guildRank=saved.guildRank or value.guildRank or "Guest";member.lootRank=saved.lootRank or member.guildRank
             member.joinedAt=value.joinedAt;member.leftAt=value.leftAt
         else
+            -- Physical roster fields remain client-owned while a native index exists.
+            local native=target.value==db.raidAttendance and member.raidIndex and not member.leftAt
             for field in pairs(Operations.MemberFields) do
-                -- Physical roster fields remain client-owned while a native index exists.
-                local native=target.value==db.raidAttendance and member.raidIndex and not member.leftAt
-                    and (field=="level" or field=="subgroup" or field=="raidRank" or field=="online" or field=="zone")
-                if not native then member[field]=value[field] end
+                if not native or not (field=="level" or field=="subgroup" or field=="raidRank" or field=="online" or field=="zone") then
+                    member[field]=value[field]
+                end
             end
+            if native and PreserveRosterGuildRank then PreserveRosterGuildRank(member,member) end
             member.guildRank=member.guildRank or "Guest"
         end
     end
@@ -1390,6 +1393,7 @@ function Replica.Create(options)
                 job.projectedMembers[Lower(member.name)]=member
                 if not member.leftAt and previous and previous.raidIndex then
                     for _,field in ipairs({"raidIndex","dead","subgroup","online","raidRank","zone","level"}) do member[field]=previous[field] end
+                    if PreserveRosterGuildRank then PreserveRosterGuildRank(previous,member) end
                 end
                 if previous and previous.entitlementAuditFailure then
                     CopyLater(job,previous.srConsumedAt,member,"srConsumedAt")
@@ -1841,7 +1845,7 @@ function Replica.Create(options)
                 end
             end
             recordingGap=not found
-            if recordingGap and not blocked and not transport.lastError then message="Nobody is recording new raid events. In Session, choose Resume with current group to record here." end
+            if recordingGap and not blocked and not transport.lastError then message="Nobody is recording new raid events. In Session, choose Resume recording to record here." end
         end
         local active=db.raidAttendance
         local localFailure=active and id and Canonical(active.syncRaidId)==Canonical(id) and active.syncLocalAuditFailure

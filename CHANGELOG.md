@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.2-dev.4 — 2026-12-06
+
+- Keep the raid roster visible when guild ranks become available after forming the raid.
+- Offer to resume recording when an active session is recovered or rejoined.
+- Show a recording status and action when a raid session needs attention.
+- Allow Reload now after saving an active raid and preserve guards for pending loot.
+
 ## 2.0.2-dev.3 — 2026-12-06
 
 - Show recording status per raid and confirm before attaching the current group to a saved raid.

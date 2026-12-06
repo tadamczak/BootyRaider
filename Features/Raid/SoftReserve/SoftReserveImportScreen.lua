@@ -94,57 +94,9 @@ local function HideWarning(warning)
     HideWarningDialogs(warning)
 end
 
-local function CreateWarningCard(page, dialogName, dialogTitle, background, border, textColor)
-    local warning = Raider.UI.ComponentsAPI.CreateControl(nil, page)
-    warning:SetHeight(58)
-    warning:EnableMouse(true)
-    Raider.UI.ComponentsAPI.Window.ApplyProjectSurface(warning)
-    warning.badge = Raider.UI.ComponentsAPI.CreateLabel(warning, nil, "OVERLAY", "GameFontDisableSmall")
-    warning.badge:SetPoint("TOPLEFT", warning, "TOPLEFT", 8, -5); warning.badge:SetText("Warning")
-    warning.badge:SetTextColor(textColor[1], textColor[2], textColor[3])
-    warning.classicHeader = Raider.UI.ComponentsAPI.CreateContainer(nil, warning)
-    warning.classicHeader:SetPoint("TOPLEFT", warning, "TOPLEFT", 4, -4); warning.classicHeader:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -4, -4); warning.classicHeader:SetHeight(22)
-    warning.classicHeader.divider = Raider.UI.ComponentsAPI.CreateContainer(nil, warning)
-    local divider = warning.classicHeader.divider
-    divider:SetPoint("TOPLEFT", warning, "TOPLEFT", 4, -28)
-    divider:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -4, -28); divider:SetHeight(4)
-    Raider.UI.ComponentsAPI.RegisterSkinnedSurface(divider, "content", nil, {0,0,0,0}, {0.68,0.54,0.27,1})
-    Raider.UI.ComponentsAPI.JoinSurfaceEdges(divider, true, false)
-    warning.classicHeader.icon = Raider.UI.ComponentsAPI.CreateTexture(warning.classicHeader, nil, "ARTWORK")
-    Raider.UI.ComponentsAPI.SetTextureSource(warning.classicHeader.icon, Raider.UI.ComponentsAPI.ClassicAsset("Icons\\warning_triangle.tga")); warning.classicHeader.icon:SetWidth(12); warning.classicHeader.icon:SetHeight(12)
-    warning.classicHeader.icon:SetPoint("LEFT", warning.classicHeader, "LEFT", 4, 0); Raider.UI.ComponentsAPI.SetTextureTint(warning.classicHeader.icon, 1, 0.82, 0.28)
-    warning.classicHeader.title = Raider.UI.ComponentsAPI.CreateLabel(warning.classicHeader, nil, "OVERLAY", "GameFontNormalSmall")
-    warning.classicHeader.title:SetPoint("LEFT", warning.classicHeader.icon, "RIGHT", 6, 0); warning.classicHeader.title:SetText("Warning")
-    warning.classicHeader.title:SetTextColor(1, 0.82, 0.28)
-    local _, warningFontSize = warning.classicHeader.title:GetFont()
-    warning.classicHeader.icon:SetWidth(warningFontSize); warning.classicHeader.icon:SetHeight(warningFontSize)
-    warning.classicHeader.close = Raider.UI.ComponentsAPI.CreateWindowButton(warning.classicHeader, nil, "close")
-    warning.classicHeader.close:SetPoint("RIGHT", warning.classicHeader, "RIGHT", -3, 0)
-    warning.classicHeader.minimize = Raider.UI.ComponentsAPI.CreateWindowButton(warning.classicHeader, nil, "minimize")
-    warning.classicHeader.minimize:SetPoint("RIGHT", warning.classicHeader.close, "LEFT", -2, 0)
-    warning.classicHeader.title:SetPoint("RIGHT", warning.classicHeader.minimize, "LEFT", -4, 0)
-    warning.classicHeader.title:SetJustifyH("LEFT")
-    warning.classicHeader.minimize:SetScript("OnClick", function()
-        warning.userMinimized = not warning.docked
-        warning.forceExpanded = not warning.userMinimized
-        if warning.onDismiss then warning.onDismiss() end
-    end)
-    warning.classicHeader.close:SetScript("OnClick", function()
-        warning.userDismissed = true
-        warning:Hide()
-        if warning.onDismiss then warning.onDismiss() end
-    end)
-    Raider.UI.ComponentsAPI.AttachTooltip(warning.classicHeader.close, "Dismiss warning", "Hide this warning until its data is refreshed.")
-    warning.classicHeader:Hide()
-    warning.text = Raider.UI.ComponentsAPI.CreateLabel(warning, nil, "OVERLAY", "GameFontHighlightSmall")
-    warning.text:SetPoint("LEFT", warning, "LEFT", 9, -5); warning.text:SetPoint("RIGHT", warning, "RIGHT", -9, -5)
-    warning.text:SetJustifyH("CENTER"); warning.text:SetTextColor(textColor[1], textColor[2], textColor[3])
-    Raider.UI.ComponentsAPI.RegisterSkinCallback(function()
-        Raider.UI.ComponentsAPI.Window.ApplyProjectSurface(warning)
-        warning.classicHeader:Show(); warning.badge:Hide()
-        warning.text:SetTextColor(0.92, 0.91, 0.87)
-    end)
-    warning.dialog = Raider.UI.ComponentsAPI.CreateReadOnlyDialog(dialogName, dialogTitle, 430, 260, background)
+local function CreateReserveWarning(page, createWarning, refresh, dialogName, dialogTitle)
+    local warning = createWarning(page, refresh)
+    warning.dialog = Raider.UI.ComponentsAPI.CreateReadOnlyDialog(dialogName, dialogTitle, 430, 260, {0.18, 0.08, 0.01})
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(warning.dialog, warning) end
     Raider.UI.ComponentsAPI.Window.StyleProjectDialog(warning.dialog, "warning_triangle")
     warning.dialog.title:SetTextColor(1, 1, 1)
@@ -209,12 +161,6 @@ local function CreateWarningCard(page, dialogName, dialogTitle, background, bord
         for index=table.getn(names)+1, table.getn(dialog.playerRows) do dialog.playerRows[index]:Hide() end
     end)
     warning:SetScript("OnHide", function() HideWarningDialogs(warning) end)
-    warning:Hide()
-    -- Cards sit above member content, below interactive dropdowns. Registering
-    -- them as popups gives their children the same layer as menu choices.
-    if Raider.UI.ComponentsAPI.WindowStack then
-        Raider.UI.ComponentsAPI.WindowStack.Attach(warning, page, 100)
-    end
     return warning
 end
 
@@ -224,10 +170,9 @@ function SoftReserve.HideSoftReserveWarnings(page)
     HideWarning(page.invalidSoftReserveWarning)
 end
 
-function SoftReserve.CreateSoftReserveWarnings(page, clearUnmatched, refresh, getAttendance)
+function SoftReserve.CreateSoftReserveWarnings(page, clearUnmatched, refresh, getAttendance, createWarning)
     page.getWarningAttendance = getAttendance
-    page.softReserveWarning = CreateWarningCard(page, "BootyRaiderSoftReserveWarningDetails", "Soft Reserves outside raid", { 0.18, 0.08, 0.01 }, { 1, 0.55, 0.08 }, { 1, 0.72, 0.18 })
-    page.softReserveWarning.onDismiss = refresh
+    page.softReserveWarning = CreateReserveWarning(page, createWarning, refresh, "BootyRaiderSoftReserveWarningDetails", "Soft Reserves outside raid")
     page.softReserveWarning.text:ClearAllPoints(); page.softReserveWarning.text:SetPoint("LEFT", page.softReserveWarning, "LEFT", 9, -5); page.softReserveWarning.text:SetPoint("RIGHT", page.softReserveWarning, "RIGHT", -84, -5)
     page.softReserveWarning.fix = Raider.UI.ComponentsAPI.CreateButton(page.softReserveWarning, nil, "FIX SR", 66, 22)
     Raider.UI.ComponentsAPI.SetClassicButtonVariant(page.softReserveWarning.fix, "red"); Raider.UI.ComponentsAPI.SetClassicButtonVariant(page.softReserveWarning.info, "red")
@@ -246,8 +191,7 @@ function SoftReserve.CreateSoftReserveWarnings(page, clearUnmatched, refresh, ge
     page.softReserveWarning.fixDialog = confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR, page.softReserveWarning) end
     page.softReserveWarning.fix:SetScript("OnClick", function() local spec=StaticPopupDialogs.BOOTY_RAIDER_CLEAR_UNMATCHED_SR; CenterOnScreen(confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR); confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR:Open(spec.text, spec.OnAccept) end)
-    page.missingSoftReserveWarning = CreateWarningCard(page, "BootyRaiderMissingSoftReserveDetails", "Raid members without Soft Reserve", { 0.18, 0.08, 0.01 }, { 1, 0.55, 0.08 }, { 1, 0.72, 0.18 })
-    page.missingSoftReserveWarning.onDismiss = refresh
+    page.missingSoftReserveWarning = CreateReserveWarning(page, createWarning, refresh, "BootyRaiderMissingSoftReserveDetails", "Raid members without Soft Reserve")
     page.missingSoftReserveWarning.text:ClearAllPoints(); page.missingSoftReserveWarning.text:SetPoint("LEFT", page.missingSoftReserveWarning, "LEFT", 9, -5); page.missingSoftReserveWarning.text:SetPoint("RIGHT", page.missingSoftReserveWarning, "RIGHT", -84, -5)
     page.missingSoftReserveWarning.fix = Raider.UI.ComponentsAPI.CreateButton(page.missingSoftReserveWarning, nil, "FIX SR", 66, 22)
     Raider.UI.ComponentsAPI.SetClassicButtonVariant(page.missingSoftReserveWarning.fix, "red"); Raider.UI.ComponentsAPI.SetClassicButtonVariant(page.missingSoftReserveWarning.info, "red")
@@ -260,8 +204,7 @@ function SoftReserve.CreateSoftReserveWarnings(page, clearUnmatched, refresh, ge
     page.missingSoftReserveWarning.ping:SetPoint("TOPRIGHT", page.missingSoftReserveWarning, "TOPRIGHT", -8, -38); page.missingSoftReserveWarning.ping:SetFrameLevel(page.missingSoftReserveWarning:GetFrameLevel() + 2)
     page.missingSoftReserveWarning.fix:SetScript("OnClick", function() if page.softReserveFixDialog then CenterOnScreen(page.softReserveFixDialog); page.softReserveFixDialog:Open(getAttendance()) end end)
     page.missingSoftReserveWarning.ping:SetScript("OnClick", function() if page.pingMissingSoftReserves then page.pingMissingSoftReserves() end end)
-    page.invalidSoftReserveWarning = CreateWarningCard(page, "BootyRaiderInvalidSoftReserveDetails", "Soft Reserve without loot rights", { 0.18, 0.08, 0.01 }, { 1, 0.55, 0.08 }, { 1, 0.72, 0.18 })
-    page.invalidSoftReserveWarning.onDismiss = refresh
+    page.invalidSoftReserveWarning = CreateReserveWarning(page, createWarning, refresh, "BootyRaiderInvalidSoftReserveDetails", "Soft Reserve without loot rights")
     local invalidWarning = page.invalidSoftReserveWarning
     invalidWarning.text:ClearAllPoints(); invalidWarning.text:SetPoint("LEFT", invalidWarning, "LEFT", 9, -5); invalidWarning.text:SetPoint("RIGHT", invalidWarning, "RIGHT", -84, -5)
     invalidWarning.fix = Raider.UI.ComponentsAPI.CreateButton(invalidWarning, nil, "FIX SR", 66, 14)
@@ -513,7 +456,7 @@ function SoftReserve.UpdateIssueAttention(button, issues)
     Raider.UI.ComponentsAPI.SetAttentionPulse(button, count > 0 and (newIssue or button.bootyAttentionPending))
 end
 
-function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issues)
+function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issues, topOffset)
     -- A full refresh shares its freshly computed issues with the header. Direct
     -- layout calls still resolve current data; no result is retained on the page.
     if not issues then
@@ -545,10 +488,16 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
     if not showUnmatched and not showMissing and not showInvalid then return 0, 0 end
     local visible = {showUnmatched, showMissing, showInvalid}
     local titles = {"Unassigned SR", "Missing SR", "Invalid SR"}
+    local pageWidth, pageHeight = Roster.GetPageSpan(page)
+    local sideTop = -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0) - (topOffset or 0)
+    local expandedCount = (showUnmatched and 1 or 0) + (showMissing and 1 or 0) + (showInvalid and 1 or 0)
+    -- Preserve space for the heading, body and action when the recording card is present.
+    local insufficientHeight = (topOffset or 0) > 0 and pageHeight + sideTop < expandedCount * 90
+    local autoDock = side and (pageWidth < 620 or insufficientHeight)
     local dockCount = 0
     for index = 1, 3 do
         local card = cards[index]
-        card.docked = visible[index] and (card.userMinimized or (side and Roster.GetPageSpan(page) < 620 and not card.forceExpanded)) or false
+        card.docked = visible[index] and (card.userMinimized or (autoDock and not card.forceExpanded)) or false
         if card.docked then dockCount = dockCount + 1 end
         if card.classicHeader then
             if card.classicHeader.minimize then Raider.UI.ComponentsAPI.SetWindowButtonAction(card.classicHeader.minimize, card.docked and "maximize" or "minimize") end
@@ -562,7 +511,7 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
         local card = cards[index]
         if card.docked then
             local minimumContent = 339 -- minimum dashboard content without sidebar; dock width stays stable
-            local width = math.max(1, math.min(minimumContent / 2, (Roster.GetPageSpan(page) - 4 - 2 * (dockCount - 1)) / dockCount))
+            local width = math.max(1, math.min(minimumContent / 2, (pageWidth - 4 - 2 * (dockCount - 1)) / dockCount))
             card:ClearAllPoints(); card:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 2 + dockIndex * (width + 2), 2)
             card:SetWidth(width); card:SetHeight(30)
             card.text:Hide(); card.info:Hide(); card.fix:Hide(); if card.ping then card.ping:Hide() end
@@ -577,9 +526,8 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
         if cards[index].classicHeader and not cards[index].docked then cards[index].classicHeader.title:SetText("Warning"); cards[index].classicHeader.title:SetTextColor(1, 0.82, 0.28) end
     end
     if side then
-        local pageWidth, pageHeight = Roster.GetPageSpan(page)
         local width = math.min(250, math.max(210, math.floor(pageWidth * 0.30)))
-        local top = -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0)
+        local top = sideTop
         local available = math.max(0, pageHeight + top - 8 - (page.classicWarningBottom or 0))
         local shownCount = (showUnmatched and 1 or 0) + (showMissing and 1 or 0) + (showInvalid and 1 or 0)
         local gap = shownCount > 1 and 8 or 0

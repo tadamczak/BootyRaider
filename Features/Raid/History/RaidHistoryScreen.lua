@@ -62,9 +62,12 @@ local function ActiveSessions(page,controls,width,y)
             row.join=UI.CreateGoldToolbarButton(row,"start");row.join:SetWidth(24);row.join:SetHeight(24)
             UI.AttachTooltip(row.join,"Join session","Continue this shared raid session.")
             row.join:SetScript("OnClick",function()
-                local allowed,reason=Raider.Modules.RaidSyncRuntime.CanJoinRaid(row.raidId)
-                if allowed then allowed,reason=Raider.Runtime.replica.BeginRecover(row.raidId,false,function(ok,failure)
-                    if not ok then Raider.Runtime.Print(failure) end;Raider.Runtime.RefreshViews()
+                local raidId=row.raidId
+                local allowed,reason=Raider.Modules.RaidSyncRuntime.CanJoinRaid(raidId)
+                if allowed then allowed,reason=Raider.Runtime.replica.BeginRecover(raidId,false,function(ok,failure,joinedId)
+                    if ok then Raider.Runtime.OnRaidJoined(joinedId or raidId)
+                    else Raider.Runtime.Print(failure) end
+                    Raider.Runtime.RefreshViews()
                 end) end
                 if not allowed then Raider.Runtime.Print(reason) end
                 Raider.Runtime.RefreshViews()
@@ -378,26 +381,6 @@ function Session.AttachHistoryActions(options, controls, resetIssueAttention)
             if snapshot and options.page.OpenRaidLog then options.page.OpenRaidLog(snapshot) end
         end)
     end
-    local liveLoadDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation(
-        "BootyRaiderLiveLoad", "Resume with current group", "Resume with current group", "refresh")
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(liveLoadDialog, options.page) end
-    liveLoadDialog:SetWidth(390)
-    liveLoadDialog.yes:SetWidth(196)
-    liveLoadDialog.no:ClearAllPoints()
-    liveLoadDialog.no:SetPoint("RIGHT", liveLoadDialog.yes, "LEFT", -8, 0)
-    liveLoadDialog.close:Hide()
-    local function OfferCurrentRaidRefresh()
-        local attendance=options.getAttendance()
-        if not attendance or attendance.syncEnded or not options.isInRaid() then return end
-        liveLoadDialog:Open("Refresh the roster from your current group and start recording this session? Matching members keep their loot and Soft Reserves.", function()
-            local current=options.getAttendance()
-            if not Raider.Services.RaidSession.IsSameRecording(attendance,current) then return end
-            local resumed,reason=options.resumeWithCurrentGroup()
-            if not resumed then options.reportError(reason or "The current raid roster is not ready. Try again in a moment.") end
-            options.refresh()
-        end)
-    end
-    options.page.OfferCurrentRaidRefresh = OfferCurrentRaidRefresh
     local function LoadSelectedRaid()
         if not options.page.selectedRaidHistoryId then return false end
         local function Loaded(attendance,reason)
@@ -424,5 +407,5 @@ function Session.AttachHistoryActions(options, controls, resetIssueAttention)
             LoadSelectedRaid()
         end)
     end
-    return LoadSelectedRaid, OfferCurrentRaidRefresh
+    return LoadSelectedRaid, options.offerRecording
 end

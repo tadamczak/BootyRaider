@@ -148,7 +148,7 @@ function Screen.Create(parent, host)
         isPresentationActive=function() return page:IsVisible() or page.lootMasterController and page.lootMasterController.IsVisible() end,
         isDetachedActive=function() return page.lootMasterController and page.lootMasterController.IsVisible() end,
         saveRaidRoster=Runtime.CaptureActiveRoster,refresh=Refresh,onWorldContextChanged=Runtime.worldContext.Update,
-    }, SoftReserve.HideSoftReserveWarnings)
+    }, Raid.HideRaidWarnings)
     Loot.CreateLootMasterController({page=page,getSettings=function() return BootyRaiderDB end,refresh=Refresh,
         refreshListView=Raid.RefreshListView,onToolChoice=Raid.InvokeToolChoice})
     controller.quickActions=Raid.AttachActionHandlers({
@@ -189,7 +189,7 @@ function Screen.Create(parent, host)
         startNewRaid=function(id,name,syncEnabled) return Runtime.sessionController:StartNew(id,name,syncEnabled) end,
         saveRaidSession=Runtime.SaveSession,quitRaidSession=Runtime.QuitSession,
         handleEndedSession=Runtime.ShowEndedSessionPrompt,
-        continueRaidSession=function(context) Runtime.sessionController:Continue(context) end,
+        continueRaidSession=Runtime.ContinueSession,
         dismissRaidSessionTransition=function(context) Runtime.sessionController:DismissTransition(context) end,
         hasPendingRaidTransition=function() return Raider.raidSessionTransitionPending end,
         refreshCurrentRaid=function() return Runtime.sessionController:RefreshCurrentRaid(false) end,
@@ -198,7 +198,7 @@ function Screen.Create(parent, host)
         dismissRaidStartReminder=function(context) Raider.raidStartReminderContext=context end,openRaidManagement=function() Runtime.OpenView("raid") end,
         startTestRaid=function() Runtime.sessionController:StartTest() end,refresh=Refresh,printMessage=Runtime.PrintAction,showPopup=UI.ShowOpaquePopup,
         canRecordRaid=Runtime.CanRecordRaid,getRecordingStatus=Runtime.GetRaidRecordingStatus,
-        pauseRecording=Runtime.PauseRaidRecording,resumeWithCurrentGroup=Runtime.ResumeWithCurrentGroup,reportError=Runtime.Print,
+        pauseRecording=Runtime.PauseRaidRecording,offerRecording=Runtime.OfferRecording,reportError=Runtime.Print,
         setScanReady=function(value) Raider.raidScanReady=value end,
     })
     Raid.AttachResizeHandler(page,Refresh);Roster.List.AttachListScroll(page,Refresh)
@@ -225,7 +225,6 @@ function Screen.Create(parent, host)
     end
     function controller:ClearSelection() selectedName=nil end
     function controller:OpenSaveDialog(context, endSession) page.OpenSaveDialog(context, endSession) end
-    function controller:OfferCurrentRaidRefresh() page.OfferCurrentRaidRefresh() end
     page.lootMasterController.resetOnLoad()
     return controller
 end

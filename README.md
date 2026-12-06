@@ -46,9 +46,11 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 ## Session basics
 
 - **New Raid** starts a session, including before you join a group.
-- New raids record the current group's roster changes and loot. The raid header shows the recording state.
-- Open a saved raid to view its data. Use **Resume with current group** to refresh the roster and record for that raid.
-- **Save Raid** saves while recording continues. **Leave Session** closes only your view.
+- New raids record roster changes and loot once the raid group is ready. The header shows **Recording** or **Not Recording**.
+- Use **Session → Resume recording** or **Start Recording** in the warning to refresh the roster and record with your current group.
+- Reloading or rejoining an active raid offers **Resume recording** once the raid group is ready.
+- **Save Raid** saves while recording continues. Choose **Reload now** to write the save to disk and recover the same session after reload.
+- **Leave Session** closes the session on your character. Rejoin it to resume recording.
 - To copy a saved raid, use **Session → Save Raid** with a new **Raid ID**.
 - **End & Save** saves and ends the shared raid; other officers can choose to continue.
 - **Session removed** means the saved snapshot remains; load it to start a new session.

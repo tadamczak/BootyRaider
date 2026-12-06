@@ -1,6 +1,15 @@
 local Raider = BootyRaider
 local Session = Raider.Modules.RaidSession
 
+function Session.CreateRecordingPrompt(owner)
+    local UI = Raider.UI.ComponentsAPI
+    local dialog = UI.Window.CreateProjectConfirmation("BootyRaiderLiveLoad", "Resume recording", "Resume recording", "start")
+    if UI.WindowStack then UI.WindowStack.SetOwner(dialog, owner) end
+    dialog:SetWidth(390); dialog.yes:SetWidth(138)
+    dialog.no:ClearAllPoints(); dialog.no:SetPoint("RIGHT", dialog.yes, "LEFT", -8, 0)
+    return dialog
+end
+
 function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, resetIssueAttention)
     local sessionPrompt
     local saveDialog = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderSaveRaidSessionDialog", UIParent)
@@ -214,7 +223,6 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
         if StopEndedTransition() then return end
         sessionPrompt:Hide()
         if options.continueRaidSession then options.continueRaidSession(sessionPrompt.contextKey) end
-        if sessionPrompt.contextKey and string.find(sessionPrompt.contextKey, "different-raid-context|", 1, true) == 1 then offerCurrentRaidRefresh() end
     end)
     saveButton:SetScript("OnClick", function()
         if StopEndedTransition() then return end
@@ -229,11 +237,12 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     end)
     options.page.ShowSessionTransitionPrompt = function(contextKey)
         if StopEndedTransition() then return end
+        if contextKey and string.find(contextKey, "different-raid-context|", 1, true) == 1 then
+            offerCurrentRaidRefresh(contextKey)
+            return
+        end
         if sessionPrompt:IsVisible() then return end
         sessionPrompt.contextKey = contextKey
-        if contextKey and string.find(contextKey, "different-raid-context|", 1, true) == 1 then
-            promptText:SetText("You joined a different raid. Continue this session, or save and end it before starting a new one?")
-        else promptText:SetText("You left the raid context. Continue this session, or save and end it?") end
         sessionPrompt:Show()
     end
     options.page.HideSessionTransitionPrompt = function() sessionPrompt:Hide() end

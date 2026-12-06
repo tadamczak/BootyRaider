@@ -441,9 +441,10 @@ function List.PrepareListMembers(page, target, data, query, selectedClasses, sel
             if not names[key] then table.insert(members, member);names[key] = true end
         end
     end
-    if page.filterData ~= data then
+    local rankRevision = Raider.Services.Raid.GetGuildRankViewRevision()
+    if page.filterData ~= data or page.filterGuildRankRevision ~= rankRevision then
         page.filterController:Build(members)
-        page.filterData = data
+        page.filterData, page.filterGuildRankRevision = data, rankRevision
     end
     List.FilterMembers(target, members, query, selectedClasses, selectedRanks)
     table.sort(target, page.listRenderer.sortMembers)
@@ -511,7 +512,7 @@ function List.FilterMembers(target, members, query, selectedClasses, selectedRan
     for memberIndex = 1, table.getn(members) do
         local member = members[memberIndex]
         local className = member.class ~= "" and member.class or "Unknown"
-        local rankName = member.guildRank ~= "" and member.guildRank or "Guest"
+        local rankName = Raider.Services.Raid.GetRosterGuildRank(member)
         if selectedClasses[className] and selectedRanks[rankName] then
             if query == "" then
                 table.insert(target, member)
@@ -768,7 +769,7 @@ function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex,
     row.level:SetText(tostring(member.level or ""))
     row.status:SetText(member.leftAt and "Left raid" or member.online and "Online" or "Offline")
     row.class:SetText(shorten(member.class, 12))
-    row.rank:SetText(shorten(Raider.Services.RankPolicy.GetDisplayName(member.guildRank ~= "" and member.guildRank or "Guest"), 18))
+    row.rank:SetText(shorten(Raider.Services.RankPolicy.GetDisplayName(Raider.Services.Raid.GetRosterGuildRank(member)), 18))
     local itemId = member.srItemIds and member.srItemIds[1]
     local numericId = tonumber(itemId)
     row.srHit.labelPrefix = member.srException and "* " or ""

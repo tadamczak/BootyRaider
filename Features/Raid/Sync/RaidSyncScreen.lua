@@ -280,9 +280,13 @@ function Sync.Create(parent,api)
         if kind=="stop" then
             local ok,reason=controller.api.SetRaidSyncEnabled(entry.id,false);if not ok then Message(controller,reason) end
         elseif kind=="join" then
+            local raidId=entry.id
             local recover=controller.api.BeginRecover or function(id,viewEnded,complete) local ok,reason=controller.api.Recover(id,viewEnded);complete(ok,reason);return ok,reason end
-            local ok,reason=recover(entry.id,false,function(joined,failure)
-                if joined then controller.raidId=entry.id end
+            local ok,reason=recover(raidId,false,function(joined,failure,joinedId)
+                if joined then
+                    controller.raidId=joinedId or raidId
+                    if Raider.Runtime and controller.api==Raider.Runtime.replica then Raider.Runtime.OnRaidJoined(controller.raidId) end
+                end
                 Message(controller,joined and "Joined raid session. Updates synchronize automatically." or failure);controller:Refresh()
             end)
             if not ok then Message(controller,reason) elseif reason=="pending" then Message(controller,"Preparing raid session…") end
@@ -330,7 +334,7 @@ function Sync.Create(parent,api)
                 end
             end
             local confirm=controller.reopenDialog;confirm.raidId=entry.id;confirm.revision=entry.lifecycleRevision
-            confirm.label:SetText("Reopen "..entry.name.." for all officers? To record, choose Resume with current group in Session.")
+            confirm.label:SetText("Reopen "..entry.name.." for all officers? To record, choose Resume recording in Session.")
             confirm:Show();confirm:LayoutContent(confirm:GetWidth(),confirm:GetHeight())
             if UI.WindowStack then UI.WindowStack.Raise(confirm,frame) end
         elseif kind=="conflicts" then

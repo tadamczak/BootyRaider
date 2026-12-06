@@ -6,6 +6,104 @@ local Roster = Raider.Modules.RaidRoster
 local Session = Raider.Modules.RaidSession
 local Loot = Raider.Modules.RaidLoot
 local SoftReserve = Raider.Modules.SoftReserve
+local UI = Raider.UI.ComponentsAPI
+
+function RaidManagement.CreateSideWarning(page, refreshOnDismiss)
+    local warning = UI.CreateControl(nil, page)
+    warning:SetHeight(58)
+    warning:EnableMouse(true)
+    UI.Window.ApplyProjectSurface(warning)
+
+    local header = UI.CreateContainer(nil, warning)
+    warning.classicHeader = header
+    header:SetPoint("TOPLEFT", warning, "TOPLEFT", 4, -4)
+    header:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -4, -4)
+    header:SetHeight(22)
+    header.divider = UI.CreateContainer(nil, warning)
+    header.divider:SetPoint("TOPLEFT", warning, "TOPLEFT", 4, -28)
+    header.divider:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -4, -28)
+    header.divider:SetHeight(4)
+    UI.RegisterSkinnedSurface(header.divider, "content", nil, {0,0,0,0}, {0.68,0.54,0.27,1})
+    UI.JoinSurfaceEdges(header.divider, true, false)
+    header.title = UI.CreateLabel(header, nil, "OVERLAY", "GameFontNormalSmall")
+    header.title:SetText("Warning")
+    header.title:SetTextColor(1, 0.82, 0.28)
+    header.title:SetJustifyH("LEFT")
+    local _, size = header.title:GetFont()
+    header.icon = UI.CreateTexture(header, nil, "ARTWORK")
+    UI.SetTextureSource(header.icon, UI.ClassicAsset("Icons\\warning_triangle.tga"))
+    header.icon:SetWidth(size); header.icon:SetHeight(size)
+    header.icon:SetPoint("LEFT", header, "LEFT", 4, 0)
+    UI.SetTextureTint(header.icon, 1, 0.82, 0.28)
+    header.title:SetPoint("LEFT", header.icon, "RIGHT", 6, 0)
+    if refreshOnDismiss then
+        header.close = UI.CreateWindowButton(header, nil, "close")
+        header.close:SetPoint("RIGHT", header, "RIGHT", -3, 0)
+        header.minimize = UI.CreateWindowButton(header, nil, "minimize")
+        header.minimize:SetPoint("RIGHT", header.close, "LEFT", -2, 0)
+        header.title:SetPoint("RIGHT", header.minimize, "LEFT", -4, 0)
+        header.minimize:SetScript("OnClick", function()
+            warning.userMinimized = not warning.docked
+            warning.forceExpanded = not warning.userMinimized
+            refreshOnDismiss()
+        end)
+        header.close:SetScript("OnClick", function()
+            warning.userDismissed = true
+            warning:Hide()
+            refreshOnDismiss()
+        end)
+        UI.AttachTooltip(header.close, "Dismiss warning", "Hide this warning until its data is refreshed.")
+    end
+
+    warning.text = UI.CreateLabel(warning, nil, "OVERLAY", "GameFontHighlightSmall")
+    warning.text:SetPoint("LEFT", warning, "LEFT", 9, -5)
+    warning.text:SetPoint("RIGHT", warning, "RIGHT", -9, -5)
+    warning.text:SetJustifyH("CENTER")
+    warning.text:SetTextColor(0.92, 0.91, 0.87)
+    UI.RegisterSkinCallback(function() UI.Window.ApplyProjectSurface(warning) end)
+    warning:Hide()
+    -- Keep warning cards above the roster and below dropdowns.
+    if UI.WindowStack then UI.WindowStack.Attach(warning, page, 100) end
+    return warning
+end
+
+local function CreateRecordingWarning(page)
+    local warning = RaidManagement.CreateSideWarning(page)
+    warning:SetHeight(88)
+    warning.text:ClearAllPoints()
+    warning.text:SetPoint("TOPLEFT", warning, "TOPLEFT", 15, -36)
+    warning.text:SetPoint("TOPRIGHT", warning, "TOPRIGHT", -15, -36)
+    warning.text:SetJustifyH("LEFT")
+    warning.text:SetText("This raid is not being recorded.")
+    warning.start = UI.CreateButton(warning, nil, "Start Recording", 128, 22)
+    warning.start:SetPoint("BOTTOMLEFT", warning, "BOTTOMLEFT", 12, 8)
+    UI.SetClassicButtonVariant(warning.start, "red")
+    UI.SetClassicButtonIcon(warning.start, "start", 12)
+    UI.AttachTooltip(warning.start, "Start Recording", function()
+        if warning.start:IsEnabled() then return "Start recording with the current raid group." end
+        return "Join an in-game raid to record this session."
+    end)
+    return warning
+end
+
+function RaidManagement.HideRaidWarnings(page)
+    if page.recordingWarning then page.recordingWarning:Hide() end
+    SoftReserve.HideSoftReserveWarnings(page)
+end
+
+local function LayoutRaidWarnings(page, lootMasterMode, issues)
+    local warning = page.recordingWarning
+    local offset = 0
+    if warning and warning:IsShown() then
+        local width = math.min(250, math.max(210, math.floor(Roster.GetPageSpan(page) * 0.30)))
+        local top = -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0)
+        warning:ClearAllPoints()
+        warning:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, top)
+        warning:SetWidth(width)
+        offset = warning:GetHeight() + 8
+    end
+    return SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, true, issues, offset)
+end
 
 local function RestoreHeaderFont(control)
     local label = control.label or control
@@ -290,7 +388,7 @@ function RaidManagement.CreateActionControls(page)
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.resetLoot, "reset")
     controls.resetLoot:SetPoint("TOPRIGHT", page, "TOPRIGHT", -326, -42); controls.resetLoot:Hide()
     controls.resetLoot:SetScript("OnClick", function() RaidManagement.resetLootDialog:Open("Reset all recorded raid loot?", StaticPopupDialogs.BOOTY_RAIDER_RESET_LOOT.OnAccept) end)
-    controls.live = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Resume with current group", 172, 22)
+    controls.live = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Resume recording", 172, 22)
     controls.live:SetPoint("TOPRIGHT", page, "TOPRIGHT", -416, -42); controls.live:Hide()
     return controls
 end
@@ -332,7 +430,8 @@ function RaidManagement.MountList(page, chrome, options)
         getFilterValues = options.getFilterValues, refresh = options.refresh, onReset = options.onReset,
     })
     Roster.List.CreateListHeaders(page, options.onSort)
-    SoftReserve.CreateSoftReserveWarnings(page, options.clearUnmatchedSoftReserves, options.refresh, options.getData)
+    SoftReserve.CreateSoftReserveWarnings(page, options.clearUnmatchedSoftReserves, options.refresh, options.getData, RaidManagement.CreateSideWarning)
+    page.recordingWarning = CreateRecordingWarning(page)
     SoftReserve.CreateSoftReserveFixDialog(page, options.applySoftReserveAssignments, options.refresh)
     local pendingSoftReserveRemoval = nil
     StaticPopupDialogs["BOOTY_RAIDER_REMOVE_MEMBER_SR"] = {
@@ -480,6 +579,7 @@ end
 function RaidManagement.ClearSessionHeader(page)
     SoftReserve.ResetIssueAttention(page)
     page.refreshControls.trackingStatus:Hide()
+    page.recordingWarning:Hide()
     page.classicRaidName:Hide(); page.classicRaidName.bootyRaidName = nil; page.classicMeta:Hide(); page.classicMeta.bootyRaidId = nil; page.classicSaved:Hide(); page.classicIssues:Hide(); page.classicSummary:Hide()
     page.refreshControls.title:SetText("Raid"); if BootyRaiderDB and BootyRaiderDB.raidHideSectionHeader then page.refreshControls.title:Hide() else page.refreshControls.title:Show() end
 end
@@ -581,7 +681,7 @@ function RaidManagement.RefreshPage(renderer)
 end
 
 function RaidManagement.ShowMinimizedLootMasterState(page, rows)
-    SoftReserve.HideSoftReserveWarnings(page)
+    RaidManagement.HideRaidWarnings(page)
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
     controls.leaderMode:Hide(); controls.resetFilters:Hide()
@@ -597,7 +697,7 @@ function RaidManagement.ShowMinimizedLootMasterState(page, rows)
 end
 
 function RaidManagement.ShowNoRaidState(page, rows)
-    SoftReserve.HideSoftReserveWarnings(page)
+    RaidManagement.HideRaidWarnings(page)
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
     controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.mode:Hide(); controls.unavailable:Show()
@@ -609,7 +709,7 @@ function RaidManagement.ShowNoRaidState(page, rows)
 end
 
 function RaidManagement.ShowScanRequiredState(page, rows)
-    SoftReserve.HideSoftReserveWarnings(page)
+    RaidManagement.HideRaidWarnings(page)
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
     controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.mode:Hide()
@@ -626,7 +726,7 @@ function RaidManagement.ShowScanningState(page, rows)
     controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.resetLoot:Hide(); controls.minimize:Hide(); controls.live:Hide()
     controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide(); controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide(); controls.classPanel:Hide(); controls.rankPanel:Hide()
     Session.HideRaidHistoryControls(controls); Roster.List.HideListTable(page, rows)
-    page.softReserveWarning:Hide(); page.missingSoftReserveWarning:Hide(); page.invalidSoftReserveWarning:Hide()
+    RaidManagement.HideRaidWarnings(page)
 end
 
 function RaidManagement.UpdateActionAvailability(page, testRaid)
@@ -652,12 +752,10 @@ function RaidManagement.UpdateActionAvailability(page, testRaid)
     if controls.live then
         local status=page.getRecordingStatus and page.getRecordingStatus()
         local attendance=Raider.Runtime.GetAttendance()
-        controls.live:SetText(status=="recording" and "Pause recording" or "Resume with current group")
+        controls.live:SetText(status=="recording" and "Pause recording" or "Resume recording")
         Raider.UI.ComponentsAPI.SetButtonEnabled(controls.live,not testRaid and status~=nil and attendance and not attendance.syncEnded and Raider.Runtime.IsInRaid())
     end
 end
-
-local trackingTitles={recording="Recording",saved="Saved view",waiting="Waiting for raid",paused="Recording paused"}
 
 function RaidManagement.ShowReadyState(page, lootMasterMode)
     if lootMasterMode and page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
@@ -666,9 +764,22 @@ function RaidManagement.ShowReadyState(page, lootMasterMode)
     page.classicSummary:Hide()
     controls.mode:Show(); controls.scan:Hide(); controls.live:Hide()
     local status=not lootMasterMode and page.getRecordingStatus and page.getRecordingStatus()
-    local caption=trackingTitles[status]
-    if caption then controls.trackingStatus:SetText(caption);controls.trackingStatus:Show()
-    else controls.trackingStatus:Hide() end
+    if status then
+        local recording = status == "recording"
+        local icon = recording and "start" or "stop"
+        if controls.trackingStatus.bootyHeadingIconKey ~= icon then UI.SetHeadingIcon(controls.trackingStatus, icon) end
+        controls.trackingStatus:SetText(recording and "Recording" or "Not Recording")
+        controls.trackingStatus:Show()
+    else
+        controls.trackingStatus:Hide()
+    end
+    local attendance = page.listRenderer.getData()
+    if status and status ~= "recording" and Raider.raidSessionDraft and attendance and not attendance.syncEnded then
+        UI.SetButtonEnabled(page.recordingWarning.start, Raider.Services.Raid.IsInRaid())
+        page.recordingWarning:Show()
+    else
+        page.recordingWarning:Hide()
+    end
     controls.testRaid:Hide()
     Session.HideRaidHistoryControls(controls)
     controls.scan:ClearAllPoints(); controls.scan:SetPoint("TOPRIGHT", page, "TOPRIGHT", -4, -42); controls.scan:SetWidth(98); controls.scan:SetHeight(22); controls.scan:SetText("Scan again")
@@ -715,9 +826,8 @@ function RaidManagement.ShowGroupView(page, rows, issues)
     if page.filterToolbar then page.filterToolbar:Hide() end
     Roster.List.HideListTable(page, rows)
     page.groupFrame:ClearAllPoints()
+    LayoutRaidWarnings(page, false, issues)
     if Raider.UI.ComponentsAPI.IsClassicSkin() then
-        local warningWidth = SoftReserve.LayoutSoftReserveWarnings(page, false, true, issues)
-        if not page.softReserveWarning:IsShown() and not page.missingSoftReserveWarning:IsShown() and not page.invalidSoftReserveWarning:IsShown() then warningWidth = 0 end
         -- 2px warning inset + 7.5px outer clearance (4px window + 1.5px page + 2px warning) + 20px scrollbar/gap.
         page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", 10, -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0)); page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -24, 4)
         if page.groupScrollBar then
@@ -726,7 +836,6 @@ function RaidManagement.ShowGroupView(page, rows, issues)
             page.groupScrollBar:SetPoint("BOTTOMLEFT", page.groupFrame, "BOTTOMRIGHT", 4, 12)
         end
     else
-        local warningWidth = SoftReserve.LayoutSoftReserveWarnings(page, false, true, issues)
         page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -72); page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -24, 5)
     end
     page.bootyGroupLayout = true
@@ -739,7 +848,7 @@ end
 
 function RaidManagement.RefreshListView(page, rows, members, selectedName, sortKey, lootMasterMode, settings, issues)
     local renderer = page.listRenderer
-    if not page.detachedLootMaster then SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, true, issues) end
+    if not page.detachedLootMaster then LayoutRaidWarnings(page, lootMasterMode, issues) end
     page.classicWarningWidth = 0
     if not page.detachedLootMaster then Roster.List.LayoutListToolbar(page, lootMasterMode, settings) end
     local rowStartY, tableLeft, tableWidth = Roster.List.LayoutListHeaders(page, page.listHeaderUI.buttons, sortKey, lootMasterMode, settings.raidListRowWidth, table.getn(members), selectedName)
@@ -1079,7 +1188,7 @@ function RaidManagement.LayoutActions(page)
     local trackingWidth=0
     if tracking:IsShown() then
         RestoreHeaderFont(tracking)
-        trackingWidth=tracking:GetStringWidth()+4
+        trackingWidth=tracking:GetStringWidth()+4+(tracking.bootyHeadingIconInset or 0)
     end
     local trackingSpace=trackingWidth>0 and trackingWidth+8 or 0
     if Raider.UI.ComponentsAPI.IsClassicSkin() then
@@ -1275,5 +1384,6 @@ function RaidManagement.AttachActionHandlers(options)
         if options.getRecordingStatus()=="recording" then options.pauseRecording();options.refresh()
         else offerCurrentRaidRefresh() end
     end)
+    options.page.recordingWarning.start:SetScript("OnClick", offerCurrentRaidRefresh)
     return RaidManagement.CreateQuickActions(options, loadSelectedRaid)
 end

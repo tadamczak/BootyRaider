@@ -62,7 +62,10 @@ function Session.HandleWorldContext(options, context, confirmed)
     -- Saved attendance can outlive the physical group. Initial absence after
     -- login is a baseline, not evidence that the player just left a raid.
     if inRaid then context.observedRaid = true end
-    if not contextKey and inRaid and (not instanceType or instanceType == "") then return end
+    if not contextKey and inRaid and (not instanceType or instanceType == "") then
+        if options.onStableRaid then options.onStableRaid() end
+        return
+    end
     if contextKey then
         -- A saved roster can belong to another physical group in the same zone.
         -- Preserve it until the user makes the existing session choice.
@@ -78,6 +81,7 @@ function Session.HandleWorldContext(options, context, confirmed)
         context.promptedContext = nil
         options.setContinuedContext(nil)
         options.hideSessionTransitionPrompt()
+        if inRaid and options.onStableRaid then options.onStableRaid() end
         return
     end
     if options.setTransitionPending then options.setTransitionPending(contextKey) end
