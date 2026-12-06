@@ -175,6 +175,7 @@ function Replica.Create(options)
         return id and (db.raidSyncProjectionPending and db.raidSyncProjectionPending[id]
             or state.transport and state.transport.IsRaidCatchingUp and state.transport:IsRaidCatchingUp(id)) and true or false
     end
+    local synchronizationPending="This raid is waiting for synchronization. Try again after its updates have finished."
     function api.GetPendingRaidIds() return db.raidSyncProjectionPending or {} end
     state.deletedSessions={}
     local function DeletionKey(id)
@@ -1622,6 +1623,7 @@ function Replica.Create(options)
     function api.BeginSavedSnapshot(id,onComplete)
         if type(onComplete)~="function" then return false,"A completion callback is required." end
         id=Canonical(id)
+        if CatchingUp(id) then return false,synchronizationPending end
         if snapshotRequests[id] then return false,"This snapshot is already being prepared." end
         snapshotRequests[id]={callback=onComplete};jobs[id]=nil
         local value=prepared[id];local attendance=api.GetPreparedProjection(id)
@@ -1664,8 +1666,12 @@ function Replica.Create(options)
         end
         for _,id in ipairs(pending) do
             if used>=(limit or 1) or units>=budget or units>=8 and deadline and clock()>=deadline then break end
-            if Canonical(id)~=id then state.pendingList=nil;state.dirty[id]=nil;jobs[id]=nil
-            elseif CatchingUp(id) then state.pendingList=nil;state.dirty[id]=nil;state.deferred[id]=true;jobs[id]=nil
+            if Canonical(id)~=id then
+                state.pendingList=nil;state.dirty[id]=nil;jobs[id]=nil
+                FailPreparation(id,"This raid was merged into another session. Refresh and try again.")
+            elseif CatchingUp(id) then
+                state.pendingList=nil;state.dirty[id]=nil;state.deferred[id]=true;jobs[id]=nil
+                FailPreparation(id,synchronizationPending)
             elseif Raider.Services.RaidConflict.IsReconciling and Raider.Services.RaidConflict.IsReconciling(db.raidJournal,id) then
                 -- Current record heads are still being reconciled offscreen.
             else
@@ -1674,7 +1680,10 @@ function Replica.Create(options)
                 local affected=state.dirtyNames[id]
                 if not job then
                     local names=affected or {};local incremental,kind,cost
-                    if budget-units>=12 then incremental,kind,cost=PatchLootProjection(id,names,math.min(32,math.floor((budget-units-4)/8))) end
+                    -- A pending read needs publication to prepare its copy and invoke completion.
+                    if not recoveries[id] and not snapshotRequests[id] and budget-units>=12 then
+                        incremental,kind,cost=PatchLootProjection(id,names,math.min(32,math.floor((budget-units-4)/8)))
+                    end
                     if incremental then
                         units=units+(cost or 0)
                         state.pendingList=nil;state.dirty[id]=nil;state.dirtyNames[id]=nil
@@ -1785,6 +1794,7 @@ function Replica.Create(options)
         local allowed,reason=Authorized();if not allowed then return false,reason end
         id=Canonical(id)
         if api.IsSessionDeleted(id) then return false,"This active session was deleted. Load its saved snapshot to start a new session." end
+        if CatchingUp(id) then return false,synchronizationPending end
         local active=db.raidAttendance
         if active and active.syncRaidId and Canonical(active.syncRaidId)~=id then return false,"Save or end your current session before recovering another raid." end
         if recoveries[id] then return false,"This raid is already being prepared." end

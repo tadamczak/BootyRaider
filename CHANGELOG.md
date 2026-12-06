@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2-dev.6 — 2026-12-06
+
+- Recover interrupted raid sessions without leaving them stuck in preparation.
+- Keep requests responsive when the other officer has paused background transfers or is still preparing the reply.
+- Show why an officer's transfer is paused and use a raid name when available.
+
 ## 2.0.2-dev.5 — 2026-12-06
 
 - Add minimize and dismiss controls to the recording warning and align Start Recording to the right.

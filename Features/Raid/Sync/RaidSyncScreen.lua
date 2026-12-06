@@ -72,6 +72,12 @@ local activityLabels={checking="Checking raid updates",queued="Queued",sending="
     applying="Applying",retrying="Retrying",waiting="Waiting for updates",paused="Paused",synced="Synced"}
 local transferPriority={queued=1,paused=1,waiting=2,applying=3,sending=4,receiving=4,retrying=5}
 local progressUnits={['parts confirmed']=true,['parts sent']=true,['parts received']=true,['records staged']=true}
+local pauseLabels={
+    combat="Resumes after combat",
+    ["raid-group"]="Resumes after leaving the raid group",
+    ["higher-priority"]="Another raid has priority",
+    ["remote-policy"]="Waiting for the other officer to resume",
+}
 local emptyActivity={}
 local function OfficerPhase(peer)
     if peer.syncState=="interrupted" then return "Sync interrupted" end
@@ -105,8 +111,11 @@ local function TransferDetail(peer,caption)
             and activity.done<=activity.total and progressUnits[activity.unit] then
             caption=caption.." "..activity.done.."/"..activity.total.." "..activity.unit
         end
-        local raid=activity.raidName or activity.raidId
+        local raid=activity.raidName
+        if (not raid or raid=="") and activity.raidId then raid="Raid name pending" end
         if raid and raid~="" then caption=caption.." · "..raid end
+        local pause=activity.phase=="paused" and pauseLabels[activity.pauseReason]
+        if pause then caption=caption.." · "..pause end
     end
     return caption
 end

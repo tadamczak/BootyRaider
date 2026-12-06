@@ -60,6 +60,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Saved raids show the newest saves first; removed sessions stay out of the Sync list.
 - Uncheck **Raid sync** for a private raid; previously shared copies remain.
 - **Sync log** names the officer and the cause of a failed transfer.
+- **Sync** shows the raid name when available and explains why a transfer is paused.
 - Use `/reload` or log out normally to write saved and received raid data to disk.
 
 **Upgrading from old test builds:** pre-journal raid/CSR test data is cleared once; settings and current synchronized data are retained.
