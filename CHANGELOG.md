@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2-dev.8 — 2026-12-06
+
+- Keep one overall synchronization indicator visible between packets and raids.
+- Clarify the Raid status tab and remove duplicate officer tooltip headings.
+- Describe requests for raid data before the name has arrived.
+
 ## 2.0.2-dev.7 — 2026-12-06
 
 - Show progress by raid and keep incompatible officers separate from transfer status.

@@ -38,9 +38,9 @@ local function LogTransferStart(name,id,direction,phase,kind)
     transferOrder=transferOrder+1;transferStartCount=transferStartCount+1
     transferStarts[key]={name=name,id=id,direction=direction,kind=kind,order=transferOrder}
     local label=runtime.replica.GetSyncRaidLabel(id)
-    local raid=(label=="Unknown raid" and "an unnamed raid" or "raid "..label).." ("..content..")"
-    if direction=="send" then runtime.replica.LogSync("Preparing "..raid.." for "..name..".")
-    else runtime.replica.LogSync("Requested "..raid.." from "..name..".") end
+    local subject=label and "raid "..label.." ("..content..")" or kind=="snapshot" and "current raid data" or "raid history"
+    if direction=="send" then runtime.replica.LogSync("Preparing "..subject.." for "..name..".")
+    else runtime.replica.LogSync("Requested "..subject.." from "..name..".") end
     statusChanged=true;SyncRuntime.Wake()
 end
 local maintenance,waitingConfirmation,compactedAt,maintenanceArmed={},{},{},false
@@ -310,7 +310,7 @@ function SyncRuntime.RefreshAuthority()
             presenceRevision=BootyLib.GuildDirectory.GetGeneration,
             send=function(prefix,text,channel) return SendAddonMessage(prefix,text,channel) end,
             activeRaidId=function() return runtime.replica.GetJoinedRaidId() end,
-            raidLabel=runtime.replica.GetSyncRaidLabel,
+            raidLabel=function(id) return runtime.replica.GetSyncRaidLabel(id) or "with name pending" end,
             isRaidEnabled=function(id) return runtime.replica.IsRaidSyncEnabled(id) end,
             getPendingRaidIds=function() return runtime.replica.GetPendingRaidIds() end,
             onRaidCaughtUp=function(id)
@@ -350,7 +350,9 @@ function SyncRuntime.RefreshAuthority()
                 if count>0 and (not operation or operation.kind~="raid.observe" and operation.kind~="raid.seed") then
                     runtime.replica.LogSyncRaidUpdates(id,name,"send",count,operation and not operation.compacted and operation or nil)
                 elseif sentSnapshot then
-                    runtime.replica.LogSync(name.." confirmed synchronization of raid "..runtime.replica.GetSyncRaidLabel(id)..".")
+                    local label=runtime.replica.GetSyncRaidLabel(id)
+                    local received=label and "synchronization of raid "..label or "receiving current raid data"
+                    runtime.replica.LogSync(name.." confirmed "..received..".")
                 end
             end,
             onStatus=function(status)

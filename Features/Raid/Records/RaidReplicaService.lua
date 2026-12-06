@@ -198,7 +198,7 @@ function Replica.Create(options)
         return label
     end
     function api.GetSyncRaidLabel(id)
-        return FindSyncRaidName(id,true) or "Unknown raid"
+        return FindSyncRaidName(id,true)
     end
     local function MatchLegacyRaidId(message,first,last,realmLength)
         if not realmLength or realmLength<1 or realmLength>96 then return end
@@ -216,6 +216,15 @@ function Replica.Create(options)
         end
     end
     function api.FormatSyncLogMessage(message)
+        if string.find(message,"an unnamed raid",1,true) then
+            message=string.gsub(message,"^Requested an unnamed raid %(current data%) from ","Requested current raid data from ")
+            message=string.gsub(message,"^Requested an unnamed raid %(history%) from ","Requested raid history from ")
+            message=string.gsub(message,"^Preparing an unnamed raid %(current data%) for ","Preparing current raid data for ")
+            message=string.gsub(message,"^Preparing an unnamed raid %(history%) for ","Preparing raid history for ")
+            message=string.gsub(message,"^(.+) confirmed an unnamed raid: ","%1 confirmed a raid update: ")
+            message=string.gsub(message,"^(.+) confirmed an unnamed raid %((%d+ updates?)%)%.$","%1 confirmed %2.")
+            message=string.gsub(message,"^Received an unnamed raid from (.+) %((%d+ updates?)%)%.$","Received %2 from %1.")
+        end
         local first,last,realmLength=string.find(message,"r:(%d+):")
         if not first then return message end
         local parts={};local start=1
@@ -256,14 +265,17 @@ function Replica.Create(options)
                 end
             end
         end
-        local summary=" ("..count..(count==1 and " update)." or " updates).")
-        local raid=label=="Unknown raid" and "an unnamed raid" or "raid "..label
+        local updates=count..(count==1 and " update" or " updates")
+        local summary=" ("..updates..")."
         local message
         if direction=="send" then
-            message=officer.." confirmed "..raid..(count==1 and action and ": "..action or summary)
+            if label then message=officer.." confirmed raid "..label..(count==1 and action and ": "..action or summary)
+            elseif count==1 and action then message=officer.." confirmed a raid update: "..action
+            else message=officer.." confirmed "..updates.."." end
         elseif count==1 and action then
-            message="Received update by "..officer.." for "..label..": "..action
-        else message="Received "..raid.." from "..officer..summary end
+            message="Received update by "..officer..(label and " for "..label or "")..": "..action
+        elseif label then message="Received raid "..label.." from "..officer..summary
+        else message="Received "..updates.." from "..officer.."." end
         if row then
             row.timestamp=timestamp;row.message=message;group.count=count
             table.insert(syncLog,1,row);state.revision=state.revision+1
@@ -537,7 +549,7 @@ function Replica.Create(options)
         state.revision=state.revision+1
         local restarted,failure=true,nil
         if state.transport and state.transport.RefreshRaidPolicy then restarted,failure=state.transport:RefreshRaidPolicy() end
-        api.LogSync((enabled and "Started" or "Stopped").." synchronization for "..api.GetSyncRaidLabel(id).." on this character.")
+        api.LogSync((enabled and "Started" or "Stopped").." synchronization for "..(api.GetSyncRaidLabel(id) or "this raid").." on this character.")
         if options.wake then options.wake() end
         if restarted==false then return false,failure or "The raid setting was saved, but synchronization could not restart." end
         return true
@@ -1831,7 +1843,10 @@ function Replica.Create(options)
     function api.OnStateSnapshotApplied(id,source)
         state.receivedSinceLoad=true;state.receivedRaids=state.receivedRaids or {};state.receivedRaids[id]=true
         state.changedRaids[id]=true;state.latestOperations[id]=nil
-        if source then api.LogSync("Received current raid "..api.GetSyncRaidLabel(id).." from "..(SyncLabel(source) or "another officer")..".") end
+        if source then
+            local label=api.GetSyncRaidLabel(id)
+            api.LogSync("Received current raid "..(label or "data").." from "..(SyncLabel(source) or "another officer")..".")
+        end
         state.deletedSessions[id]=nil;state.raidInfo[id]=nil;prepared[id]=nil;jobs[id]=nil;state.aliasInputs[id]=nil
         ReindexAndQueue();Queue(id);if options.wake then options.wake() end
     end
@@ -1930,6 +1945,8 @@ function Replica.Create(options)
     end
     local syncActivityLabels={checking="Checking…",queued="Queued",sending="Sending…",receiving="Receiving…",
         applying="Applying…",transferring="Syncing…",retrying="Retrying…",waiting="Waiting for transfer",paused="Sync paused"}
+    local overallSyncLabels={checking="Checking for changes",syncing="Syncing…",paused="Sync paused",waiting="Waiting for officer",
+        interrupted="Sync interrupted",disabled="Sync off",error="Sync error! Send log"}
     function api.GetStatus(id)
         local transport=state.transport and state.transport.GetStatus and state.transport:GetStatus(id and Canonical(id)) or {}
         for _,peer in ipairs(transport.peers or {}) do
@@ -1996,9 +2013,14 @@ function Replica.Create(options)
         elseif not transport.phase and (catchingUp or (transport.pending or 0)>0) then syncStatus="Syncing…"
         elseif id and state.receivedRaids and state.receivedRaids[Canonical(id)] or not id and state.receivedSinceLoad then syncStatus="New data received. Please reload!"
         else syncStatus="Up to date" end
+        if not id and transport.overall then
+            local overallState=transport.overall.state
+            if overallState=="up-to-date" then syncStatus=state.receivedSinceLoad and "New data received. Please reload!" or "Up to date"
+            else syncStatus=overallSyncLabels[overallState] or syncStatus end
+        end
         if id and not api.IsRaidSyncEnabled(id) then syncStatus="Sync off" end
         return {syncStatus=syncStatus,dataRevision=state.revision,revision=state.revision+(transport.revision or 0),localOnly=transport.localOnly~=false,pending=transport.pending or 0,catchingUp=catchingUp or nil,
-            conflicts=conflicts,compatible=transport.compatible~=false,peers=type(transport.peers)=="table" and transport.peers or {},
+            conflicts=conflicts,compatible=transport.compatible~=false,peers=type(transport.peers)=="table" and transport.peers or {},overall=transport.overall,
             raidName=raidName,retryAvailable=transport.interrupted or waitingForSource or transport.lastError~=nil,lifecycle=lifecycle,lifecycleRevision=lifecycleRevision,
             endedBy=endedBy,savedAndEnded=savedAndEnded,recordingGap=recordingGap,csrWithheld=blocked and true or false,needsAttention=localFailure and true or false,message=message}
     end
