@@ -84,8 +84,14 @@ function Runtime.WantsGuildDirectory()
     end
     return false
 end
+function Runtime.GetPhysicalInstanceState()
+    if type(IsInInstance)~="function" then return false,"",false end
+    local inside,kind=IsInInstance()
+    return inside,kind,true
+end
 function Runtime.RequestHistoryAuthority()
-    if BootyLib.Runtime and BootyLib.Runtime.RefreshDirectory then BootyLib.Runtime.RefreshDirectory(true) end
+    local shared=BootyLib.Core.Runtime
+    if shared and shared.RefreshDirectory then shared.RefreshDirectory(true) end
 end
 function Runtime.OnGuildDirectoryUpdated()
     if not Raider.active then return end
@@ -464,10 +470,8 @@ local function Dispatch()
         if event=="RAID_ROSTER_UPDATE" and view and view.OnRosterUpdate then view:OnRosterUpdate() end
         if Raider.Modules.RaidSyncRuntime then
             if event=="RAID_ROSTER_UPDATE" then Raider.Modules.RaidSyncRuntime.OnRosterUpdate()
-            elseif event=="PLAYER_ENTERING_WORLD" then
-                Raider.Modules.RaidSyncRuntime.RefreshAuthority()
-                if Runtime.raidSync then Runtime.raidSync:Discover();Raider.Modules.RaidSyncRuntime.Wake() end
-            end
+            elseif event=="PLAYER_ENTERING_WORLD" then Raider.Modules.RaidSyncRuntime.OnWorldReady()
+            elseif event=="ZONE_CHANGED_NEW_AREA" then Raider.Modules.RaidSyncRuntime.OnWorldReady(true) end
         end
     end
 end
@@ -545,7 +549,7 @@ function Runtime.Initialize(host)
     Runtime.sessionController:RestoreActive();ArmRecordingPrompt()
     Runtime.worldContext=Raider.Modules.RaidSession.CreateWorldContextController({
         getAttendance=Raider.Database.GetRaidAttendance,getZone=function() return GetRealZoneText() or "" end,
-        getInstanceState=function() if type(IsInInstance)=="function" then return IsInInstance() end return false,"" end,
+        getInstanceState=Runtime.GetPhysicalInstanceState,
         hasSession=Raider.Services.RaidRes.HasSession,isSessionDraft=function() return Raider.raidSessionDraft end,
         isHistoricalLoaded=function() return Runtime.historicalLoaded end,
         isTestRaid=Runtime.IsTestRaid,isInRaid=Raider.Services.Raid.IsInRaid,

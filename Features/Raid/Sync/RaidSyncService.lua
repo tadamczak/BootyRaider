@@ -259,6 +259,7 @@ function Sync.New(options)
         if raidId then key=key..":"..raidId..":"..tostring(kind) end
         if not incompatible then
             self.lastError=reason;self.lastErrorRaids=PeerRaids(name);self.lastErrorGlobal=not name
+            self.lastFailurePeer=name
             owner.failureRaids=self.lastErrorRaids
         end
         self.revision=self.revision+1;self.statusDirty=true
@@ -573,7 +574,10 @@ function Sync.New(options)
                 if known and complete then
                     self.catchup[id]=nil;self.catchupTargets[id]=nil;self.statusDirty=true
                     self:TrackReceivedRaid(id,true)
-                    for _,peer in pairs(self.peers) do QueueCompletion(peer,id) end
+                    for _,peer in pairs(self.peers) do
+                        QueueCompletion(peer,id)
+                        if peer.receivedDuringRecovery==id then self:MarkRecoveryProgress(peer) end
+                    end
                     if self.importCounts and (self.importCounts[id] or 0)>4 then
                         for _,other in pairs(self.peers) do if other.connected and not other.unavailable and not other.blocked then
                             Dirty(other,id)
@@ -630,20 +634,99 @@ function Sync.New(options)
         end
     end
     local function Disconnect(peer,reason,reported)
-        if peer.connected then
+        local established=peer.connected and not (peer.recovery and peer.recovery.probing)
+        if established then
             for name,other in pairs(self.peers) do if name~=peer.name and other.connected and not other.blocked and not other.unavailable then
                 for id in pairs(peer.relayRaids or emptyValues) do other.dirtyRaids=other.dirtyRaids or {};other.dirtyRaids[id]=0;self.deltaAt=self.deltaAt or Now()+0.2 end
             end end
         end
-        if peer.connected and options.onDisconnected then options.onDisconnected(peer.name,reason,reported) end
+        if established and options.onDisconnected then options.onDisconnected(peer.name,reason,reported) end
         peer.connected=false
+    end
+    local function RecoveryOnline(peer)
+        if not Authority(peer.name) or not options.isOnline then return false end
+        if options.isOnline(peer.name) then return true end
+        local revision=options.presenceRevision and options.presenceRevision()
+        return revision~=nil and peer.presenceRevision==revision
+    end
+    local function RecoveryRunnable(peer,recovery)
+        if peer.blocked or not peer.unavailable or not RecoveryOnline(peer) then return false end
+        if recovery.checking then return true end
+        for id,direction in pairs(recovery.raids) do
+            if Allowed(id) and Runnable(Priority(id),id) then
+                if direction=="send" or self.catchup[id] then return true end
+                local state=self.journal.GetStateStatus and self.journal.GetStateStatus(self.db,id)
+                if state and not state.historyComplete then return true end
+            end
+        end
+        return false
+    end
+    function self:GetRecoveryWake()
+        if self.recoveryPeer or self.request or self.backgroundRequest then return end
+        local soonest,target
+        for _,peer in pairs(self.peers) do
+            local recovery=peer.recovery
+            if recovery and recovery.due and (not soonest or recovery.due<soonest)
+                and RecoveryRunnable(peer,recovery) then soonest=recovery.due;target=peer end
+        end
+        return soonest,target
+    end
+    function self:RunPeerRecovery(now)
+        local due,peer=self:GetRecoveryWake()
+        if not due or due>now or Count(self.outbox)>=Sync.limits.outbox or not Hello(peer.name) then return end
+        local recovery=peer.recovery
+        recovery.due=nil;peer.recoveryUsed=true;recovery.probing=true
+        self.recoveryPeer=peer.name
+        -- Use the previous authorized session provisionally to request its
+        -- inventory. An accepted reply or new HELLO proves reconnection.
+        peer.unavailable=nil;peer.offset=0;peer.inventory=nil
+        Request(peer,{type="summary-request",offset=0},1)
+        self.statusDirty=true
+    end
+    function self:MarkRecoveryProgress(peer)
+        if not peer then return end
+        peer.recoveryUsed=nil;peer.recoveryWorldUsed=nil;peer.receivedDuringRecovery=nil
+    end
+    function self:CompletePeerRecovery(peer)
+        local recovery=peer.recovery
+        if not recovery then return false end
+        if self.recoveryPeer==peer.name then self.recoveryPeer=nil end
+        peer.recovery=nil;peer.unavailable=nil;peer.interrupted=nil;peer.interruptedRaids=nil
+        peer.failureKey=nil
+        if self.lastFailurePeer==peer.name and (self.lastError=="source-timeout" or self.lastError=="transfer-timeout") then
+            self.lastError=nil;self.lastErrorMessage=nil
+        end
+        for id,direction in pairs(recovery.raids) do
+            if direction=="send" and Allowed(id) then Dirty(peer,id) end
+        end
+        self.statusDirty=true
+        if recovery.probing then
+            peer.connected=true
+            if options.onConnected then options.onConnected(peer.name) end
+        end
+        return recovery.probing==true
     end
     local function InterruptPeer(name,reason,stage,detail,raidId,kind)
         local peer=self.peers[name]
         if not peer then return end
         Failure(reason,name,stage,detail,raidId,kind)
         peer.interruptedRaids=peer.failureRaids
+        local recovery=peer.recovery or {raids={}}
+        for id in pairs(peer.failureRaids or emptyValues) do
+            if recovery.raids[id]==nil then
+                recovery.raids[id]=stage~="acknowledgement" and (stage=="request" or stage=="receive" or self.catchup[id]) and "receive" or "send"
+            end
+        end
+        if raidId and not recovery.raids[raidId] then recovery.raids[raidId]=stage=="acknowledgement" and "send" or "receive" end
+        if not next(recovery.raids) then recovery.checking=true end
+        if self.recoveryPeer==name then self.recoveryPeer=nil end
+        if stage=="offline" then recovery.online=false;recovery.due=nil
+        else
+            recovery.online=RecoveryOnline(peer)
+            if recovery.online and not peer.recoveryUsed then recovery.due=Now()+Sync.limits.timeout end
+        end
         ClearPeerWork(name);Disconnect(peer,reason,true)
+        recovery.probing=nil;peer.recovery=recovery
         peer.unavailable=true;peer.interrupted=reason;peer.needsSummary=nil;peer.summary=nil;peer.offset=0;peer.contactConfirmed=nil
     end
     local function RemovePeer(name,reason)
@@ -652,6 +735,7 @@ function Sync.New(options)
         if reason~="incompatible-peer" then Failure(reason,name) end
         if peer then Disconnect(peer,reason,true) end
         ClearPeerWork(name);self.peers[name]=nil
+        if self.recoveryPeer==name then self.recoveryPeer=nil end
         local receipts=self.receipts[name]
         for _,raid in pairs(receipts or emptyValues) do for _,ranges in pairs(raid) do self.receiptRanges=self.receiptRanges-Count(ranges) end end
         self.receipts[name]=nil
@@ -834,6 +918,7 @@ function Sync.New(options)
             else
                 self.stats.applied=self.stats.applied+1
                 self.importCounts=self.importCounts or {};self.importCounts[operation.raidId]=(self.importCounts[operation.raidId] or 0)+1
+                if peer.recoveryUsed and self.catchup[operation.raidId] then peer.receivedDuringRecovery=operation.raidId end
                 if reason=="conflict" then self.stats.conflicts=self.stats.conflicts+1 end
                 local source=self.stateSources and self.stateSources[operation.raidId]
                 if source and source.historyPending and self.journal.GetStateStatus(self.db,operation.raidId).historyComplete then
@@ -995,6 +1080,7 @@ function Sync.New(options)
             local progress=peer.advertised and peer.advertised[payload.raidId]
             if not progress or progress.generation~=payload.generation then return true,"stale-completion" end
             self:AcceptReceiveProgress(peer,payload)
+            if progress.confirmed>0 or progress.transferKind=="snapshot" then self:MarkRecoveryProgress(peer) end
             peer.advertised[payload.raidId]=nil;self.statusDirty=true
             if options.onRaidDelivered then options.onRaidDelivered(peer.name,payload.raidId,progress.confirmed,progress.lastOperationId) end
             return true
@@ -1124,6 +1210,7 @@ function Sync.New(options)
             peer.summary=payload.summary;peer.needsSummary=false;DropRequest(request)
             local observed,failure=ObserveInventory(peer,payload.summary,request.payload.offset)
             if not observed then return Reject(failure,peer.name) end
+            self:CompletePeerRecovery(peer)
             return true
         elseif kind=="operation" then
             return ApplyIncomingOperation(peer,payload,receiptId,receiptSession,request)
@@ -1267,7 +1354,7 @@ function Sync.New(options)
         return activities
     end
     local function PeerAvailable(name,peer,now,presenceRevision)
-        if not peer.connected or peer.blocked or peer.unavailable or not Authority(name) then return false end
+        if not peer.connected or peer.blocked or peer.unavailable or peer.recovery and peer.recovery.probing or not Authority(name) then return false end
         if options.isOnline then return options.isOnline(name) or presenceRevision~=nil and peer.presenceRevision==presenceRevision end
         return now-(peer.seen or 0)<=120
     end
@@ -1346,6 +1433,7 @@ function Sync.New(options)
                     if not options.isOnline then
                         expires=math.min(expires,(peer.seen or 0)+120.001)
                     end
+                elseif peer.recovery and peer.recovery.probing then work.checking=true
                 elseif peer.interrupted then interrupted=true end
             end
             activities=StatusActivities(nil,work)
@@ -1418,9 +1506,10 @@ function Sync.New(options)
                 or not options.isOnline and Now()-(peer.seen or 0)>120
             local authorized=Authority(name)
             local activity=activities[name]
-            local connecting=not raidId and not peer.connected and not peer.blocked and not peer.unavailable and not stale and authorized
-                and (activity~=nil or peer.needsSummary==true)
-            local fresh=peer.connected and not peer.blocked and not peer.unavailable and not stale and authorized
+            local reconnecting=peer.recovery and peer.recovery.probing
+            local connecting=not raidId and not peer.blocked and not peer.unavailable and not stale and authorized
+                and (reconnecting or not peer.connected and (activity~=nil or peer.needsSummary==true))
+            local fresh=peer.connected and not reconnecting and not peer.blocked and not peer.unavailable and not stale and authorized
             local receipts=self.receipts[name]
             local received=fresh and receipts and (raidId and receipts[raidId] and next(receipts[raidId])~=nil or not raidId and next(receipts)~=nil) and true or false
             local requestedRaidCount=0
@@ -1452,7 +1541,7 @@ function Sync.New(options)
             if connecting then connectingCount=connectingCount+1 end
             if received then confirmed=confirmed+1;table.insert(confirmedNames,name) end
             local failedHere=not raidId or peer.failureRaids and peer.failureRaids[raidId]
-            local interruptedHere=peer.interrupted and (not raidId or peer.interruptedRaids and peer.interruptedRaids[raidId])
+            local interruptedHere=not reconnecting and peer.interrupted and (not raidId or peer.interruptedRaids and peer.interruptedRaids[raidId])
             local blockedHere=peer.blocked and failedHere
             if interruptedHere then interrupted=true end
             if blockedHere then hasError=true end
@@ -1568,6 +1657,7 @@ function Sync.New(options)
         self.stateImport=nil;self.stateDelivery=nil;self.stateExports=nil;self.stateCache=nil;self.pendingApplications=nil;self.pendingBytes=0;self.stateCancels=nil;self.stateSources=nil
         self.syncRun=nil;self.overallCache=nil;self.overallWork=nil;self.overallPhase=nil
         self.lastOverallDirection=nil;self.lastOverallKind=nil;self.lastOverallPeer=nil
+        self.recoveryPeer=nil;self.pathAnnouncementAt=nil
         Status(reason or "disabled")
     end
     function self:RefreshRaidPolicy(changedId)
@@ -1649,7 +1739,11 @@ function Sync.New(options)
     function self:Discover()
         if not Ready() then return false end
         self.overallCache=nil
-        for _,peer in pairs(self.peers) do peer.failureKey=nil;peer.needsSummary=true;peer.offset=0;peer.cooldown=nil;peer.unavailable=nil;peer.blocked=nil;peer.interrupted=nil end
+        self.recoveryPeer=nil
+        for _,peer in pairs(self.peers) do
+            peer.failureKey=nil;peer.needsSummary=true;peer.offset=0;peer.cooldown=nil;peer.unavailable=nil;peer.blocked=nil;peer.interrupted=nil;peer.recovery=nil
+            self:MarkRecoveryProgress(peer)
+        end
         self.lastError=nil;self.lastErrorMessage=nil;self.statusDirty=true
         self.announce=true;self.discoveryRemaining=2;self.discoveryAt=Now()+3;return true
     end
@@ -1664,6 +1758,8 @@ function Sync.New(options)
             peer.failureKey=nil;peer.contactConfirmed=nil;peer.connected=false;peer.needsSummary=true
             peer.advertised=nil;peer.completionPending=nil;peer.inventory=nil;peer.liveSummaries=nil;peer.deltaCursors=nil;peer.urgentRanges=nil;peer.deltaSnapshots=nil;peer.dirtyRaids=nil;peer.redirty=nil;peer.historyActive=nil
             peer.receiveProgress=nil;peer.receiveProgressPacket=nil;peer.reportedReceiveProgress=nil
+            peer.recovery=nil
+            self:MarkRecoveryProgress(peer)
         end
         return self:Start()
     end
@@ -1728,13 +1824,16 @@ function Sync.New(options)
                 self.receipts[sender]=nil
                 peer.transferPlan=nil;peer.replayPlan=nil
             end
-            if peer.session~=fields[3] or peer.generation~=fields[7] or peer.unavailable or not peer.connected then peer.needsSummary=true;peer.offset=0;peer.inventory=nil end
+            if peer.session~=fields[3] or peer.generation~=fields[7] or peer.unavailable or not peer.connected then
+                peer.needsSummary=true;peer.offset=0;peer.inventory=nil;peer.deferredRaids=nil
+            end
             local returning=peer.unavailable or not peer.connected
             if returning then peer.failureKey=nil end
-            peer.deferredRaids=nil;peer.session=fields[3];peer.generation=fields[7];peer.seen=Now();peer.cooldown=nil;peer.unavailable=nil;peer.interrupted=nil
+            peer.session=fields[3];peer.generation=fields[7];peer.seen=Now();peer.cooldown=nil;peer.unavailable=nil;peer.interrupted=nil
             peer.presenceRevision=options.presenceRevision and options.presenceRevision() or nil
-            if self.lastError=="peer-session-changed" or self.lastError=="source-timeout" or self.lastError=="transfer-timeout" then self.lastError=nil;self.lastErrorMessage=nil end
-            if (connected or not peer.connected) and options.onConnected then options.onConnected(sender) end
+            if self.lastFailurePeer==sender and (self.lastError=="peer-session-changed" or self.lastError=="source-timeout" or self.lastError=="transfer-timeout") then self.lastError=nil;self.lastErrorMessage=nil end
+            local completedRecovery=self:CompletePeerRecovery(peer)
+            if not completedRecovery and (connected or not peer.connected) and options.onConnected then options.onConnected(sender) end
             peer.connected=true
             -- Suppress echo bursts only after addressed traffic proves the
             -- peer knows us. Retry the greeting if our first reply was lost.
@@ -1944,7 +2043,7 @@ function Sync.New(options)
         end
         if accepted and peer and string.sub(text,1,4)~="H~*~" then peer.contactConfirmed=true end
         if accepted and peer and options.presenceRevision then peer.presenceRevision=options.presenceRevision() end
-        if accepted and peer and not peer.connected then
+        if accepted and peer and not peer.connected and not (peer.recovery and peer.recovery.probing) then
             peer.connected=true
             if options.onConnected then options.onConnected(sender) end
         end
@@ -1956,12 +2055,40 @@ function Sync.New(options)
         for name,peer in pairs(self.peers) do
             local witnessed=options.presenceRevision and peer.presenceRevision==options.presenceRevision()
             local offline=options.isOnline and not options.isOnline(name) and not witnessed
-            if peer.connected and offline and PeerBusy(peer) then InterruptPeer(name,"source-timeout","offline")
+            if (peer.connected or peer.recovery and peer.recovery.probing) and offline and PeerBusy(peer) then InterruptPeer(name,"source-timeout","offline")
             elseif peer.connected and (offline or peer.unavailable or not Authority(name)) then
                 peer.connected=false;self.revision=self.revision+1;self.statusDirty=true
                 if options.onDisconnected then options.onDisconnected(name,peer.unavailable and "no response" or "offline") end
             end
+            local recovery=peer.recovery
+            if recovery and peer.unavailable then
+                local online=RecoveryOnline(peer)
+                if online and not recovery.online then
+                    recovery.due=Now()+1;self:MarkRecoveryProgress(peer);self.statusDirty=true
+                elseif not online then recovery.due=nil end
+                recovery.online=online
+            end
         end
+    end
+    function self:HasKnownPeer(name)
+        return self.peers[name]~=nil or self.incompatiblePeers[name]~=nil
+    end
+    function self:RefreshPeerPath()
+        if not Ready() then return false end
+        self:RefreshPresence()
+        for _,peer in pairs(self.peers) do
+            local recovery=peer.recovery
+            if recovery and peer.unavailable and not peer.recoveryWorldUsed and RecoveryOnline(peer) then
+                peer.recoveryWorldUsed=true;peer.recoveryUsed=nil;recovery.due=Now()+1
+                self.statusDirty=true
+            elseif peer.connected and not peer.blocked and RecoveryOnline(peer) then
+                -- The other officer may be the only endpoint that saw a
+                -- disconnect. An unchanged HELLO leaves healthy links alone.
+                self.pathAnnouncementAt=self.pathAnnouncementAt or Now()+0.5
+                if not recovery then self:MarkRecoveryProgress(peer) end
+            end
+        end
+        return true
     end
 
     local function RunnableDependency()
@@ -2078,6 +2205,7 @@ function Sync.New(options)
                     else
                         self.stats.stateSnapshots=(self.stats.stateSnapshots or 0)+1
                         self.catchupCandidates[importing.raidId]=true;self.statusDirty=true
+                        self:MarkRecoveryProgress(self.peers[importing.peer])
                         local source=self.stateSources and self.stateSources[importing.raidId]
                         if source and not self.journal.GetStateStatus(self.db,importing.raidId).historyComplete then source.historyPending=true end
                         options.onStateAvailable(importing.raidId,result.token,importing.peer)
@@ -2514,6 +2642,8 @@ function Sync.New(options)
             Hello();self.discoveryRemaining=self.discoveryRemaining-1
             self.discoveryAt=self.discoveryRemaining>0 and now+3 or nil
         end
+        if self.pathAnnouncementAt and now>=self.pathAnnouncementAt and Hello() then self.pathAnnouncementAt=nil end
+        self:RunPeerRecovery(now)
         for index,decode in ipairs(self.decodes) do
             if Runnable(decode.priority,decode.raidId) and self:DecodeReady(decode) then
                 local held=false
@@ -2642,7 +2772,7 @@ function Sync.New(options)
         if self.backgroundOutgoing and Runnable(self.backgroundOutgoing.priority,self.backgroundOutgoing.raidId) then return true end
         if self.backgroundEncoding and Runnable(self.backgroundEncoding.priority,self.backgroundEncoding.raidId) then return true end
         if self.backgroundRequest and Runnable(self.backgroundRequest.priority,self.backgroundRequest.payload.raidId) then return true end
-        if Count(self.controls)>0 or self.announce or self.discoveryAt or self.deltaAt then return true end
+        if Count(self.controls)>0 or self.announce or self.discoveryAt or self.pathAnnouncementAt or self.deltaAt or self:GetRecoveryWake() then return true end
         if self.request and Runnable(self.request.priority,self.request.payload.raidId) then return true end
         for _,transfer in pairs(self.incoming) do if Runnable(transfer.priority,transfer.raidId) then return true end end
         if self.outgoing and Runnable(self.outgoing.priority,self.outgoing.raidId) then return true end
@@ -2720,6 +2850,9 @@ function Sync.New(options)
         for _,entry in ipairs(self.exports) do if Runnable(entry.priority,entry.raidId or entry.operation and entry.operation.raidId) and Count(self.outbox)<Sync.limits.outbox then return now end end
         if not self.outgoing then for _,entry in ipairs(self.outbox) do if Runnable(entry.priority,entry.raidId or entry.payload and (entry.payload.raidId or entry.payload.operation and entry.payload.operation.raidId)) then return now end end end
         local wake=self.discoveryAt
+        if self.pathAnnouncementAt and (not wake or self.pathAnnouncementAt<wake) then wake=self.pathAnnouncementAt end
+        local recover=self:GetRecoveryWake()
+        if recover and (not wake or recover<wake) then wake=recover end
         local importing,source=AwaitingStatePage()
         if importing and not self.request then
             local deadline=not importing.leader or importing.leader==self.actor or importing.repair and now or (importing.activity or now)+Sync.limits.timeout

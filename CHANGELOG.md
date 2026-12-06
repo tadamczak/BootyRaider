@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2-dev.10 — 2026-12-06
+
+- Resume interrupted synchronization when an officer returns after a reload or an instance transition.
+
 ## 2.0.2-dev.9 — 2026-12-06
 
 - Show the transfer phase and raid count separately on a taller sync progress bar.

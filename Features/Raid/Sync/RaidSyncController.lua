@@ -4,7 +4,7 @@ Raider.Modules.RaidSyncRuntime=SyncRuntime
 local runtime,nextWake,changed,statusChanged,registered,rosterAt,rosterRetry,lastRosterFailure
 local statusRefreshAt
 local lootRefresh,lootRefreshAt={},nil
-local onlineOfficers
+local onlineOfficers,worldReadyPending,worldInstance
 local transferStarts,transferStartCount,transferOrder={},0,0
 local transferLogLimit=100
 
@@ -223,6 +223,23 @@ function SyncRuntime.OnRosterUpdate()
     elseif not rosterRetry then rosterAt=nil end
     SyncRuntime.Wake()
 end
+function SyncRuntime.OnWorldReady(areaChanged)
+    if not runtime or not runtime.replica or not SyncRuntime.WantsDirectory() then return false end
+    local instance
+    local inside,kind,hasInstanceState=runtime.GetPhysicalInstanceState()
+    if hasInstanceState then
+        instance=inside and inside~=0 and (kind or true) or false
+    end
+    -- Outdoor zone changes are frequent. The world event also covers clients
+    -- without an instance API and lets a reload resume durable work.
+    if areaChanged and (worldInstance==nil or instance==nil or instance==worldInstance) then return true end
+    worldInstance=instance;worldReadyPending=true
+    local ok,reason=SyncRuntime.RefreshAuthority()
+    if not ok and (reason=="directory-not-ready" or reason=="guild-scope-unavailable") then
+        runtime.RequestHistoryAuthority()
+    end
+    return ok,reason
+end
 function SyncRuntime.Wake()
     if runtime and runtime.events and Raider.active and HasWork() then nextWake=nil;runtime.events:SetScript("OnUpdate",Update) end
 end
@@ -285,7 +302,7 @@ function SyncRuntime.RefreshAuthority()
     local scope=Scope()
     if not Raider.active or type(SendAddonMessage)~="function" or Raider.Database.GetSetting("raidSyncEnabled")==false then
         if runtime.raidSync then runtime.raidSync:Stop("officer-authority-or-messaging-unavailable") end
-        ForgetTransfers();SyncRuntime.Wake();return false
+        worldReadyPending=nil;ForgetTransfers();SyncRuntime.Wake();return false
     end
     if runtime.raidSync and runtime.raidSync.scope~=scope then
         runtime.raidSync:Stop("guild-scope-changed");runtime.raidSync=nil;onlineOfficers=nil;ForgetTransfers()
@@ -297,7 +314,7 @@ function SyncRuntime.RefreshAuthority()
     end
     if not LocalAuthority() then
         if runtime.raidSync then runtime.raidSync:Stop("officer-authority-or-messaging-unavailable") end
-        ForgetTransfers();SyncRuntime.Wake();return false
+        worldReadyPending=nil;ForgetTransfers();SyncRuntime.Wake();return false
     end
     if not runtime.raidSync then
         runtime.raidSync=Raider.Services.RaidSync.Create({db=Raider.Database.Ensure(),journal=Raider.Services.RaidJournal,
@@ -357,16 +374,21 @@ function SyncRuntime.RefreshAuthority()
     end
     local ok,reason=runtime.raidSync:Start()
     if not ok then SyncRuntime.Wake();return false,reason end
-    runtime.raidSync:RefreshPresence()
+    local transport=runtime.raidSync
+    transport:RefreshPresence()
     local names={};local added=false;local snapshot=BootyLib.GuildDirectory.GetSnapshot()
     for _,member in ipairs(snapshot and snapshot.members or {}) do
         if member.online~=false and member.name~=UnitName("player") and Authority(member.name,scope) then
             names[member.name]=true
-            if not onlineOfficers or not onlineOfficers[member.name] then added=true end
+            if (not onlineOfficers or not onlineOfficers[member.name]) and not transport:HasKnownPeer(member.name) then added=true end
         end
     end
     onlineOfficers=names
-    if ok and added then runtime.raidSync:Discover() end
+    if added then transport:Discover() end
+    if worldReadyPending then
+        worldReadyPending=nil
+        transport:RefreshSchedulingPolicy();transport:RefreshPeerPath()
+    end
     SyncRuntime.Wake();return ok,reason
 end
 function SyncRuntime.Receive(prefix,text,channel,sender)
@@ -384,7 +406,7 @@ function SyncRuntime.Stop()
         runtime.events:SetScript("OnUpdate",nil)
         if registered then runtime.events:UnregisterEvent("CHAT_MSG_ADDON");runtime.events:UnregisterEvent("PLAYER_REGEN_ENABLED") end
     end
-    onlineOfficers=nil;registered=nil;nextWake=nil;rosterAt=nil;rosterRetry=nil;changed=nil;statusChanged=nil;statusRefreshAt=nil;maintenanceArmed=false;lastRosterFailure=nil
+    onlineOfficers=nil;worldReadyPending=nil;worldInstance=nil;registered=nil;nextWake=nil;rosterAt=nil;rosterRetry=nil;changed=nil;statusChanged=nil;statusRefreshAt=nil;maintenanceArmed=false;lastRosterFailure=nil
     lootRefresh={};lootRefreshAt=nil
     maintenanceJob=nil;maintenanceSeed=nil;maintenanceCursor=nil
     maintenance={};waitingConfirmation={};compactedAt={};ForgetTransfers()
