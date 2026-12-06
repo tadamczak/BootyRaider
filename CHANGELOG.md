@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2-dev.5 — 2026-12-06
+
+- Add minimize and dismiss controls to the recording warning and align Start Recording to the right.
+
 ## 2.0.2-dev.4 — 2026-12-06
 
 - Keep the raid roster visible when guild ranks become available after forming the raid.

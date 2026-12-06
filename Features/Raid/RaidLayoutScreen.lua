@@ -8,7 +8,7 @@ local Loot = Raider.Modules.RaidLoot
 local SoftReserve = Raider.Modules.SoftReserve
 local UI = Raider.UI.ComponentsAPI
 
-function RaidManagement.CreateSideWarning(page, refreshOnDismiss)
+function RaidManagement.CreateSideWarning(page, refreshOnDismiss, dismissText)
     local warning = UI.CreateControl(nil, page)
     warning:SetHeight(58)
     warning:EnableMouse(true)
@@ -52,7 +52,7 @@ function RaidManagement.CreateSideWarning(page, refreshOnDismiss)
             warning:Hide()
             refreshOnDismiss()
         end)
-        UI.AttachTooltip(header.close, "Dismiss warning", "Hide this warning until its data is refreshed.")
+        UI.AttachTooltip(header.close, "Dismiss warning", dismissText or "Hide this warning until its data is refreshed.")
     end
 
     warning.text = UI.CreateLabel(warning, nil, "OVERLAY", "GameFontHighlightSmall")
@@ -67,8 +67,8 @@ function RaidManagement.CreateSideWarning(page, refreshOnDismiss)
     return warning
 end
 
-local function CreateRecordingWarning(page)
-    local warning = RaidManagement.CreateSideWarning(page)
+local function CreateRecordingWarning(page, refresh)
+    local warning = RaidManagement.CreateSideWarning(page, refresh, "Hide this warning until recording stops again or you rejoin the session.")
     warning:SetHeight(88)
     warning.text:ClearAllPoints()
     warning.text:SetPoint("TOPLEFT", warning, "TOPLEFT", 15, -36)
@@ -76,7 +76,7 @@ local function CreateRecordingWarning(page)
     warning.text:SetJustifyH("LEFT")
     warning.text:SetText("This raid is not being recorded.")
     warning.start = UI.CreateButton(warning, nil, "Start Recording", 128, 22)
-    warning.start:SetPoint("BOTTOMLEFT", warning, "BOTTOMLEFT", 12, 8)
+    warning.start:SetPoint("BOTTOMRIGHT", warning, "BOTTOMRIGHT", -12, 8)
     UI.SetClassicButtonVariant(warning.start, "red")
     UI.SetClassicButtonIcon(warning.start, "start", 12)
     UI.AttachTooltip(warning.start, "Start Recording", function()
@@ -84,6 +84,18 @@ local function CreateRecordingWarning(page)
         return "Join an in-game raid to record this session."
     end)
     return warning
+end
+
+local function UpdateRecordingWarning(warning, attendance)
+    local id = attendance and (attendance.syncRaidId or attendance.snapshotId)
+    local startedAt = attendance and attendance.sessionStartedAt
+    if warning.raidId ~= id or warning.raidStartedAt ~= startedAt then
+        warning.raidId, warning.raidStartedAt = id, startedAt
+        warning.userDismissed, warning.userMinimized, warning.forceExpanded = nil, nil, nil
+    end
+    if not attendance or warning.userDismissed then warning:Hide(); return end
+    UI.SetButtonEnabled(warning.start, Raider.Services.Raid.IsInRaid())
+    warning:Show()
 end
 
 function RaidManagement.HideRaidWarnings(page)
@@ -95,6 +107,19 @@ local function LayoutRaidWarnings(page, lootMasterMode, issues)
     local warning = page.recordingWarning
     local offset = 0
     if warning and warning:IsShown() then
+        local minimized = warning.userMinimized == true
+        if warning.docked ~= minimized then
+            warning.docked = minimized
+            local header = warning.classicHeader
+            UI.SetWindowButtonAction(header.minimize, minimized and "maximize" or "minimize")
+            header.title:SetText(minimized and "Not Recording" or "Warning")
+            warning:SetHeight(minimized and 30 or 88)
+            if minimized then
+                warning.text:Hide(); warning.start:Hide(); header.divider:Hide()
+            else
+                warning.text:Show(); warning.start:Show(); header.divider:Show()
+            end
+        end
         local width = math.min(250, math.max(210, math.floor(Roster.GetPageSpan(page) * 0.30)))
         local top = -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0)
         warning:ClearAllPoints()
@@ -431,7 +456,7 @@ function RaidManagement.MountList(page, chrome, options)
     })
     Roster.List.CreateListHeaders(page, options.onSort)
     SoftReserve.CreateSoftReserveWarnings(page, options.clearUnmatchedSoftReserves, options.refresh, options.getData, RaidManagement.CreateSideWarning)
-    page.recordingWarning = CreateRecordingWarning(page)
+    page.recordingWarning = CreateRecordingWarning(page, options.refresh)
     SoftReserve.CreateSoftReserveFixDialog(page, options.applySoftReserveAssignments, options.refresh)
     local pendingSoftReserveRemoval = nil
     StaticPopupDialogs["BOOTY_RAIDER_REMOVE_MEMBER_SR"] = {
@@ -579,7 +604,7 @@ end
 function RaidManagement.ClearSessionHeader(page)
     SoftReserve.ResetIssueAttention(page)
     page.refreshControls.trackingStatus:Hide()
-    page.recordingWarning:Hide()
+    UpdateRecordingWarning(page.recordingWarning)
     page.classicRaidName:Hide(); page.classicRaidName.bootyRaidName = nil; page.classicMeta:Hide(); page.classicMeta.bootyRaidId = nil; page.classicSaved:Hide(); page.classicIssues:Hide(); page.classicSummary:Hide()
     page.refreshControls.title:SetText("Raid"); if BootyRaiderDB and BootyRaiderDB.raidHideSectionHeader then page.refreshControls.title:Hide() else page.refreshControls.title:Show() end
 end
@@ -773,12 +798,12 @@ function RaidManagement.ShowReadyState(page, lootMasterMode)
     else
         controls.trackingStatus:Hide()
     end
-    local attendance = page.listRenderer.getData()
-    if status and status ~= "recording" and Raider.raidSessionDraft and attendance and not attendance.syncEnded then
-        UI.SetButtonEnabled(page.recordingWarning.start, Raider.Services.Raid.IsInRaid())
-        page.recordingWarning:Show()
-    else
+    if lootMasterMode then
         page.recordingWarning:Hide()
+    else
+        local attendance = page.listRenderer.getData()
+        local showWarning = status and status ~= "recording" and Raider.raidSessionDraft and attendance and not attendance.syncEnded
+        UpdateRecordingWarning(page.recordingWarning, showWarning and attendance or nil)
     end
     controls.testRaid:Hide()
     Session.HideRaidHistoryControls(controls)

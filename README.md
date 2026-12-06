@@ -48,6 +48,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - **New Raid** starts a session, including before you join a group.
 - New raids record roster changes and loot once the raid group is ready. The header shows **Recording** or **Not Recording**.
 - Use **Session → Resume recording** or **Start Recording** in the warning to refresh the roster and record with your current group.
+- Minimize the recording warning to keep its header, or close it for the current pause.
 - Reloading or rejoining an active raid offers **Resume recording** once the raid group is ready.
 - **Save Raid** saves while recording continues. Choose **Reload now** to write the save to disk and recover the same session after reload.
 - **Leave Session** closes the session on your character. Rejoin it to resume recording.
