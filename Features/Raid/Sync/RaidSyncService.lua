@@ -1295,8 +1295,13 @@ function Sync.New(options)
             local acknowledged=tonumber(fields[5])
             if Count(fields)~=5 or not outgoing or (outgoing.ackPeer or outgoing.target)~=sender or fields[3]~=self.session or fields[4]~=outgoing.id
                 or not Integer(acknowledged,outgoing.total) then return false,"stale-ack" end
-            if acknowledged>(outgoing.audience and outgoing.everSent or outgoing.sent) then return Reject("invalid-ack",sender) end
-            if acknowledged>outgoing.ack then outgoing.ack=acknowledged;outgoing.activity=Now();outgoing.attempts=0 end
+            -- A retry can rewind the send cursor before a valid ACK arrives.
+            if acknowledged>(outgoing.everSent or 0) then return Reject("invalid-ack",sender) end
+            if acknowledged>outgoing.ack then
+                outgoing.ack=acknowledged
+                if outgoing.sent<acknowledged then outgoing.sent=acknowledged end
+                outgoing.activity=Now();outgoing.attempts=0
+            end
             if outgoing.ack==outgoing.total then
                 if self.outgoing==outgoing then self.outgoing=nil else self.backgroundOutgoing=nil end
             end
