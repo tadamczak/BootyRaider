@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1 — 2026-12-06
+
+- Use the BootyLib 0.2.0 component API for raid windows and artwork.
+- Keep raid workflows and saved data compatible with the previous release.
+- Accept a delayed sync receipt after retrying a transfer.
+
 ## 2.0.1-dev.8 — 2026-12-06
 
 - Accept delayed synchronization acknowledgements after a retry without resending confirmed data.
@@ -31,6 +37,14 @@
 ## 2.0.1-dev.1 — 2026-12-05
 
 - Share raid panels, dialogs, menu rows and loot window controls with BootyLib.
+
+## 2.0.0 — 2026-12-04
+
+- Prioritize live raid sync and compact settled history after seven days while preserving saved raids, loot, SR and CSR.
+- Save during live recording and recover sessions and snapshots after reload.
+- Apply item-specific rights and explicit exceptions to named SR roll invitations and rerolls.
+- Configure CSR rank points and expiry. Import SR and see cached item icons on stock clients.
+- Update all syncing officers together and back up your SavedVariables before upgrading.
 
 ## 2.0.0-dev.4 — 2026-12-04
 
