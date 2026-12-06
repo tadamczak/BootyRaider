@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1-dev.7 — 2026-12-06
+
+- Use shared BootyLib texture controls throughout the raid UI. Requires BootyLib 0.2.0-dev.6 or later.
+
 ## 2.0.1-dev.6 — 2026-12-05
 
 - Organize raid and CSR source by feature and group the shared raid record services.

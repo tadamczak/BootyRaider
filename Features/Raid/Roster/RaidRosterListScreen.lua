@@ -119,9 +119,9 @@ function List.CreateListRow(parent, index, controller)
     row.name = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
     row.name:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0); row.name:SetWidth(148); row.name:SetHeight(20); row.name:SetJustifyH("LEFT")
     row.crown = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "OVERLAY")
-    row.crown:SetWidth(14); row.crown:SetHeight(14); row.crown:SetPoint("LEFT", row, "LEFT", 1, 0); row.crown:SetTexture("Interface\\GroupFrame\\UI-Group-LeaderIcon"); row.crown:Hide()
+    row.crown:SetWidth(14); row.crown:SetHeight(14); row.crown:SetPoint("LEFT", row, "LEFT", 1, 0); Raider.UI.ComponentsAPI.SetTextureSource(row.crown, "Interface\\GroupFrame\\UI-Group-LeaderIcon"); row.crown:Hide()
     row.lootMasterIcon = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "OVERLAY")
-    row.lootMasterIcon:SetWidth(13); row.lootMasterIcon:SetHeight(13); row.lootMasterIcon:SetPoint("RIGHT", row, "RIGHT", -3, 0); row.lootMasterIcon:SetTexture("Interface\\GroupFrame\\UI-Group-MasterLooter"); row.lootMasterIcon:Hide()
+    row.lootMasterIcon:SetWidth(13); row.lootMasterIcon:SetHeight(13); row.lootMasterIcon:SetPoint("RIGHT", row, "RIGHT", -3, 0); Raider.UI.ComponentsAPI.SetTextureSource(row.lootMasterIcon, "Interface\\GroupFrame\\UI-Group-MasterLooter"); row.lootMasterIcon:Hide()
     AddRaidCell(parent, row, "level", 0, 45, true)
     AddRaidCell(parent, row, "status", 0, 62, true)
     AddRaidCell(parent, row, "group", 172, 70, false)
@@ -183,7 +183,7 @@ function List.CreateListRow(parent, index, controller)
     for lootIndex = 1, 25 do
         local lootRow = {}
         lootRow.hit = Raider.UI.ComponentsAPI.CreateControl(nil, row.lootPanel); lootRow.hit:SetHeight(22)
-        local highlight = Raider.UI.ComponentsAPI.CreateTexture(lootRow.hit, nil, "HIGHLIGHT"); highlight:SetAllPoints(lootRow.hit); highlight:SetTexture(1, 0.72, 0.12, 0.14)
+        local highlight = Raider.UI.ComponentsAPI.CreateTexture(lootRow.hit, nil, "HIGHLIGHT"); highlight:SetAllPoints(lootRow.hit); Raider.UI.ComponentsAPI.SetTextureFill(highlight, 1, 0.72, 0.12, 0.14)
         lootRow.icon = Raider.UI.ComponentsAPI.CreateTexture(lootRow.hit, nil, "ARTWORK")
         lootRow.icon:SetPoint("LEFT", lootRow.hit, "LEFT", 2, 0); lootRow.icon:SetWidth(20); lootRow.icon:SetHeight(20)
         lootRow.name = Raider.UI.ComponentsAPI.CreateLabel(lootRow.hit, nil, "OVERLAY", "GameFontHighlightSmall")
@@ -749,7 +749,7 @@ function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex,
     local memberRank = page.currentRaidRoles and (page.currentRaidRoles[string.lower(member.name or "")] or 0) or tonumber(member.raidRank) or 0
     local showRole = not member.leftAt and not lootMasterMode and BootyRaiderDB.raidListShowRoleIcon and memberRank > 0
     if showRole then
-        row.crown:SetTexture(memberRank == 2 and "Interface\\GroupFrame\\UI-Group-LeaderIcon" or "Interface\\GroupFrame\\UI-Group-AssistantIcon")
+        Raider.UI.ComponentsAPI.SetTextureSource(row.crown, memberRank == 2 and "Interface\\GroupFrame\\UI-Group-LeaderIcon" or "Interface\\GroupFrame\\UI-Group-AssistantIcon")
         row.crown:SetAlpha(1); row.crown:Show()
     else
         row.crown:Hide()
@@ -775,7 +775,7 @@ function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex,
     row.sr:SetText(itemId and (row.srHit.labelPrefix .. (numericId and Raider.UI.ComponentsAPI.GetItemLabel(numericId) or itemId)) or member.srOptOut and "No Soft Reserve" or "")
     row.srHit.itemId, row.srHit.itemName = numericId, itemId and Raider.Services.ItemReference.Name(itemId)
     local srTexture = numericId and BootyLib.Core.Compatibility.ItemIcon(numericId) or nil
-    if srTexture then row.srIcon:SetTexture(srTexture); row.srIcon:Show() else row.srIcon:Hide() end
+    if srTexture then Raider.UI.ComponentsAPI.SetTextureSource(row.srIcon, srTexture); row.srIcon:Show() else row.srIcon:Hide() end
     if itemId and not lootMasterMode then row.srDelete:Show() else row.srDelete:Hide() end
     if not itemId and not lootMasterMode then row.srAdd:Show() else row.srAdd:Hide() end
     if itemId and not lootMasterMode then row.srEdit:Show() else row.srEdit:Hide() end
@@ -847,7 +847,7 @@ function List.ExpandListRow(row, member, lootMasterMode, requestedHeight)
             if itemId and type(GetItemIcon) == "function" then refreshedTexture = GetItemIcon(itemId) or refreshedTexture end
             if realName and realName~=item.name then item.name=realName;Raider.Services.Raid.LootDisplayChanged(member.loot,item) end
             if realLink then item.link = realLink end; if refreshedTexture then item.icon = refreshedTexture end
-            lootRow.icon:SetTexture(item.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+            Raider.UI.ComponentsAPI.SetTextureSource(lootRow.icon, item.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
             lootRow.name:SetText((itemId and Raider.UI.ComponentsAPI.GetItemLabel(itemId) or (item.name or "Unknown item")) .. ((tonumber(item.count) or 1) > 1 and (" x " .. item.count) or ""))
             lootRow.hit.itemId = itemId; lootRow.hit.itemName = item.name; lootRow.hit.itemLink = item.link; lootRow.hit.itemCount = item.count; lootRow.hit.rollHistory = item.rollHistory; lootRow.hit.labelSuffix = (tonumber(item.count) or 1) > 1 and (" x " .. item.count) or ""; lootRow.hit:Show(); lootRow.icon:Show(); lootRow.name:Show()
         else

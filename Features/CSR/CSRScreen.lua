@@ -458,7 +458,7 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         row.itemId = itemId; row.iconRegion:ClearAllPoints(); row.iconRegion:SetPoint("TOPLEFT", owner, "TOPLEFT", x, -2)
         row.itemHit.itemId, row.itemHit.iconRegion = tonumber(itemId), row.iconRegion
         row.itemHit.itemName = type(itemId) == "string" and itemId or nil
-        row.iconRegion:SetTexture(tonumber(itemId) and BootyLib.Core.Compatibility.ItemIcon(itemId) or "Interface\\Icons\\INV_Misc_QuestionMark")
+        UI.SetTextureSource(row.iconRegion, tonumber(itemId) and BootyLib.Core.Compatibility.ItemIcon(itemId) or "Interface\\Icons\\INV_Misc_QuestionMark")
         row.iconRegion:Show(); row.itemHit:Show()
     end
     local function PlayerColor(label, class)

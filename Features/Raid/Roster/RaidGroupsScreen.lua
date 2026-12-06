@@ -136,8 +136,7 @@ function Groups.ApplyGroupTileAppearance(panel, header, height, settings)
     if settings.raidGroupEmptySlotTexture == "game" then
         if not panel.stockSlots then
             panel.stockSlots = UI.CreateTexture(panel, nil, "BACKGROUND")
-            panel.stockSlots:SetTexture(groupOutlineArtwork.path)
-            panel.stockSlots:SetTexCoord(unpack(groupOutlineArtwork.coords))
+            UI.SetTextureSource(panel.stockSlots, groupOutlineArtwork.path, unpack(groupOutlineArtwork.coords))
         end
         panel.stockSlots:ClearAllPoints()
         panel.stockSlots:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -height)
@@ -153,7 +152,7 @@ function Groups.ApplyGroupTileAppearance(panel, header, height, settings)
             UI.SetProjectButtonOutline(panel, settings.raidGroupShowBorder, settings.raidGroupBorderSize, border, height, panel.outlineLevel)
         end
     end
-    panel.headerBackground:SetTexture(background[1], background[2], background[3], 1)
+    UI.SetTextureFill(panel.headerBackground, background[1], background[2], background[3], 1)
     panel.headerBackground:SetAlpha(1 - (settings.raidGroupHeaderTransparency or 0) / 100)
     local inset = 0
     panel.headerBackground:ClearAllPoints()
@@ -371,7 +370,7 @@ local function OnGroupSlotMouseDown()
     r, g, b = this.level:GetTextColor(); ghost.level:SetTextColor(r, g, b)
     r, g, b = this.class:GetTextColor(); ghost.class:SetTextColor(r, g, b)
     local hasRole, hasLootMaster = this.crown:IsVisible(), this.lootMasterIcon:IsVisible()
-    if hasRole then ghost.crown:SetTexture(this.crown:GetTexture()); ghost.crown:Show() else ghost.crown:Hide() end
+    if hasRole then Raider.UI.ComponentsAPI.SetTextureSource(ghost.crown, (this.crown:GetTexture())); ghost.crown:Show() else ghost.crown:Hide() end
     ghost.crown:ClearAllPoints(); ghost.crown:SetPoint("LEFT", ghost, "LEFT", 5, 0)
     ghost.lootMasterIcon:ClearAllPoints(); ghost.lootMasterIcon:SetPoint("LEFT", ghost, "LEFT", hasRole and 23 or 5, 0)
     if hasLootMaster then ghost.lootMasterIcon:Show() else ghost.lootMasterIcon:Hide() end
@@ -684,9 +683,9 @@ function Groups.RefreshGroupView(page)
             showRoleIcon, showLootMasterIcon = columns.showRoleIcon, columns.showLootIcon
             showLevel, showClass = columns.levelWidth > 0, columns.classWidth > 0
             if showRoleIcon and (tonumber(raidRank) or 0) == 2 then
-                slot.crown:SetTexture("Interface\\GroupFrame\\UI-Group-LeaderIcon"); slot.crown:Show()
+                Raider.UI.ComponentsAPI.SetTextureSource(slot.crown, "Interface\\GroupFrame\\UI-Group-LeaderIcon"); slot.crown:Show()
             elseif showRoleIcon and (tonumber(raidRank) or 0) == 1 then
-                slot.crown:SetTexture("Interface\\GroupFrame\\UI-Group-AssistantIcon"); slot.crown:Show()
+                Raider.UI.ComponentsAPI.SetTextureSource(slot.crown, "Interface\\GroupFrame\\UI-Group-AssistantIcon"); slot.crown:Show()
             else
                 slot.crown:Hide()
             end
@@ -731,15 +730,15 @@ function Groups.CreateDragGhost(page)
     ghost:SetWidth(300); ghost:SetHeight(20); ghost:EnableMouse(false)
     Raider.UI.ComponentsAPI.ApplyInsetSurface(ghost, "dragPreview")
     ghost.topEdge = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "BORDER")
-    ghost.topEdge:SetPoint("TOPLEFT", ghost, "TOPLEFT", 3, -2); ghost.topEdge:SetPoint("TOPRIGHT", ghost, "TOPRIGHT", -3, -2); ghost.topEdge:SetHeight(1); ghost.topEdge:SetTexture(0.42, 0.42, 0.42, 0.8)
+    ghost.topEdge:SetPoint("TOPLEFT", ghost, "TOPLEFT", 3, -2); ghost.topEdge:SetPoint("TOPRIGHT", ghost, "TOPRIGHT", -3, -2); ghost.topEdge:SetHeight(1); Raider.UI.ComponentsAPI.SetTextureFill(ghost.topEdge, 0.42, 0.42, 0.42, 0.8)
     ghost.bottomEdge = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "BORDER")
-    ghost.bottomEdge:SetPoint("BOTTOMLEFT", ghost, "BOTTOMLEFT", 3, 2); ghost.bottomEdge:SetPoint("BOTTOMRIGHT", ghost, "BOTTOMRIGHT", -3, 2); ghost.bottomEdge:SetHeight(1); ghost.bottomEdge:SetTexture(0, 0, 0, 1)
+    ghost.bottomEdge:SetPoint("BOTTOMLEFT", ghost, "BOTTOMLEFT", 3, 2); ghost.bottomEdge:SetPoint("BOTTOMRIGHT", ghost, "BOTTOMRIGHT", -3, 2); ghost.bottomEdge:SetHeight(1); Raider.UI.ComponentsAPI.SetTextureFill(ghost.bottomEdge, 0, 0, 0, 1)
     ghost.name = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
     ghost.name:SetPoint("LEFT", ghost, "LEFT", 6, 0); ghost.name:SetJustifyH("LEFT")
     ghost.crown = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "OVERLAY")
     ghost.crown:SetPoint("LEFT", ghost, "LEFT", 5, 0); ghost.crown:SetWidth(13); ghost.crown:SetHeight(13); ghost.crown:Hide()
     ghost.lootMasterIcon = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "OVERLAY")
-    ghost.lootMasterIcon:SetPoint("LEFT", ghost, "LEFT", 5, 0); ghost.lootMasterIcon:SetWidth(13); ghost.lootMasterIcon:SetHeight(13); ghost.lootMasterIcon:SetTexture("Interface\\GroupFrame\\UI-Group-MasterLooter"); ghost.lootMasterIcon:Hide()
+    ghost.lootMasterIcon:SetPoint("LEFT", ghost, "LEFT", 5, 0); ghost.lootMasterIcon:SetWidth(13); ghost.lootMasterIcon:SetHeight(13); Raider.UI.ComponentsAPI.SetTextureSource(ghost.lootMasterIcon, "Interface\\GroupFrame\\UI-Group-MasterLooter"); ghost.lootMasterIcon:Hide()
     ghost.level = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
     ghost.level:SetPoint("RIGHT", ghost, "RIGHT", -76, 0); ghost.level:SetJustifyH("RIGHT")
     ghost.class = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
@@ -780,11 +779,11 @@ function Groups.CreateGroupGrid(page)
             local slot = Raider.UI.ComponentsAPI.CreateControl(nil, page.groupCanvas)
             slot:SetHeight(18)
             Raider.UI.ComponentsAPI.ApplyInsetSurface(slot, "slot")
-            slot.topEdge = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "BORDER"); slot.topEdge:SetPoint("TOPLEFT", slot, "TOPLEFT", 3, -2); slot.topEdge:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -3, -2); slot.topEdge:SetHeight(1); slot.topEdge:SetTexture(0.42, 0.42, 0.42, 0.8)
-            slot.bottomEdge = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "BORDER"); slot.bottomEdge:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 3, 2); slot.bottomEdge:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -3, 2); slot.bottomEdge:SetHeight(1); slot.bottomEdge:SetTexture(0, 0, 0, 1)
+            slot.topEdge = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "BORDER"); slot.topEdge:SetPoint("TOPLEFT", slot, "TOPLEFT", 3, -2); slot.topEdge:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -3, -2); slot.topEdge:SetHeight(1); Raider.UI.ComponentsAPI.SetTextureFill(slot.topEdge, 0.42, 0.42, 0.42, 0.8)
+            slot.bottomEdge = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "BORDER"); slot.bottomEdge:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 3, 2); slot.bottomEdge:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -3, 2); slot.bottomEdge:SetHeight(1); Raider.UI.ComponentsAPI.SetTextureFill(slot.bottomEdge, 0, 0, 0, 1)
             slot.name = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.name:SetPoint("LEFT", slot, "LEFT", 6, 0); slot.name:SetJustifyH("LEFT")
             slot.crown = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "OVERLAY"); slot.crown:SetPoint("LEFT", slot, "LEFT", 5, 0); slot.crown:SetWidth(13); slot.crown:SetHeight(13); slot.crown:Hide()
-            slot.lootMasterIcon = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "OVERLAY"); slot.lootMasterIcon:SetPoint("RIGHT", slot, "RIGHT", -4, 0); slot.lootMasterIcon:SetWidth(13); slot.lootMasterIcon:SetHeight(13); slot.lootMasterIcon:SetTexture("Interface\\GroupFrame\\UI-Group-MasterLooter"); slot.lootMasterIcon:Hide()
+            slot.lootMasterIcon = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "OVERLAY"); slot.lootMasterIcon:SetPoint("RIGHT", slot, "RIGHT", -4, 0); slot.lootMasterIcon:SetWidth(13); slot.lootMasterIcon:SetHeight(13); Raider.UI.ComponentsAPI.SetTextureSource(slot.lootMasterIcon, "Interface\\GroupFrame\\UI-Group-MasterLooter"); slot.lootMasterIcon:Hide()
             slot.level = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.level:SetPoint("RIGHT", slot, "RIGHT", -76, 0); slot.level:SetWidth(24); slot.level:SetJustifyH("RIGHT")
             slot.class = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.class:SetPoint("RIGHT", slot, "RIGHT", -6, 0); slot.class:SetWidth(64); slot.class:SetJustifyH("RIGHT")
             slot.empty = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontDisableSmall"); slot.empty:SetPoint("CENTER", slot, "CENTER", 0, 0); slot.empty:SetText("Empty")

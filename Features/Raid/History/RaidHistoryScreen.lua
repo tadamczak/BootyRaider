@@ -27,7 +27,7 @@ end
 local function SyncButtonState(button,enabled)
     button.bootySyncEnabled=enabled and true or false
     local key=enabled and "refresh" or "disable"
-    button.icon:SetTexture("Interface\\AddOns\\BootyLib\\Assets\\Skins\\Classic\\Icons\\"..key..".tga")
+    UI.SetTextureSource(button.icon, UI.ClassicAsset("Icons\\"..key..".tga"))
     UI.AttachTooltip(button,enabled and "Raid sync: on" or "Raid sync: off",enabled and "Stop synchronization on this character. Previously shared copies remain with other officers." or "Start synchronization with authorized officers.")
 end
 local function FitColumns(page,controls,headers,values,available,actionWidth)

@@ -28,7 +28,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 
 ## Installation
 
-- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 0.2.0-dev.2 or later and **BootyRaider** in `Interface/AddOns`.
+- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 0.2.0-dev.6 or later and **BootyRaider** in `Interface/AddOns`.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use matching versions. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.
