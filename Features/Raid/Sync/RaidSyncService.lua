@@ -1088,6 +1088,14 @@ function Sync.New(options)
         export.subscribers=export.subscribers or {};export.subscribers[peer.name]=peer.session
         export.waiters[peer.name]={request=payload.request,offset=payload.offset,token=payload.token,session=peer.session}
         export.activity=Now()
+        local advertised=peer.advertised and peer.advertised[payload.raidId]
+        if advertised then
+            -- The same snapshot remains active while the receiver stages a page
+            -- and prepares its request for the next one. Its request proves
+            -- the raid is known even if a newer inventory is still queued.
+            advertised.transferring=true;advertised.sent=true;advertised.transferKind="snapshot";advertised.activity=export.activity
+            advertised.snapshotToken=export.result and export.result.manifest.token
+        end
         if payload.offset==0 then RaidTransfer(peer.name,payload.raidId,"send","snapshot") end
         return true
     end
@@ -1148,6 +1156,14 @@ function Sync.New(options)
             if export and export.raidId==payload.raidId and (not export.result or export.result.manifest.token==payload.token) then
                 export.waiters[peer.name]=nil;if export.subscribers then export.subscribers[peer.name]=nil end
                 if export.job and not next(export.waiters) then self.stateExports[payload.raidId]=nil end
+            end
+            local progress=peer.snapshotProgress
+            if progress and progress.token==payload.token and progress.raidId==payload.raidId then
+                peer.snapshotProgress=nil;self.statusDirty=true
+            end
+            local advertised=peer.advertised and peer.advertised[payload.raidId]
+            if advertised and advertised.transferKind=="snapshot" and advertised.snapshotToken==payload.token then
+                advertised.transferring=nil;advertised.snapshotToken=nil;self.statusDirty=true
             end
             for _,queued in ipairs(self.outbox) do local body=queued.payload
                 if body.type=="state-page" and body.token==payload.token and body.audience then
@@ -1576,7 +1592,7 @@ function Sync.New(options)
         local importing=self.stateImport
         if direction=="receive" and importing and work.available[importing.peer] then
             local activity=activities[importing.peer]
-            if not activity or activity.raidId~=importing.raidId or activity.kind~="snapshot" then return end
+            if activity and (activity.raidId and activity.raidId~=importing.raidId or activity.kind and activity.kind~="snapshot") then return end
             local delivery=self.stateDelivery
             local done=importing.offset+(delivery and math.min(delivery.index-1,Count(delivery.payload.entries)) or 0)
             if importing.job.expected>0 then
@@ -1588,8 +1604,8 @@ function Sync.New(options)
             local progress=peer and peer.snapshotProgress
             local activity=activities[work.sendPeer]
             local export=progress and self.stateCache and self.stateCache[progress.token]
-            if export and export.subscribers[work.sendPeer]==peer.session and activity and activity.raidId==export.raidId
-                and activity.kind=="snapshot" and export.result.manifest.entries>0 then
+            if export and export.subscribers[work.sendPeer]==peer.session and export.result.manifest.entries>0
+                and (not activity or (not activity.raidId or activity.raidId==export.raidId) and (not activity.kind or activity.kind=="snapshot")) then
                 status.transfer={kind="snapshot",direction="send",raidId=export.raidId,peer=work.sendPeer,
                     raidName=export.raidName,done=progress.offset,total=export.result.manifest.entries,unit="entries"}
             end
@@ -2522,6 +2538,7 @@ function Sync.New(options)
         if count>1 then payload.requests=requests;queued=QueueShared(payload,export.priority,audience)
         else for name,id in pairs(requests) do payload.request=id;queued=Queue(name,payload,export.priority) end end
         if queued then
+            export.activity=Now()
             for name in pairs(requests) do
                 local peer=self.peers[name]
                 local progress=peer.snapshotProgress
@@ -2531,9 +2548,12 @@ function Sync.New(options)
                     peer.snapshotProgress={token=result.manifest.token,raidId=export.raidId,offset=first.offset}
                     self.statusDirty=true
                 end
+                local advertised=peer.advertised and peer.advertised[export.raidId]
+                if advertised and advertised.transferKind=="snapshot" then
+                    advertised.transferring=true;advertised.snapshotToken=result.manifest.token;advertised.activity=export.activity
+                end
                 export.waiters[name]=nil
             end
-            export.activity=Now()
         end
     end
     local function Schedule()
@@ -2831,10 +2851,11 @@ function Sync.New(options)
         for name,peer in pairs(self.peers) do
             for id,progress in pairs(peer.advertised or emptyValues) do
                 if progress.transferring and Serving(name,id) then progress.activity=now end
-                if progress.transferring and progress.sent and Runnable(Priority(id),id) and now-progress.activity>Sync.limits.timeout then
+                local snapshotExpired=progress.transferKind=="snapshot" and progress.snapshotToken and not (self.stateCache and self.stateCache[progress.snapshotToken])
+                if progress.transferring and (snapshotExpired or progress.sent and Runnable(Priority(id),id) and now-progress.activity>Sync.limits.timeout) then
                     -- Final raid completion can wait on a different source. It
                     -- is not proof this officer lost a confirmed operation.
-                    progress.transferring=nil;progress.sent=nil;self.statusDirty=true
+                    progress.transferring=nil;progress.sent=nil;progress.snapshotToken=nil;self.statusDirty=true
                 end
             end
         end

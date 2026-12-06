@@ -59,7 +59,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - After deleting the session and its snapshot, you can reuse the Raid ID. If Raid Stats still holds the old ID, save under another ID or remove the old statistics in Raid Stats first.
 - Saved raids show the newest saves first; removed sessions stay out of the Sync list.
 - Uncheck **Raid sync** for a private raid; previously shared copies remain.
-- **Sync** shows the phase and the raid being transferred. The percentage uses the measured raid queue or one whole snapshot. Incompatible addons are reported next to the affected officer.
+- **Sync** shows the phase and the raid being transferred. The percentage covers the measured raid queue or one whole snapshot and stays visible between snapshot pages. Incompatible addons are reported next to the affected officer.
 - Interrupted transfers resume automatically when the officer reconnects after a reload or instance transition.
 - **Raid status** lists shared sessions and snapshots. Use it to review conflicts or compare an entry with the open raid. Synchronization runs automatically, including any older history that is still available.
 - **Sync log** groups related changes, reports history transfers, and names the officer and cause of a failed transfer.

@@ -10,6 +10,23 @@ local function Label(parent,text,x,y,width,height)
     if height then label:SetHeight(height) end
     return label
 end
+local function SetVisible(widget,visible)
+    if visible then
+        if not widget:IsShown() then widget:Show() end
+    elseif widget:IsShown() then widget:Hide() end
+end
+local function LayoutPoint(widget,point,anchor,relativePoint,x,y)
+    local oldPoint,oldAnchor,oldRelativePoint,oldX,oldY=widget:GetPoint(1)
+    if oldPoint==point and oldAnchor==anchor and oldRelativePoint==relativePoint and oldX==x and oldY==y then return end
+    widget:ClearAllPoints()
+    widget:SetPoint(point,anchor,relativePoint,x,y)
+end
+local function LayoutWidth(widget,width)
+    if widget:GetWidth()~=width then widget:SetWidth(width) end
+end
+local function LayoutHeight(widget,height)
+    if widget:GetHeight()~=height then widget:SetHeight(height) end
+end
 local function Dialog(parent,title,width,height)
     local frame=UI.CreateContainer(nil,UIParent)
     frame:SetWidth(width);frame:SetHeight(height);frame:SetPoint("CENTER",UIParent,"CENTER",0,0)
@@ -310,6 +327,7 @@ function Sync.Create(parent,api)
     controller.progress:SetJustifyV("MIDDLE")
     controller.progress:SetTextColor(unpack(UI.Theme.colors.goldText))
     controller.progressBar=UI.ProgressBar.Create(frame,410,22,true)
+    controller.progressBar:SetPoint("LEFT",controller.progress,"RIGHT",8,0)
     controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progressBar,"Sync progress",function() return controller.progressDetail or "" end)
     controller.raidStatusDescription=Label(frame,raidStatusDescription,14,0,638)
     controller.headings={}
@@ -721,7 +739,7 @@ function Sync.Create(parent,api)
         local pause=pauseLabels[progress.pauseReason]
         if pause then detail=detail and detail.."\n"..pause or pause end
         self.progressDetail=detail
-        if detail then self.progressTooltip:Show() else self.progressTooltip:Hide() end
+        SetVisible(self.progressTooltip,detail)
         SetProgressBar(self.progressBar,status,name,kind)
     end
     function controller:Refresh(status,statuses)
@@ -729,19 +747,20 @@ function Sync.Create(parent,api)
         self.refreshing=true
         self.private=self.raidId and self.api.IsRaidSyncEnabled and not self.api.IsRaidSyncEnabled(self.raidId)
         for _,widget in ipairs({self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
-            self.progress,self.progressBar,self.progressTooltip}) do if self.private then widget:Hide() else widget:Show() end end
+            self.progress,self.progressBar}) do SetVisible(widget,not self.private) end
         if self.private then
-            for _,widget in ipairs({self.message,self.empty,self.retry,self.selection,self.inspect,self.recover,self.raidStatusDescription}) do widget:Hide() end
-            for _,row in ipairs(self.rows) do row:Hide() end
-            for _,heading in ipairs(self.headings) do heading:Hide() end
-            if self.toolbar then self.toolbar:Hide() end
-            self.startSync:ClearAllPoints();self.startSync:SetPoint("CENTER",frame,"CENTER",0,0);self.startSync:Show()
+            for _,widget in ipairs({self.message,self.empty,self.retry,self.selection,self.inspect,self.recover,self.raidStatusDescription,
+                self.progressTooltip}) do SetVisible(widget,false) end
+            for _,row in ipairs(self.rows) do SetVisible(row,false) end
+            for _,heading in ipairs(self.headings) do SetVisible(heading,false) end
+            if self.toolbar then SetVisible(self.toolbar,false) end
+            LayoutPoint(self.startSync,"CENTER",frame,"CENTER",0,0);SetVisible(self.startSync,true)
             self.revision=self.api.GetStatus(self.raidId).revision;self.refreshing=false;return
         end
-        self.startSync:Hide();self.message:Show()
+        SetVisible(self.startSync,false);SetVisible(self.message,true)
         status=status or self.api.GetStatus(self.raidId);self.revision=status.revision;self.raidName=status.raidName or self.raidName
         statuses=statuses or {};if self.raidId then statuses[self.raidId]=status end
-        if status.retryAvailable then self.retry:Show() else self.retry:Hide() end
+        SetVisible(self.retry,status.retryAvailable)
         local gold=UI.Theme.colors.goldText
         self:RefreshOfficers(status)
         self:RefreshProgress(status)
@@ -763,7 +782,7 @@ function Sync.Create(parent,api)
         self.total=total
         local maximum=math.max(0,math.floor(math.max(0,total-1)/visiblePageSize)*visiblePageSize)
         if self.offset>maximum then self.offset=maximum;return self:Refresh(status,statuses) end
-        if self.expanded and self.tab~="log" then self.inspect:Show() else self.inspect:Hide() end
+        SetVisible(self.inspect,self.expanded and self.tab~="log")
         for index,row in ipairs(self.rows) do
             local entry=all[index];row.entry=entry
             row.fullText=entry and (entry.name..(not entry.log and not entry.conflict and ("  |  "..tostring(entry.raidType).."  |  "..(entry.state=="ended" and "Ended" or "Active").."  |  "..tostring(entry.conflicts or 0).." conflicts") or "")) or ""
@@ -777,12 +796,12 @@ function Sync.Create(parent,api)
             row.stateLabel:SetText(entry and not entry.log and not entry.conflict and ((entry.conflicts or 0)>0 and tostring(entry.conflicts) or "None") or "")
             for kind,button in pairs(row.actions) do
                 local show=entry and not entry.log and ((entry.conflict and kind=="resolve") or (not entry.conflict and (kind=="stop" and self.raidId==entry.id and (not self.api.IsRaidSyncEnabled or self.api.IsRaidSyncEnabled(entry.id)) or kind=="conflicts" and (entry.conflicts or 0)>0 or kind=="compare" and self.raidId and self.raidId~=entry.id)))
-                if show then button:Show() else button:Hide() end
+                SetVisible(button,show)
             end
-            if entry then row:Show() else row:Hide() end
+            SetVisible(row,entry)
         end
         self.empty:SetText(self.tab=="log" and "No synchronization events yet." or self.expanded and "No unresolved conflicts for this raid." or "No shared raid sessions or saved snapshots.")
-        if total==0 then self.empty:Show() else self.empty:Hide() end
+        SetVisible(self.empty,total==0)
         self.count:SetText(total==0 and "0 entries" or (self.offset+1).."-"..math.min(self.offset+visiblePageSize,total).." / "..total)
         UI.SetButtonEnabled(self.previous,self.offset>0);UI.SetButtonEnabled(self.next,self.offset+visiblePageSize<total)
         for key,button in pairs(self.tabs) do UI.SetClassicButtonSelected(button,key==self.tab) end
@@ -792,76 +811,94 @@ function Sync.Create(parent,api)
     end
     function frame:LayoutContent(w,h)
         if controller.private then return end
-        controller.tabs.sessions:ClearAllPoints();controller.tabs.sessions:SetPoint("TOPLEFT",self,"TOPLEFT",10,-36)
-        controller.tabs.log:ClearAllPoints();controller.tabs.log:SetPoint("LEFT",controller.tabs.sessions,"RIGHT",6,0)
+        LayoutPoint(controller.tabs.sessions,"TOPLEFT",self,"TOPLEFT",10,-36)
+        LayoutPoint(controller.tabs.log,"LEFT",controller.tabs.sessions,"RIGHT",6,0)
         local officerWidth=math.max(1,w-222)
-        controller.officers:ClearAllPoints();controller.officers:SetPoint("TOPLEFT",self,"TOPLEFT",208,-39);controller.officers:SetWidth(officerWidth);controller.officers:SetHeight(0)
-        controller.officers:SetText(controller.officersSummary or "")
-        local headerHeight=math.max(22,UI.MeasureTextHeight(controller.officers,officerWidth,true))
-        if headerHeight>math.max(32,h-180) or w<600 and headerHeight>32 then
-            controller.officers:SetText(tostring(controller.officerCount or 0).." officers connected."..((controller.interruptedCount or 0)>0 and (" "..controller.interruptedCount.." sync interrupted.") or ""))
-            headerHeight=math.max(22,UI.MeasureTextHeight(controller.officers,officerWidth,true))
+        local officers=controller.officers
+        local summary=controller.officersSummary or ""
+        if controller.layoutOfficerWidth~=officerWidth or controller.layoutWindowHeight~=h
+            or controller.layoutOfficerSummary~=summary or controller.layoutInterruptedCount~=controller.interruptedCount then
+            LayoutPoint(officers,"TOPLEFT",self,"TOPLEFT",208,-39);LayoutWidth(officers,officerWidth)
+            officers:SetText(summary)
+            local height=math.max(22,UI.MeasureTextHeight(officers,officerWidth,true))
+            if height>math.max(32,h-180) or w<600 and height>32 then
+                officers:SetText(tostring(controller.officerCount or 0).." officers connected."..((controller.interruptedCount or 0)>0 and (" "..controller.interruptedCount.." sync interrupted.") or ""))
+                height=math.max(22,UI.MeasureTextHeight(officers,officerWidth,true))
+            end
+            LayoutHeight(officers,height)
+            controller.layoutOfficerWidth=officerWidth;controller.layoutWindowHeight=h
+            controller.layoutOfficerSummary=summary;controller.layoutOfficerHeight=height
+            controller.layoutInterruptedCount=controller.interruptedCount
         end
-        controller.officers:SetHeight(headerHeight)
+        local headerHeight=controller.layoutOfficerHeight
         local labelWidth=math.max(1,math.ceil(controller.progress:GetStringWidth()))
-        controller.progress:SetWidth(labelWidth)
-        controller.progress:ClearAllPoints();controller.progress:SetPoint("TOPLEFT",self,"TOPLEFT",14,-39-headerHeight)
-        controller.progressBar:ClearAllPoints();controller.progressBar:SetPoint("LEFT",controller.progress,"RIGHT",8,0)
-        controller.progressBar:SetWidth(w-labelWidth-36)
+        LayoutWidth(controller.progress,labelWidth)
+        LayoutPoint(controller.progress,"TOPLEFT",self,"TOPLEFT",14,-39-headerHeight)
+        LayoutWidth(controller.progressBar,w-labelWidth-36)
         headerHeight=headerHeight+28
-        if not controller.toolbar then controller.toolbar=UI.CreateToolbarSurface(self,false,true);controller.toolbar:SetFrameLevel(self:GetFrameLevel());UI.SetSurfaceHorizontalBorders(controller.toolbar,false,true) end
-        controller.toolbar.bootyBorderOutsetLeft=0;controller.toolbar.bootyBorderOutsetRight=0
-        UI.SetSurfaceHorizontalBorders(controller.toolbar,false,true)
-        controller.toolbar:ClearAllPoints();controller.toolbar:SetPoint("TOPLEFT",self,"TOPLEFT",4,-30);controller.toolbar:SetPoint("TOPRIGHT",self,"TOPRIGHT",-4,-30);controller.toolbar:SetHeight(headerHeight+18);controller.toolbar:Show()
+        if not controller.toolbar then
+            local toolbar=UI.CreateToolbarSurface(self,false,true);controller.toolbar=toolbar
+            toolbar:SetFrameLevel(self:GetFrameLevel())
+            toolbar.bootyBorderOutsetLeft=0;toolbar.bootyBorderOutsetRight=0
+            UI.SetSurfaceHorizontalBorders(toolbar,false,true)
+            toolbar:SetPoint("TOPLEFT",self,"TOPLEFT",4,-30);toolbar:SetPoint("TOPRIGHT",self,"TOPRIGHT",-4,-30)
+        end
+        LayoutHeight(controller.toolbar,headerHeight+18);SetVisible(controller.toolbar,true)
         local tableY=30+headerHeight+18+10
-        controller.message:ClearAllPoints();controller.message:SetPoint("BOTTOMLEFT",self,"BOTTOMLEFT",10,40);controller.message:SetWidth(w-20)
-        controller.previous:ClearAllPoints();controller.previous:SetPoint("BOTTOMLEFT",self,"BOTTOMLEFT",10,10)
-        controller.next:ClearAllPoints();controller.next:SetPoint("LEFT",controller.previous,"RIGHT",6,0)
-        controller.retry:ClearAllPoints();controller.retry:SetPoint("BOTTOMRIGHT",self,"BOTTOMRIGHT",-30,10)
-        controller.count:ClearAllPoints();controller.count:SetPoint("LEFT",controller.next,"RIGHT",10,0)
+        LayoutPoint(controller.message,"BOTTOMLEFT",self,"BOTTOMLEFT",10,40);LayoutWidth(controller.message,w-20)
+        LayoutPoint(controller.previous,"BOTTOMLEFT",self,"BOTTOMLEFT",10,10)
+        LayoutPoint(controller.next,"LEFT",controller.previous,"RIGHT",6,0)
+        LayoutPoint(controller.retry,"BOTTOMRIGHT",self,"BOTTOMRIGHT",-30,10)
+        LayoutPoint(controller.count,"LEFT",controller.next,"RIGHT",10,0)
         local tableMode=controller.tab~="log" and not controller.expanded
         local description=controller.raidStatusDescription
+        local widths
+        local headingHeight=18
         if tableMode then
-            description:ClearAllPoints();description:SetPoint("TOPLEFT",self,"TOPLEFT",14,-tableY)
-            description:SetWidth(w-28);description:SetHeight(0)
+            LayoutPoint(description,"TOPLEFT",self,"TOPLEFT",14,-tableY)
+            LayoutWidth(description,w-28)
             local descriptionHeight=math.max(14,UI.MeasureTextHeight(description,w-28,true))
-            description:SetHeight(descriptionHeight);description:Show()
+            LayoutHeight(description,descriptionHeight)
             tableY=tableY+descriptionHeight+6
-        else description:Hide() end
-        local values={}
-        for i,row in ipairs(controller.rows) do values[i]={};for c,cell in ipairs(row.cells) do values[i][c]=cell:GetText() end end
-        local widths=Raider.Modules.RaidSession.FitRaidColumns(self,controller,controller.headings,values,w-20,88)
-        local x,headingHeight=10,18
-        for c,heading in ipairs(controller.headings) do
-            heading:ClearAllPoints();heading:SetPoint("TOPLEFT",self,"TOPLEFT",x,-tableY);heading:SetWidth(widths[c]-6);x=x+widths[c]
-            if tableMode then
-                heading:SetHeight(0);headingHeight=math.max(headingHeight,UI.MeasureTextHeight(heading,widths[c]-6,true));heading:Show()
-            else heading:Hide() end
+            local values={}
+            for i,row in ipairs(controller.rows) do values[i]={};for c,cell in ipairs(row.cells) do values[i][c]=cell:GetText() end end
+            widths=Raider.Modules.RaidSession.FitRaidColumns(self,controller,controller.headings,values,w-20,88)
         end
-        for _,heading in ipairs(controller.headings) do heading:SetHeight(headingHeight) end
+        SetVisible(description,tableMode)
+        local x=10
+        for c,heading in ipairs(controller.headings) do
+            if tableMode then
+                LayoutPoint(heading,"TOPLEFT",self,"TOPLEFT",x,-tableY);LayoutWidth(heading,widths[c]-6);x=x+widths[c]
+                headingHeight=math.max(headingHeight,UI.MeasureTextHeight(heading,widths[c]-6,true))
+            end
+            SetVisible(heading,tableMode)
+        end
+        if tableMode then for _,heading in ipairs(controller.headings) do LayoutHeight(heading,headingHeight) end end
         local headingSpace=tableMode and headingHeight+6 or 0
         local rowY=tableY+headingSpace;local maxHeight=26
         for index,row in ipairs(controller.rows) do
             local height=26;local cellX=4
-            row:ClearAllPoints();row:SetPoint("TOPLEFT",self,"TOPLEFT",10,-rowY);row:SetWidth(w-20)
+            LayoutPoint(row,"TOPLEFT",self,"TOPLEFT",10,-rowY);LayoutWidth(row,w-20)
             for c,cell in ipairs(row.cells) do
                 if tableMode then
-                    cell:ClearAllPoints();cell:SetPoint("LEFT",row,"LEFT",cellX,0);cell:SetWidth(math.max(1,widths[c]-6));cell:SetJustifyV("MIDDLE");cell:SetHeight(0);cell:Show()
-                    if cell.SetWordWrap then cell:SetWordWrap(true) end
+                    LayoutPoint(cell,"LEFT",row,"LEFT",cellX,0);LayoutWidth(cell,math.max(1,widths[c]-6));SetVisible(cell,true)
+                    if not controller.tableMode then cell:SetJustifyV("MIDDLE");LayoutHeight(cell,0);if cell.SetWordWrap then cell:SetWordWrap(true) end end
                     height=math.max(height,UI.MeasureTextHeight(cell,widths[c]-6,true)+10);cellX=cellX+widths[c]
-                elseif cell~=row.label then cell:Hide() end
+                elseif cell~=row.label then SetVisible(cell,false) end
             end
             if not tableMode then
                 local actionWidth=0;for _,button in pairs(row.actions) do if button:IsShown() then actionWidth=actionWidth+28 end end
-                row.label:ClearAllPoints();row.label:SetPoint("LEFT",row,"LEFT",4,0);row.label:SetWidth(w-28-actionWidth);row.label:SetHeight(0)
+                LayoutPoint(row.label,"LEFT",row,"LEFT",4,0);LayoutWidth(row.label,w-28-actionWidth)
+                if controller.tableMode==nil then row.label:SetHeight(0) end
                 height=math.max(26,UI.MeasureTextHeight(row.label,w-28-actionWidth,true)+10);cellX=w-24-actionWidth
             end
-            for _,key in ipairs({"stop","join","reopen","conflicts","compare","resolve"}) do local button=row.actions[key];if button:IsShown() then button:ClearAllPoints();button:SetPoint("LEFT",row,"LEFT",cellX,0);cellX=cellX+28 end end
-            row:SetHeight(height);rowY=rowY+height+2;maxHeight=math.max(maxHeight,height)
+            for _,key in ipairs({"stop","join","reopen","conflicts","compare","resolve"}) do local button=row.actions[key];if button:IsShown() then LayoutPoint(button,"LEFT",row,"LEFT",cellX,0);cellX=cellX+28 end end
+            LayoutHeight(row,height);rowY=rowY+height+2;maxHeight=math.max(maxHeight,height)
         end
+        controller.tableMode=tableMode
         local previous=controller.visiblePageSize
         controller.visiblePageSize=math.max(1,math.min(pageSize,math.floor((h-tableY-headingSpace-72)/(maxHeight+2))))
-        controller.empty:ClearAllPoints();controller.empty:SetPoint("TOPLEFT",self,"TOPLEFT",14,-tableY-headingSpace);controller.empty:SetWidth(w-28)
+        LayoutPoint(controller.empty,"TOPLEFT",self,"TOPLEFT",14,-tableY-headingSpace);LayoutWidth(controller.empty,w-28)
         if previous~=controller.visiblePageSize and not controller.refreshing and controller:IsVisible() then controller:Refresh() end
     end
     function controller:Open(raidId,tab)

@@ -1046,8 +1046,21 @@ function Replica.Create(options)
         if not member then member={name=name,sr="",srItemIds={},loot={},guildRank="Guest"};job.byName[key]=member;table.insert(job.participants,member) end
         return member
     end
+    local function HistoryRaidMap(field)
+        local history=db[field]
+        return history and history.raids or nil
+    end
     local function JobValid(job)
         local raid=Raid(job.id)
+        if job.archiveHistoryInputs then
+            -- Another projection may replace saved history between slices. A
+            -- cursor and any selected saved entry belong to the original map.
+            for field,input in pairs(job.archiveHistoryInputs) do
+                local source=HistoryRaidMap(field)
+                if source~=input.source or input.key and source[input.key]~=input.entry then return false end
+            end
+            if job.localCursor and job.archiveLocalSource[job.localCursor]==nil then return false end
+        end
         return raid and Canonical(job.id)==job.id and raid.records==job.source
             and (raid.stateRevision~=nil and raid.stateRevision==job.stateRevision or raid.stateRevision==nil and table.getn(raid.operationIds or {})==job.count)
             and (state.projectionEpoch and state.projectionEpoch[job.id] or 0)==job.epoch
@@ -1099,13 +1112,18 @@ function Replica.Create(options)
         elseif phase=="archive-candidates" then
             local candidate=job.archiveCandidates[job.index];job.index=job.index+1
             if candidate then SelectArchive(job,candidate.field,candidate.value)
-            else job.historyIndex=1;job.phase="archive-local-scan";job.cursor=nil end
+            else job.historyIndex=1;job.phase="archive-local-scan";job.cursor=nil;job.archiveHistoryInputs={} end
         elseif phase=="archive-local-scan" then
             local field=job.historyIndex==1 and "softReserveHistory" or job.historyIndex==2 and "raidStatistics"
             if not field then
                 CopyLater(job,job.archiveBest,job,"archiveValue");job.phase="archive-copied";return
             end
-            local key,entry=next(db[field] and db[field].raids or {},job.cursor);job.cursor=key
+            local input=job.archiveHistoryInputs[field]
+            if not input then input={source=HistoryRaidMap(field)};job.archiveHistoryInputs[field]=input end
+            local key,entry
+            if input.source then key,entry=next(input.source,job.cursor) end
+            job.cursor=key
+            if key then input.key=key;input.entry=entry end
             if entry and entry.syncRaidId==job.id then
                 job.archiveLocalSource=entry;job.archiveLocal={};job.localCursor=nil;job.phase="archive-local-copy";job.chunkIndex=1
             elseif not key then job.historyIndex=job.historyIndex+1;job.cursor=nil end

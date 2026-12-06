@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.2-dev.14 — 2026-12-06
+
+- Keep the raid synchronization panel stable while progress and log entries update, including between snapshot pages.
+- Prevent a Lua iteration error when synchronization replaces the saved history being scanned.
+
 ## 2.0.2-dev.13 — 2026-12-06
 
 - Name the raid in the sync bar and measure its whole snapshot when the queue total is unavailable.
