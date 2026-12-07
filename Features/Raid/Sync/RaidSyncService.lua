@@ -131,6 +131,65 @@ function Sync.New(options)
         stats={sentBytes=0,receivedBytes=0,applied=0,duplicates=0,conflicts=0,retries=0,rejected=0}}
     local operations=Raider.Services.RaidOperations.CreateReceiver(self.journal,self.db,options)
     local function Now() return options.now and options.now() or 0 end
+    local rttClock=options.rttClock
+    local rttWindow=32
+    local function Latency(peer)
+        if not peer.rtt then peer.rtt={values={},nextIndex=1,retries=0} end
+        return peer.rtt
+    end
+    local function RoundTripSummary(peer)
+        local rtt=peer.rtt
+        if not rtt then return end
+        if rtt.summary then return rtt.summary end
+        local count=Count(rtt.values)
+        local summary={samples=count,retries=rtt.retries}
+        if count>0 then
+            local sorted=self.rttScratch or {}
+            self.rttScratch=sorted
+            for index=Count(sorted),count+1,-1 do sorted[index]=nil end
+            for index=1,count do sorted[index]=rtt.values[index] end
+            table.sort(sorted)
+            local low,high=math.floor((count+1)/2),math.ceil((count+1)/2)
+            summary.medianMs=math.floor((sorted[low]+sorted[high])/2+0.5)
+            summary.p95Ms=sorted[math.ceil(0.95*count)]
+        end
+        rtt.summary=summary
+        return summary
+    end
+    local function ConfirmingPeer(outgoing)
+        local name=outgoing.ackPeer or outgoing.target
+        local peer=self.peers[name]
+        if peer and (not outgoing.audience or outgoing.audience[name]==peer.session) then return peer end
+    end
+    function self:MarkRoundTrip(outgoing,index)
+        if not rttClock then return end
+        local peer=ConfirmingPeer(outgoing)
+        if not peer then return end
+        outgoing.rttIndex=index
+        outgoing.rttPeerSession=peer.session
+        outgoing.rttSentAt=rttClock()
+    end
+    function self:RecordRoundTrip(outgoing,peer,acknowledged)
+        local sentAt=outgoing.rttSentAt
+        if not sentAt or acknowledged<outgoing.rttIndex then return end
+        outgoing.rttSentAt=nil
+        if outgoing.rttPeerSession~=peer.session or acknowledged~=outgoing.rttIndex then return end
+        local elapsed=rttClock()-sentAt
+        -- A peer can replay its ACK after the retry interval, even before our next tick.
+        if elapsed<0 or elapsed>=Sync.limits.retry then return end
+        local rtt=Latency(peer)
+        rtt.values[rtt.nextIndex]=math.floor(elapsed*1000+0.5)
+        rtt.nextIndex=math.mod(rtt.nextIndex,rttWindow)+1
+        rtt.summary=nil
+    end
+    function self:TrackRoundTripRetry(outgoing)
+        local peer=rttClock and ConfirmingPeer(outgoing)
+        if not peer then return end
+        local rtt=Latency(peer)
+        rtt.retries=rtt.retries+1
+        rtt.summary=nil
+        self.statusDirty=true
+    end
     local function Status(reason)
         self.reason=reason;self.revision=self.revision+1;self.statusDirty=nil
         if options.onStatus then options.onStatus(self:GetStatus()) end
@@ -215,7 +274,8 @@ function Sync.New(options)
     end
     local function PauseClock(work,allowed)
         if not work or not work.activity then return end
-        if not allowed then work.policyPausedAt=work.policyPausedAt or Now()
+        if not allowed then
+            if not work.policyPausedAt then work.policyPausedAt=Now();work.rttSentAt=nil end
         elseif work.policyPausedAt then
             work.activity=work.activity+math.max(0,Now()-work.policyPausedAt);work.policyPausedAt=nil
         end
@@ -231,7 +291,11 @@ function Sync.New(options)
         if not self.enabled then return false,"disabled" end
         if Value(options.scope)~=self.scope then self:Stop("guild-scope-changed");return false,"guild-scope-changed" end
         if not DirectoryReady() then
-            if not self.pausedAt then self.pausedAt=Now();self.pauseReason=self.reason;Status("directory-not-ready") end
+            if not self.pausedAt then
+                if self.outgoing then self.outgoing.rttSentAt=nil end
+                if self.backgroundOutgoing then self.backgroundOutgoing.rttSentAt=nil end
+                self.pausedAt=Now();self.pauseReason=self.reason;Status("directory-not-ready")
+            end
             return false,"directory-not-ready"
         end
         if not Authority(self.actor) then self:Stop("officer-authority-required");return false,"officer-authority-required" end
@@ -1176,7 +1240,7 @@ function Sync.New(options)
                 if stream and stream.stateToken==payload.token and stream.audience and stream.audience[peer.name] and WorkRaid(stream)==payload.raidId then
                     if stream.id then CancelWire(peer.name,0,stream.id) end
                     local audience=CopyAudience(stream.audience);audience[peer.name]=nil;stream.audience=audience
-                    if stream.ackPeer==peer.name then stream.ackPeer=Primary(audience);stream.ack=0;stream.sent=0;stream.activity=Now();stream.attempts=0 end
+                    if stream.ackPeer==peer.name then stream.ackPeer=Primary(audience);stream.ack=0;stream.sent=0;stream.activity=Now();stream.attempts=0;stream.rttSentAt=nil end
                     if not next(audience) then self[field]=nil end
                 end
             end
@@ -1758,7 +1822,8 @@ function Sync.New(options)
                 or activity and "Synchronizing" or received and "Received changes" or "Available"
             local syncState=blockedHere and "error" or interruptedHere and "interrupted" or paused and "pending" or connecting and "pending" or not fresh and "offline" or activity and "pending" or "synced"
             table.insert(peers,{name=name,status=status,syncState=syncState,activeRaidId=peer.activeRaidId,available=fresh,compatible=true,lastSeen=peer.seen,confirmed=received,activity=activity,requestedRaidCount=requestedRaidCount,
-                message=interruptedHere and "Sync interrupted. Stored changes are safe; retry when the officer is available."
+                 rtt=authorized and RoundTripSummary(peer) or nil,
+                 message=interruptedHere and "Sync interrupted. Stored changes are safe; retry when the officer is available."
                     or received and "This officer holds some raid data. Check Synchro Log for individual deliveries." or blockedHere and "Received data was rejected. Retry after reviewing the cause." or nil})
         end
         for name,peer in pairs(self.incompatiblePeers) do
@@ -2140,6 +2205,7 @@ function Sync.New(options)
             -- A retry can rewind the send cursor before a valid ACK arrives.
             if acknowledged>(outgoing.everSent or 0) then return Reject("invalid-ack",sender) end
             if acknowledged>outgoing.ack then
+                self:RecordRoundTrip(outgoing,peer,acknowledged)
                 outgoing.ack=acknowledged
                 if outgoing.sent<acknowledged then outgoing.sent=acknowledged end
                 outgoing.activity=Now();outgoing.attempts=0
@@ -2155,7 +2221,7 @@ function Sync.New(options)
             local stream=self.outgoing
             if not stream or stream.id~=fields[4] then stream=self.backgroundOutgoing end
             if Count(fields)~=4 or fields[3]~=self.session or not stream or (stream.ackPeer or stream.target)~=sender then return false,"stale-pressure" end
-            stream.pressureUntil=Now()+Sync.limits.retry;stream.activity=Now();stream.attempts=0;stream.sent=stream.ack
+            stream.pressureUntil=Now()+Sync.limits.retry;stream.activity=Now();stream.attempts=0;stream.sent=stream.ack;stream.rttSentAt=nil
             return true
         elseif fields[1]=="D" then
             -- Both endpoints identify their client process. Old addressed
@@ -3002,11 +3068,13 @@ function Sync.New(options)
             local primary=self.peers[outgoing.ackPeer or ""]
             if not primary or not primary.connected or primary.unavailable or primary.blocked then
                 local replacement=Primary(outgoing.audience,outgoing.ackPeer)
-                if replacement then outgoing.ackPeer=replacement;outgoing.ack=0;outgoing.sent=0;outgoing.activity=now;outgoing.attempts=0
+                if replacement then outgoing.ackPeer=replacement;outgoing.ack=0;outgoing.sent=0;outgoing.activity=now;outgoing.attempts=0;outgoing.rttSentAt=nil
                 else self.outgoing=nil;outgoing=nil end
             end
         end
         if outgoing and Runnable(outgoing.priority,outgoing.raidId) and now-outgoing.activity>Sync.limits.retry then
+            if outgoing.sent>outgoing.ack and outgoing.attempts<3 then self:TrackRoundTripRetry(outgoing) end
+            outgoing.rttSentAt=nil
             outgoing.sent=outgoing.ack;outgoing.activity=now;outgoing.attempts=outgoing.attempts+1;self.stats.retries=self.stats.retries+1
             if outgoing.attempts>3 then
                 InterruptPeer(outgoing.ackPeer or outgoing.target,"transfer-timeout","acknowledgement",tostring(outgoing.ack).." of "..tostring(outgoing.total),outgoing.raidId,outgoing.transferKind)
@@ -3027,6 +3095,10 @@ function Sync.New(options)
                 local wirePriority=outgoing.requestId and math.min(1,outgoing.priority) or outgoing.priority
                 text=table.concat({"D",outgoing.target,outgoing.session,outgoing.id,tostring(index),tostring(outgoing.total),tostring(wirePriority)..(outgoing.ackPeer and ","..outgoing.ackPeer or ""),string.sub(outgoing.text,(index-1)*outgoing.size+1,index*outgoing.size)},"~")
                 if not Send(text) then break end
+                -- Match only a first transmission at a cumulative ACK boundary.
+                if index>(outgoing.everSent or 0) and outgoing.attempts==0 and (index==outgoing.total or math.mod(index,Sync.limits.window)==0) then
+                    self:MarkRoundTrip(outgoing,index)
+                end
                 outgoing.sent=index;outgoing.everSent=math.max(outgoing.everSent or 0,index);outgoing.activity=now
                 if outgoing.advertisement then
                     -- A queued inventory may wait behind a large transfer to

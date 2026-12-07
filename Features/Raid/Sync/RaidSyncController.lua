@@ -337,6 +337,7 @@ function SyncRuntime.RefreshAuthority()
     if not runtime.raidSync then
         runtime.raidSync=Raider.Services.RaidSync.Create({db=Raider.Database.Ensure(),journal=Raider.Services.RaidJournal,
             codec=Raider.Services.RaidSyncCodec,now=Now,actor=function() return UnitName("player") end,scope=Scope,authorize=Authority,
+            rttClock=type(GetTime)=="function" and GetTime or nil,
             isDirectoryReady=DirectoryReady,
             isOnline=function(name) local member=BootyLib.GuildDirectory.Find(name);return member and member.online~=false end,
             presenceRevision=BootyLib.GuildDirectory.GetGeneration,

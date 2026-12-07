@@ -102,6 +102,17 @@ local function OfficerPhase(peer)
     if peer.available then return "Connected" end
     return "Offline"
 end
+local function OfficerSummary(count)
+    if count==0 then return "No other officer connected." end
+    return tostring(count)..(count==1 and " officer connected" or " officers connected").." · Officer RTT"
+end
+local emptyRtt={}
+local function OfficerRttChanged(peer,previous)
+    if not peer.available or peer.compatible==false then return false end
+    local rtt,old=peer.rtt or emptyRtt,previous.rtt or emptyRtt
+    return rtt.medianMs~=old.medianMs or rtt.p95Ms~=old.p95Ms
+        or (rtt.samples or 0)~=(old.samples or 0) or (rtt.retries or 0)~=(old.retries or 0)
+end
 local syncInProgress={["Checking…"]=true,Queued=true,["Sending…"]=true,["Receiving…"]=true,["Applying…"]=true,
     ["Syncing…"]=true,["Retrying…"]=true,["Waiting for transfer"]=true,["Waiting for updates"]=true}
 local function StableSyncStatus(status)
@@ -322,7 +333,8 @@ function Sync.Create(parent,api)
     end
     for _,button in pairs(controller.tabs) do button.bootyCaptionBottomInset=0;button.bootyLabelInsets={22,4};UI.ApplyButtonCaptionBaseline(button) end
     controller.officers=Label(frame,"",360,-36,470,36)
-    UI.AttachLabelTooltip(frame,controller.officers,"Officers",function() return controller.officersText or "No other officer connected." end)
+    controller.officersTooltip=UI.AttachLabelTooltip(frame,controller.officers,"Officer RTT",
+        function() return controller.officersText or "No other officer connected." end)
     controller.progress=Label(frame,"Sync progress",14,0,100,22)
     controller.progress:SetJustifyV("MIDDLE")
     controller.progress:SetTextColor(unpack(UI.Theme.colors.goldText))
@@ -685,9 +697,11 @@ function Sync.Create(parent,api)
             or status.retryAvailable~=previous.retryAvailable or status.raidName~=previous.raidName then return true end
         local peers,before=status.peers or {},previous.peers or {}
         if table.getn(peers)~=table.getn(before) then return true end
+        local officersChanged=false
         for index,peer in ipairs(peers) do
             local old=before[index]
-            if peer.name~=old.name or OfficerPhase(peer)~=OfficerPhase(old) then return true end
+            if peer.name~=old.name or peer.available~=old.available or OfficerPhase(peer)~=OfficerPhase(old) then return true end
+            if OfficerRttChanged(peer,old) then officersChanged=true end
         end
         local progress,oldProgress=status.overall or emptyProgress,previous.overall or emptyProgress
         local done,total,unit=ReadProgressMeasurement(status)
@@ -707,24 +721,39 @@ function Sync.Create(parent,api)
                 if StableSyncStatus(value)~=row.syncState:GetText() then return true,statuses end
             end
         end
-        return false,statuses,progressChanged
+        return false,statuses,progressChanged,officersChanged
     end
     function controller:RefreshOfficers(status)
         local details,issues={},{}
+        local waitingForRtt=false
         self.officerCount=0;self.interruptedCount=0
         for _,peer in ipairs(status.peers or {}) do
             if peer.available then self.officerCount=self.officerCount+1 end
             if peer.syncState=="interrupted" then self.interruptedCount=self.interruptedCount+1 end
             local phase=OfficerPhase(peer)
-            if phase~="Offline" then table.insert(details,peer.name.." - "..phase) end
-            if phase~="Offline" and phase~="Connected" then table.insert(issues,peer.name.." - "..phase) end
+            if phase~="Offline" then
+                local label=peer.name.." - "..phase
+                if phase~="Connected" then table.insert(issues,label) end
+                if peer.available and peer.compatible~=false then
+                    local rtt=peer.rtt or emptyRtt
+                    local samples,retries=rtt.samples or 0,rtt.retries or 0
+                    if samples>0 then
+                        label=label..string.format(" · Median %.0f ms · p95 %.0f ms · %d %s",rtt.medianMs,rtt.p95Ms,
+                            samples,samples==1 and "sample" or "samples")
+                    else
+                        label=label.." · Waiting for RTT";waitingForRtt=true
+                    end
+                    if samples>0 or retries>0 then label=label.." · "..retries..(retries==1 and " retry" or " retries") end
+                end
+                table.insert(details,label)
+            end
         end
-        local summary=self.officerCount==0 and "No other officer connected." or
-            tostring(self.officerCount)..(self.officerCount==1 and " officer connected." or " officers connected.")
+        local summary=OfficerSummary(self.officerCount)
         if issues[1] then
             local other=table.getn(issues)-1
             summary=summary.."  "..issues[1]..(other>0 and ("  +"..other) or "")
         end
+        if waitingForRtt then table.insert(details,"Waiting for acknowledgement of locally sent data.") end
         self.officersSummary=summary
         self.officersText=details[1] and table.concat(details,"\n") or summary
     end
@@ -748,7 +777,9 @@ function Sync.Create(parent,api)
         self.private=self.raidId and self.api.IsRaidSyncEnabled and not self.api.IsRaidSyncEnabled(self.raidId)
         for _,widget in ipairs({self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
             self.progress,self.progressBar}) do SetVisible(widget,not self.private) end
+        if self.officersTooltip then SetVisible(self.officersTooltip,not self.private) end
         if self.private then
+            self.officersText=nil;self.renderedStatus=nil
             for _,widget in ipairs({self.message,self.empty,self.retry,self.selection,self.inspect,self.recover,self.raidStatusDescription,
                 self.progressTooltip}) do SetVisible(widget,false) end
             for _,row in ipairs(self.rows) do SetVisible(row,false) end
@@ -822,7 +853,7 @@ function Sync.Create(parent,api)
             officers:SetText(summary)
             local height=math.max(22,UI.MeasureTextHeight(officers,officerWidth,true))
             if height>math.max(32,h-180) or w<600 and height>32 then
-                officers:SetText(tostring(controller.officerCount or 0).." officers connected."..((controller.interruptedCount or 0)>0 and (" "..controller.interruptedCount.." sync interrupted.") or ""))
+                officers:SetText(OfficerSummary(controller.officerCount or 0)..((controller.interruptedCount or 0)>0 and (" "..controller.interruptedCount.." sync interrupted.") or ""))
                 height=math.max(22,UI.MeasureTextHeight(officers,officerWidth,true))
             end
             LayoutHeight(officers,height)

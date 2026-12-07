@@ -15,10 +15,14 @@ function Sync.RefreshVisible()
     if not current or not current:IsVisible() then return end
     local status=current.api.GetStatus(current.raidId)
     if status.revision~=current.revision then
-        local changed,statuses,progressChanged=current:StatusChanged(status)
+        local changed,statuses,progressChanged,officersChanged=current:StatusChanged(status)
         current.revision=status.revision
         if changed then current:Refresh(status,statuses)
-        elseif progressChanged then current:RefreshProgress(status);current.renderedStatus=status end
+        else
+            if officersChanged then current:RefreshOfficers(status) end
+            if progressChanged then current:RefreshProgress(status) end
+            current.renderedStatus=status
+        end
     end
 end
 function Sync.Close() if current then current:Close();current.api=nil end end

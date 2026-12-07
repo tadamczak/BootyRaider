@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2-dev.16 — 2026-12-07
+
+- Show per-officer round-trip times in the Sync window using existing transfer acknowledgements.
+
 ## 2.0.2-dev.15 — 2026-12-07
 
 - Let eligible saved raid transfers finish while another session is open. Give the joined raid priority when its snapshot is needed.
