@@ -21,6 +21,8 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - New raids retain their rules; **Apply current rules to existing CSR** temporarily recalculates history.
 - CSR includes archived and awarded history by default; awarded entries have no expiry countdown.
 - Officer synchronization, session recovery and Raid Log. Open **Sync** for transfer progress and the Sync log. Hover over **Officer RTT** to see live round-trip times for each officer who acknowledges data from your client.
+- Choose **Stop Sync** in the Sync window to stop sending and receiving on this character. Use **Enable Sync** in the same window to resume.
+- With one connected officer on each side, choose **Turbo 1.5×** or **Turbo 2×** under **Speed**. Both clients must support Turbo. The higher limit lasts up to five minutes. Choose **Normal** to end it early.
 - After seven unchanged days, completed raids use smaller technical history; saved raids, SR/CSR and officer actions remain available.
 - Deleted unsaved sessions keep a small permanent deletion marker. Cleanup runs outside raids and combat.
 - Recover current raid data first; earlier actions download in the background outside raids.

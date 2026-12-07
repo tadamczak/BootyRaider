@@ -279,6 +279,8 @@ function SyncRuntime.Initialize(owner)
     Raider.Services.RaidJournal.SetReferenceDependencies(database,Raider.Services.RaidAudit.GetSavedReferenceDependencies)
     if not runtime.replica then
         runtime.replica=Raider.Services.RaidReplica.Create({deferReconciliation=true,db=Raider.Database.Ensure(),authorize=LocalAuthority,wake=SyncRuntime.Wake,
+            isSyncEnabled=function() return Raider.Database.GetSetting("raidSyncEnabled")~=false end,
+            setSyncEnabled=function(enabled) return Raider.Database.SetSetting("raidSyncEnabled",enabled) end,
             recorderAvailable=function(name,id,peers)
                 if string.lower(name)==string.lower(UnitName("player") or "") then
                     local active=Raider.Database.GetRaidAttendance()
@@ -319,8 +321,8 @@ function SyncRuntime.RefreshAuthority()
     if not runtime or not runtime.replica then return false end
     local scope=Scope()
     if not Raider.active or type(SendAddonMessage)~="function" or Raider.Database.GetSetting("raidSyncEnabled")==false then
-        if runtime.raidSync then runtime.raidSync:Stop("officer-authority-or-messaging-unavailable") end
-        worldReadyPending=nil;ForgetTransfers();SyncRuntime.Wake();return false
+        if runtime.raidSync then runtime.raidSync:Stop(Raider.Database.GetSetting("raidSyncEnabled")==false and "disabled" or "officer-authority-or-messaging-unavailable") end
+        worldReadyPending=nil;ForgetTransfers();statusChanged=true;SyncRuntime.Wake();return false
     end
     if runtime.raidSync and runtime.raidSync.scope~=scope then
         runtime.raidSync:Stop("guild-scope-changed");runtime.raidSync=nil;onlineOfficers=nil;ForgetTransfers()
@@ -411,7 +413,7 @@ function SyncRuntime.RefreshAuthority()
     SyncRuntime.Wake();return ok,reason
 end
 function SyncRuntime.Receive(prefix,text,channel,sender)
-    if prefix~=Raider.Services.RaidSync.PREFIX then return end
+    if prefix~=Raider.Services.RaidSync.PREFIX and prefix~=Raider.Services.RaidSync.TURBO_PREFIX then return end
     if runtime and runtime.raidSync then
         local accepted=runtime.raidSync:Receive(prefix,text,channel,sender)
         -- Rejected input reports errors through onFailure/onStatus; unrelated input must

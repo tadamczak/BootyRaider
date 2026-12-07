@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.1 — 2026-12-08
+
+- Add an emergency global Sync switch to the synchronization window.
+- Add temporary Turbo 1.5× and 2× limits negotiated between two officers.
+
 ## 2.0.2-dev.17 — 2026-12-07
 
 - Update the Officer RTT tooltip as synchronization adds measurements.

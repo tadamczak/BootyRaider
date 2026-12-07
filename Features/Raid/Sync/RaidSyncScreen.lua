@@ -113,6 +113,17 @@ local function OfficerRttChanged(peer,previous)
     return rtt.medianMs~=old.medianMs or rtt.p95Ms~=old.p95Ms
         or (rtt.samples or 0)~=(old.samples or 0) or (rtt.retries or 0)~=(old.retries or 0)
 end
+local turboChoices={{value=0,text="Normal"},{value=1,text="Turbo 1.5×"},{value=2,text="Turbo 2×"}}
+local emptyTurbo={}
+local turboLabels={pending="Pending",active="Active",unavailable="Unavailable"}
+local turboReasons={ ["no-peer"]="A compatible officer must be online.", ["many-peers"]="Turbo requires exactly one connected officer on each side.",
+    ["no-reply"]="The officer did not respond.",declined="The officer declined Turbo.",expired="The five-minute Turbo period ended.",
+     connection="The Turbo agreement ended.",retry="Three transfer retries restored the normal limit." }
+local function TurboChanged(status,previous)
+    local turbo,old=status.turbo or emptyTurbo,previous.turbo or emptyTurbo
+    return turbo.mode~=old.mode or turbo.requested~=old.requested or turbo.state~=old.state
+        or turbo.peer~=old.peer or turbo.reason~=old.reason
+end
 local syncInProgress={["Checking…"]=true,Queued=true,["Sending…"]=true,["Receiving…"]=true,["Applying…"]=true,
     ["Syncing…"]=true,["Retrying…"]=true,["Waiting for transfer"]=true,["Waiting for updates"]=true}
 local function StableSyncStatus(status)
@@ -259,6 +270,95 @@ end
 local function Message(controller,text)
     controller.message:SetText(tostring(text or ""))
 end
+local function StatusChanged(self,status)
+    local previous=self.renderedStatus
+    if not previous or (status.dataRevision or status.revision)~=(previous.dataRevision or previous.revision)
+        or status.retryAvailable~=previous.retryAvailable or status.raidName~=previous.raidName then return true end
+    if self.toggleSync and self.api.IsSyncEnabled and self.syncEnabled~=self.api.IsSyncEnabled() then return true end
+    local peers,before=status.peers or {},previous.peers or {}
+    if table.getn(peers)~=table.getn(before) then return true end
+    local officersChanged=false
+    for index,peer in ipairs(peers) do
+        local old=before[index]
+        if peer.name~=old.name or peer.available~=old.available or OfficerPhase(peer)~=OfficerPhase(old) then return true end
+        if OfficerRttChanged(peer,old) then officersChanged=true end
+    end
+    local progress,oldProgress=status.overall or emptyProgress,previous.overall or emptyProgress
+    local done,total,unit=ReadProgressMeasurement(status)
+    local oldDone,oldTotal,oldUnit=ReadProgressMeasurement(previous)
+    local name,kind=ProgressRaid(status)
+    local oldName,oldKind=ProgressRaid(previous)
+    local progressChanged=progress.state~=oldProgress.state or progress.phase~=oldProgress.phase or progress.done~=oldProgress.done or progress.total~=oldProgress.total
+        or progress.kind~=oldProgress.kind or progress.direction~=oldProgress.direction or progress.pauseReason~=oldProgress.pauseReason
+        or done~=oldDone or total~=oldTotal or unit~=oldUnit or name~=oldName or kind~=oldKind
+        or not progress.state and StableSyncStatus(status)~=StableSyncStatus(previous)
+    local statuses={}
+    if self.raidId then statuses[self.raidId]=status end
+    for _,row in ipairs(self.rows) do
+        local entry=row.entry
+        if entry and not entry.log and not entry.conflict then
+            local value=statuses[entry.id] or self.api.GetStatus(entry.id);statuses[entry.id]=value
+            if StableSyncStatus(value)~=row.syncState:GetText() then return true,statuses end
+        end
+    end
+    return false,statuses,progressChanged,officersChanged,TurboChanged(status,previous)
+end
+local function RefreshSyncControls(self,status)
+    local frame=self.frame
+    if not self.api.IsSyncEnabled or not self.api.SetSyncEnabled then return end
+    local enabled=self.api.IsSyncEnabled()
+    if not self.toggleSync then
+        self.toggleSync=Button(frame,"",10,-36,106,function()
+            local ok,reason=self.api.SetSyncEnabled(not self.api.IsSyncEnabled())
+            Message(self,ok and "" or reason or "Could not change synchronization.")
+            if not ok and self.private then Raider.Runtime.Print(self.message:GetText()) end
+            self:Refresh()
+        end)
+        UI.AttachTooltip(self.toggleSync,"Raid synchronization",function()
+            return self.syncEnabled and "Stop sending and receiving raid updates on this character."
+                or "Allow this character to synchronize shared raids."
+        end)
+        if self.api.SetTurboMode then
+            self.turboLabel,self.turboMode,self.turboPanel=UI.CreateChoiceField({parent=frame,label="Speed",x=130,y=0,
+                buttonOffset=48,width=122,height=68,firstY=-6,step=20,initialText="Normal",choices=turboChoices,
+                getValue=function() return self.turboValue or 0 end,
+                onSelect=function(mode)
+                    if not self.api.IsSyncEnabled() then return end
+                    local ok,reason=self.api.SetTurboMode(mode)
+                    Message(self,ok and "" or reason or "Could not change synchronization speed.")
+                    self:Refresh()
+                end})
+            UI.AttachTooltip(self.turboMode,"Transfer speed",function()
+                local summary="Turbo temporarily raises the sending limit on both clients after they agree."
+                return self.turboDetail and summary.."\n"..self.turboDetail or summary
+            end)
+            self.turboStatus=Label(frame,"",310,0,170,22)
+            self.turboStatus:SetJustifyV("MIDDLE")
+            if self.turboStatus.SetWordWrap then self.turboStatus:SetWordWrap(false) end
+        end
+    end
+    if enabled~=self.syncEnabled then
+        self.syncEnabled=enabled
+        self.toggleSync:SetText(enabled and "Stop Sync" or "Enable Sync")
+        if self.turboMode then UI.SetButtonEnabled(self.turboMode,enabled) end
+        UI.SetButtonEnabled(self.startSync,enabled)
+    end
+    if not self.turboMode then return end
+    local turbo=enabled and status.turbo or emptyTurbo
+    local value=(turbo.state=="active" and turbo.mode or turbo.state=="pending" and turbo.requested) or 0
+    if self.turboValue~=value then
+        self.turboValue=value
+        self.turboMode:RefreshChoiceValues()
+    end
+    local caption=turboLabels[turbo.state] or ""
+    if (turbo.state=="pending" or turbo.state=="active") and turbo.peer then caption=caption.." · "..turbo.peer end
+    self.turboDetail=turboReasons[turbo.reason] or (caption~="" and caption or nil)
+    if self.turboStatus:GetText()~=caption then self.turboStatus:SetText(caption) end
+    SetVisible(self.turboLabel,not self.private)
+    SetVisible(self.turboMode,not self.private)
+    SetVisible(self.turboStatus,not self.private and enabled and caption~="")
+    if self.private or not enabled then SetVisible(self.turboPanel,false) end
+end
 local function TextPane(frame,x,y,width,height,name)
     local host=UI.CreateContainer(nil,frame)
     host:SetPoint("TOPLEFT",frame,"TOPLEFT",x,y);host:SetWidth(width);host:SetHeight(height)
@@ -308,9 +408,9 @@ end
 function Sync.Create(parent,api)
     serial=serial+1
     local id=serial
-    local frame=Dialog(parent,"Raid synchronization",680,300)
+    local frame=Dialog(parent,"Raid synchronization",680,330)
     UI.SetHeadingIcon(frame.title,"refresh")
-    local controller={frame=frame,api=api or Raider.Runtime and Raider.Runtime.replica,rows={},offset=0,tab="sessions"}
+    local controller={frame=frame,api=api or Raider.Runtime and Raider.Runtime.replica,rows={},offset=0,tab="sessions",StatusChanged=StatusChanged,RefreshSyncControls=RefreshSyncControls}
     controller.message=Label(frame,"",10,-432,820,32)
     controller.empty=Label(frame,"No entries.",14,-128,800,28)
     controller.count=Label(frame,"",80,-462,250,18)
@@ -319,6 +419,7 @@ function Sync.Create(parent,api)
         if controller.offset+(controller.visiblePageSize or pageSize)<(controller.total or 0) then controller.offset=controller.offset+(controller.visiblePageSize or pageSize);controller:Refresh() end
     end)
     controller.retry=Button(frame,"Retry sync",690,-458,120,function()
+        if controller.api.IsSyncEnabled and not controller.api.IsSyncEnabled() then return end
         local ok,reason=controller.api.Discover();Message(controller,ok and "Retrying officer synchronization." or reason);controller:Refresh()
     end)
     UI.SetClassicButtonIcon(controller.retry,"refresh",13,7,2);controller.retry:Hide()
@@ -349,6 +450,7 @@ function Sync.Create(parent,api)
     controller.recover=Button(frame,"Join session",10,-400,150,function() end);controller.recover:Hide()
     controller.inspect=Button(frame,"Back to raids",310,-82,110,function() controller.expanded=nil;controller.offset=0;controller:Refresh() end);controller.inspect:Hide()
     controller.startSync=Button(frame,"Start raid synchronization",0,0,210,function()
+        if controller.api.IsSyncEnabled and not controller.api.IsSyncEnabled() then return end
         local ok,reason=controller.api.SetRaidSyncEnabled(controller.raidId,true)
         if not ok then Raider.Runtime.Print(reason) end
         controller:Refresh()
@@ -691,38 +793,6 @@ function Sync.Create(parent,api)
         if conflict then conflict:Hide() end;if comparison then comparison:Hide() end
         self:Refresh()
     end
-    function controller:StatusChanged(status)
-        local previous=self.renderedStatus
-        if not previous or (status.dataRevision or status.revision)~=(previous.dataRevision or previous.revision)
-            or status.retryAvailable~=previous.retryAvailable or status.raidName~=previous.raidName then return true end
-        local peers,before=status.peers or {},previous.peers or {}
-        if table.getn(peers)~=table.getn(before) then return true end
-        local officersChanged=false
-        for index,peer in ipairs(peers) do
-            local old=before[index]
-            if peer.name~=old.name or peer.available~=old.available or OfficerPhase(peer)~=OfficerPhase(old) then return true end
-            if OfficerRttChanged(peer,old) then officersChanged=true end
-        end
-        local progress,oldProgress=status.overall or emptyProgress,previous.overall or emptyProgress
-        local done,total,unit=ReadProgressMeasurement(status)
-        local oldDone,oldTotal,oldUnit=ReadProgressMeasurement(previous)
-        local name,kind=ProgressRaid(status)
-        local oldName,oldKind=ProgressRaid(previous)
-        local progressChanged=progress.state~=oldProgress.state or progress.phase~=oldProgress.phase or progress.done~=oldProgress.done or progress.total~=oldProgress.total
-            or progress.kind~=oldProgress.kind or progress.direction~=oldProgress.direction or progress.pauseReason~=oldProgress.pauseReason
-            or done~=oldDone or total~=oldTotal or unit~=oldUnit or name~=oldName or kind~=oldKind
-            or not progress.state and StableSyncStatus(status)~=StableSyncStatus(previous)
-        local statuses={}
-        if self.raidId then statuses[self.raidId]=status end
-        for _,row in ipairs(self.rows) do
-            local entry=row.entry
-            if entry and not entry.log and not entry.conflict then
-                local value=statuses[entry.id] or self.api.GetStatus(entry.id);statuses[entry.id]=value
-                if StableSyncStatus(value)~=row.syncState:GetText() then return true,statuses end
-            end
-        end
-        return false,statuses,progressChanged,officersChanged
-    end
     function controller:RefreshOfficers(status)
         local details,issues={},{}
         local waitingForRtt=false
@@ -780,6 +850,8 @@ function Sync.Create(parent,api)
         if not self:IsVisible() then return end
         self.refreshing=true
         self.private=self.raidId and self.api.IsRaidSyncEnabled and not self.api.IsRaidSyncEnabled(self.raidId)
+        status=status or self.api.GetStatus(self.raidId);self.revision=status.revision
+        self:RefreshSyncControls(status)
         for _,widget in ipairs({self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
             self.progress,self.progressBar}) do SetVisible(widget,not self.private) end
         if self.officersTooltip then SetVisible(self.officersTooltip,not self.private) end
@@ -790,13 +862,14 @@ function Sync.Create(parent,api)
             for _,row in ipairs(self.rows) do SetVisible(row,false) end
             for _,heading in ipairs(self.headings) do SetVisible(heading,false) end
             if self.toolbar then SetVisible(self.toolbar,false) end
+            if self.toggleSync then LayoutPoint(self.toggleSync,"TOPLEFT",frame,"TOPLEFT",10,-36) end
             LayoutPoint(self.startSync,"CENTER",frame,"CENTER",0,0);SetVisible(self.startSync,true)
-            self.revision=self.api.GetStatus(self.raidId).revision;self.refreshing=false;return
+            self.refreshing=false;return
         end
         SetVisible(self.startSync,false);SetVisible(self.message,true)
-        status=status or self.api.GetStatus(self.raidId);self.revision=status.revision;self.raidName=status.raidName or self.raidName
+        self.raidName=status.raidName or self.raidName
         statuses=statuses or {};if self.raidId then statuses[self.raidId]=status end
-        SetVisible(self.retry,status.retryAvailable)
+        SetVisible(self.retry,self.syncEnabled~=false and status.retryAvailable)
         local gold=UI.Theme.colors.goldText
         self:RefreshOfficers(status)
         self:RefreshProgress(status)
@@ -871,6 +944,17 @@ function Sync.Create(parent,api)
         LayoutWidth(controller.progress,labelWidth)
         LayoutPoint(controller.progress,"TOPLEFT",self,"TOPLEFT",14,-39-headerHeight)
         LayoutWidth(controller.progressBar,w-labelWidth-36)
+        if controller.toggleSync then
+            local controlsY=-66-headerHeight
+            LayoutPoint(controller.toggleSync,"TOPLEFT",self,"TOPLEFT",10,controlsY)
+            if controller.turboMode then
+                LayoutPoint(controller.turboLabel,"TOPLEFT",self,"TOPLEFT",130,controlsY-4)
+                LayoutPoint(controller.turboMode,"TOPLEFT",self,"TOPLEFT",178,controlsY)
+                LayoutPoint(controller.turboStatus,"TOPLEFT",self,"TOPLEFT",310,controlsY)
+                LayoutWidth(controller.turboStatus,w-324)
+            end
+            headerHeight=headerHeight+24
+        end
         headerHeight=headerHeight+28
         if not controller.toolbar then
             local toolbar=UI.CreateToolbarSurface(self,false,true);controller.toolbar=toolbar
@@ -948,6 +1032,7 @@ function Sync.Create(parent,api)
     function controller:IsVisible() return frame:IsVisible() end
     function controller:Close() frame:Hide() end
     frame:SetScript("OnHide",function()
+        if controller.turboPanel then SetVisible(controller.turboPanel,false) end
         if controller.reopenDialog then controller.reopenDialog:Hide() end
         if conflict then conflict:Hide() end
         if comparison then comparison:Hide() end

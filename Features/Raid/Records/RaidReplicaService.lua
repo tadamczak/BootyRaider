@@ -575,6 +575,22 @@ function Replica.Create(options)
         return Operations.CommitPreparedLocal(db,api,id,kind,changes,detail,audit)
     end
     function api.SetTransport(transport) state.transport=transport end
+    function api.IsSyncEnabled()
+        return not options.isSyncEnabled or options.isSyncEnabled()
+    end
+    function api.SetSyncEnabled(enabled)
+        if type(enabled)~="boolean" or not options.setSyncEnabled then return false,"Raid synchronization setting is unavailable." end
+        local value,reason=options.setSyncEnabled(enabled)
+        if value==nil then return false,reason end
+        state.revision=state.revision+1
+        return true
+    end
+    function api.SetTurboMode(mode)
+        if not api.IsSyncEnabled() or not state.transport then return false,"Enable Raid Sync before choosing Turbo." end
+        local ok,reason=state.transport:SetTurboMode(mode)
+        if options.wake then options.wake() end
+        return ok,reason
+    end
     function api.IsRaidSyncEnabled(id)
         return not id or not (db.raidSyncDisabled and (db.raidSyncDisabled[id] or db.raidSyncDisabled[Canonical(id)]))
     end
@@ -2089,10 +2105,12 @@ function Replica.Create(options)
             if overallState=="up-to-date" then syncStatus=state.receivedSinceLoad and "New data received. Please reload!" or "Up to date"
             else syncStatus=overallSyncLabels[overallState] or syncStatus end
         end
-        if id and not api.IsRaidSyncEnabled(id) then syncStatus="Sync off" end
+        local syncEnabled=api.IsSyncEnabled()
+        if not syncEnabled or id and not api.IsRaidSyncEnabled(id) then syncStatus="Sync off" end
         return {syncStatus=syncStatus,dataRevision=state.revision,revision=state.revision+(transport.revision or 0),localOnly=transport.localOnly~=false,pending=transport.pending or 0,catchingUp=catchingUp or nil,
             conflicts=conflicts,compatible=transport.compatible~=false,peers=type(transport.peers)=="table" and transport.peers or {},overall=transport.overall,
-            raidName=raidName,retryAvailable=transport.interrupted or waitingForSource or transport.lastError~=nil,lifecycle=lifecycle,lifecycleRevision=lifecycleRevision,
+            syncEnabled=syncEnabled,turbo=transport.turbo,
+            raidName=raidName,retryAvailable=syncEnabled and (transport.interrupted or waitingForSource or transport.lastError~=nil),lifecycle=lifecycle,lifecycleRevision=lifecycleRevision,
             endedBy=endedBy,savedAndEnded=savedAndEnded,recordingGap=recordingGap,csrWithheld=blocked and true or false,needsAttention=localFailure and true or false,message=message}
     end
     CatalogEntry=function(id)
