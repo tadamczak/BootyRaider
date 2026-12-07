@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.3 — 2026-12-08
+
+- Require both officers to opt in to Turbo and keep active agreements when a Normal officer joins.
+
 ## 2.1.0-dev.2 — 2026-12-08
 
 - Compact the Sync header and disable the Turbo picker when no eligible pair is connected.

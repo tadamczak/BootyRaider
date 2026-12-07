@@ -113,16 +113,43 @@ local function OfficerRttChanged(peer,previous)
     return rtt.medianMs~=old.medianMs or rtt.p95Ms~=old.p95Ms
         or (rtt.samples or 0)~=(old.samples or 0) or (rtt.retries or 0)~=(old.retries or 0)
 end
-local turboChoices={{value=0,text="Normal"},{value=1,text="Turbo 1.5×"},{value=2,text="Turbo 2×"}}
+local turboChoices={{value=0,text="Normal"},{value=1,text="Turbo 1.5×",rate="1,536 B/s"},{value=2,text="Turbo 2×",rate="2,048 B/s"}}
 local emptyTurbo={}
-local turboLabels={pending="Pending",active="Active"}
-local turboReasons={ ["no-peer"]="A compatible officer must be online.", ["many-peers"]="Turbo requires exactly one connected officer on each side.",
-    ["no-reply"]="The officer did not respond.",declined="The officer declined Turbo.",expired="The five-minute Turbo period ended.",
+local turboReasons={ ["no-peer"]="A compatible officer must be online.",
+    ["no-reply"]="The officer did not respond.",declined="The officer declined Turbo.",expired="The Turbo agreement expired.",
     connection="The Turbo agreement ended.",retry="Three transfer retries restored the normal limit.",paused="Waiting for the guild roster." }
 local function TurboChanged(status,previous)
     local turbo,old=status.turbo or emptyTurbo,previous.turbo or emptyTurbo
-    return turbo.mode~=old.mode or turbo.requested~=old.requested or turbo.state~=old.state
-        or turbo.peer~=old.peer or turbo.reason~=old.reason
+    if turbo.mode~=old.mode or turbo.requested~=old.requested or turbo.state~=old.state
+        or turbo.activeCount~=old.activeCount or turbo.reason~=old.reason then return true end
+    local peers,before=turbo.peers or emptyTurbo,old.peers or emptyTurbo
+    if table.getn(peers)~=table.getn(before) then return true end
+    for index,peer in ipairs(peers) do
+        if peer.name~=before[index].name or peer.mode~=before[index].mode then return true end
+    end
+    return false
+end
+local function DescribeTurbo(turbo)
+    if turbo.state=="active" then
+        local count=turbo.activeCount or 0
+        local lines={tostring(count)..(count==1 and " Turbo link" or " Turbo links")}
+        for _,peer in ipairs(turbo.peers or emptyTurbo) do
+            local choice=turboChoices[peer.mode+1]
+            if choice and choice.rate then table.insert(lines,peer.name.." · "..choice.rate) end
+        end
+        return table.concat(lines,"\n")
+    end
+    local reason=turboReasons[turbo.reason]
+    if turbo.state=="pending" then
+        local waiting="Waiting for another officer to opt into Turbo."
+        local requested=turboChoices[(turbo.requested or 0)+1]
+        return requested and requested.value>0 and requested.text.." selected. "..waiting or waiting
+    end
+    if turbo.state=="unavailable" and (turbo.requested or 0)>0 then
+        local instruction="Choose Normal to clear your selection."
+        return reason and reason.." "..instruction or instruction
+    end
+    return reason
 end
 local syncInProgress={["Checking…"]=true,Queued=true,["Sending…"]=true,["Receiving…"]=true,["Applying…"]=true,
     ["Syncing…"]=true,["Retrying…"]=true,["Waiting for transfer"]=true,["Waiting for updates"]=true}
@@ -323,9 +350,9 @@ local function RefreshSyncControls(self,status)
                 buttonOffset=0,width=104,height=68,firstY=-6,step=20,initialText="Normal",choices=turboChoices,
                 getValue=function() return self.turboValue or 0 end,
                 onSelect=function(mode)
-                    if not self.api.IsSyncEnabled() then return end
-                    local choiceStatus=self.api.GetStatus(self.raidId).turbo
-                    if self.private or self.turboEnabled==false or choiceStatus and choiceStatus.state=="unavailable" then return end
+                    if self.private or not self.api.IsSyncEnabled() then return end
+                    local choiceStatus=self.api.GetStatus(self.raidId).turbo or emptyTurbo
+                    if choiceStatus.state=="unavailable" and (mode~=0 or (choiceStatus.requested or 0)==0) then return end
                     local ok,reason=self.api.SetTurboMode(mode)
                     Message(self,ok and "" or reason or "Could not change synchronization speed.")
                     self:Refresh()
@@ -333,9 +360,9 @@ local function RefreshSyncControls(self,status)
             label:Hide()
             self.turboMode,self.turboPanel=modeButton,panel
             UI.AttachTooltip(self.turboMode,"Transfer speed",function()
-                local summary="Turbo temporarily raises the sending limit on both clients after they agree."
+                local summary="Both officers must choose Turbo. Each link uses the lower selected speed."
                 return self.turboDetail and summary.."\n"..self.turboDetail or summary
-            end)
+            end,nil,true)
         end
     end
     if enabled~=self.syncEnabled then
@@ -345,24 +372,30 @@ local function RefreshSyncControls(self,status)
     end
     if not self.turboMode then return end
     local turbo=enabled and status.turbo or emptyTurbo
-    local canChoose=enabled and not self.private and turbo.state~="unavailable"
+    local canBoost=enabled and not self.private and turbo.state~="unavailable"
+    local canChoose=canBoost or enabled and not self.private and (turbo.requested or 0)>0
     if self.turboEnabled~=canChoose then
         self.turboEnabled=canChoose
         UI.SetButtonEnabled(self.turboMode,canChoose)
     end
-    local value=(turbo.state=="active" and turbo.mode or turbo.state=="pending" and turboLabels.pending
+    if self.turboOptionsEnabled~=canBoost then
+        if not canBoost then SetVisible(self.turboPanel,false) end
+        self.turboOptionsEnabled=canBoost
+        for index=2,table.getn(self.turboPanel.options) do UI.SetButtonEnabled(self.turboPanel.options[index],canBoost) end
+    end
+    local value=(turbo.state=="active" and (turbo.requested or turbo.mode) or turbo.state=="pending" and "Pending"
         or turbo.state=="unavailable" and "Turbo") or 0
     if self.turboValue~=value then
         self.turboValue=value
         self.turboMode:RefreshChoiceValues()
     end
-    local detail=turboLabels[turbo.state]
-    local requested=turbo.state=="pending" and turboChoices[(turbo.requested or 0)+1]
-    if detail and requested and requested.value>0 then detail=detail.." · "..requested.text end
-    if detail and turbo.peer then detail=detail.." · "..turbo.peer end
-    self.turboDetail=turboReasons[turbo.reason] or detail
     SetVisible(self.turboMode,not self.private)
     if not canChoose then SetVisible(self.turboPanel,false) end
+    local detail=DescribeTurbo(turbo)
+    if self.turboDetail~=detail then
+        self.turboDetail=detail
+        if self.turboMode.RefreshTooltip then self.turboMode:RefreshTooltip() end
+    end
 end
 local function TextPane(frame,x,y,width,height,name)
     local host=UI.CreateContainer(nil,frame)

@@ -1,6 +1,6 @@
 local Raider=BootyRaider
 Raider.Services=Raider.Services or {}
-local Sync={PREFIX="BRSYNC1",TURBO_PREFIX="BRTURBO1",protocol=7,policy=4}
+local Sync={PREFIX="BRSYNC1",TURBO_PREFIX=Raider.Services.RaidSyncTurbo.PREFIX,protocol=7,policy=4}
 Raider.Services.RaidSync=Sync
 -- Accommodate one incoming stream per supported peer while retaining the
 -- aggregate byte cap and incremental single-job codec budget.
@@ -13,9 +13,6 @@ Sync.limits={packet=240,rate=1024,burst=2048,packetsPerTick=8,codecNodes=128,
 local emptyValues={} -- Read-only fallback for inactive queues/maps in hot worker paths.
 local requestFields={"request","backgroundRequest"}
 local streamFields={"outgoing","backgroundOutgoing","encoding","backgroundEncoding"}
-local turboRates={[1]=1536,[2]=2048}
-local turboLease,turboHandshake,turboPulse=300,12,4
-local turboCommand={offering="O",accepting="A",committing="C",readying="R"}
 local function Count(values) return table.getn(values) end
 local function Text(value,maximum)
     return type(value)=="string" and string.len(value)>0 and string.len(value)<=maximum and not string.find(value,"[%c|~]")
@@ -132,11 +129,6 @@ function Sync.New(options)
         peers={},incompatiblePeers={},retiredSessions={},outbox={},controls={},incoming={},completed={},decodes={},exports={},dependencies={},sentOperations={},receipts={},receiptRanges=0,
         sequence=0,generation=0,revision=0,tokens=Sync.limits.burst,bufferBytes=0,catchup={},catchupCandidates={},catchupTargets={},
         stats={sentBytes=0,receivedBytes=0,applied=0,duplicates=0,conflicts=0,retries=0,rejected=0}}
-    local turboAvailability={
-        normal={mode=0,state="normal"},
-        noPeer={mode=0,state="unavailable",reason="no-peer"},
-        manyPeers={mode=0,state="unavailable",reason="many-peers"},
-        paused={mode=0,state="unavailable",reason="paused"}}
     local operations=Raider.Services.RaidOperations.CreateReceiver(self.journal,self.db,options)
     local function Now() return options.now and options.now() or 0 end
     local rttClock=options.rttClock
@@ -209,168 +201,105 @@ function Sync.New(options)
         if not DirectoryReady() then return false end
         return type(options.authorize)=="function" and options.authorize(name,self.scope)==true
     end
-    local function TurboPeer()
-        local only
-        for name,peer in pairs(self.peers) do
-            if peer.connected and not peer.unavailable and not peer.blocked and Authority(name) then
-                if only then return nil,"many-peers" end
-                only=peer
-            end
-        end
-        if not only then return nil,"no-peer" end
-        return only
+    self.turbo=Raider.Services.RaidSyncTurbo.Create({
+        now=Now,
+        baseRate=function() return Sync.limits.rate end,
+        actor=function() return self.actor end,
+        session=function() return self.session end,
+        peers=function() return self.peers end,
+        eligible=function(peer)
+            return peer.connected and not peer.unavailable and not peer.blocked and Authority(peer.name)
+        end,
+        changed=function()
+            if self.enabled then self:RefillTokens(Now()) end
+            self.statusDirty=true
+        end})
+    function self:SetTurboMode(mode)
+        if mode~=0 and not self:RefreshReadiness() then return false,"Enable Raid Sync before choosing Turbo." end
+        return self.turbo:SetMode(mode)
     end
     function self:SendRate()
-        return self.turboRate or Sync.limits.rate
+        return self.turbo:MaxRate() or Sync.limits.rate
+    end
+    local function Credits(tokens,from,rate,now)
+        return math.min(Sync.limits.burst,tokens+math.max(0,now-from)*rate)
     end
     function self:RefillTokens(now)
-        self.tokens=math.min(Sync.limits.burst,self.tokens+math.max(0,now-self.lastTick)*self:SendRate())
+        local rate=self:SendRate()
+        local base=Sync.limits.rate
+        self.tokens=Credits(self.tokens,self.lastTick,self.budgetRate or base,now)
+        if self.budgetRate or rate>base then
+            self.normalTokens=Credits(self.normalTokens,self.lastTick,base,now)
+            if rate<=base then self.tokens=math.min(self.tokens,self.normalTokens) end
+        else self.normalTokens=self.tokens end
+        self.budgetRate=rate>base and rate or nil
         self.lastTick=now
     end
-    local function TurboWire(state,command)
-        return table.concat({command,state.peer,self.session,state.session,
-            state.initiator and "1" or "0",tostring(state.id),tostring(state.mode)},"~")
+    local function BudgetAudience(outgoing)
+        -- A cancellation can change the ACK audience after the payload is encoded.
+        return outgoing.wireAudience or outgoing.audience or outgoing.payload and outgoing.payload.audience
     end
-    function self:EndTurbo(reason,notify)
-        local state=self.turbo
-        if not state then return end
-        if self.turboRate then self:RefillTokens(Now());self.turboRate=nil end
-        self.turbo=nil
-        self.turboControl=notify and TurboWire(state,"X") or nil
-        self.turboNote=reason and {mode=0,state="normal",peer=state.peer,rate=Sync.limits.rate,reason=reason} or nil
-        self.statusDirty=true
-    end
-    local function ActivateTurbo(state,now)
-        self:RefillTokens(now)
-        self.turboRate=turboRates[state.mode]
-        state.confirmUntil=state.deadline
-        state.phase="active";state.retries=0
-        state.peerUntil=now+turboHandshake;state.presenceAt=now+turboPulse
-        state.deadline=now+turboLease
-        state.nextSend=state.initiator and now or nil
-        self.statusDirty=true
-    end
-    function self:ReadTurboStatus(available,paused,peerName)
-        if paused then return turboAvailability.paused end
-        if available==0 then return turboAvailability.noPeer end
-        if available>1 then return turboAvailability.manyPeers end
-        local state=self.turbo
-        if not state or state.peer~=peerName then
-            local note=self.turboNote
-            return note and note.peer==peerName and note or turboAvailability.normal
+    function self:TurboRateFor(outgoing)
+        if not outgoing or not self.budgetRate then return end
+        local audience=BudgetAudience(outgoing)
+        if not audience then return self.turbo:RateFor(outgoing.target) end
+        local rate
+        for name,session in pairs(audience) do
+            local agreed=self.turbo:RateFor(name,session)
+            if not agreed then return end
+            rate=rate and math.min(rate,agreed) or agreed
         end
-        local active=state.phase=="active" and Now()<state.deadline
-        return {mode=active and state.mode or 0,requested=state.mode,state=active and "active" or "pending",
-            peer=state.peer,rate=active and turboRates[state.mode] or Sync.limits.rate}
+        return rate
     end
-    function self:SetTurboMode(mode)
-        if mode==0 then
-            self:EndTurbo(nil,true)
-            if self.turboNote then self.turboNote=nil;self.statusDirty=true end
-            return true
+    local function PeerCredit(peer,rate,now)
+        local budget=peer.turboCredit
+        if not budget then return Sync.limits.burst end
+        return Credits(budget.tokens,budget.at,budget.rate or rate,now)
+    end
+    local function PeerDelay(name,session,cost,now)
+        local rate=self.turbo:RateFor(name,session)
+        if not rate then return 0 end
+        return math.max(0,cost-PeerCredit(self.peers[name],rate,now))/rate
+    end
+    function self:BandwidthDelay(cost,now,outgoing,flowRate)
+        local rate=self.budgetRate or Sync.limits.rate
+        local delay=math.max(0,cost-Credits(self.tokens,self.lastTick,rate,now))/rate
+        if not self.budgetRate then return delay end
+        local base=Sync.limits.rate
+        if (flowRate or self:TurboRateFor(outgoing) or base)<=base then
+            delay=math.max(delay,math.max(0,cost-Credits(self.normalTokens,self.lastTick,base,now))/base)
         end
-        if not turboRates[mode] then return false,"Unsupported Turbo limit." end
-        if not self:RefreshReadiness() then return false,"Enable Raid Sync before choosing Turbo." end
-        local peer,reason=TurboPeer()
-        if not peer then
-            self:EndTurbo(nil,true)
-            return false,reason=="many-peers" and "Turbo needs exactly one connected officer." or "Connect to another officer before choosing Turbo."
+        local audience=outgoing and BudgetAudience(outgoing)
+        if audience then
+            for name,session in pairs(audience) do delay=math.max(delay,PeerDelay(name,session,cost,now)) end
+        elseif outgoing then delay=math.max(delay,PeerDelay(outgoing.target,nil,cost,now)) end
+        return delay
+    end
+    local function SpendPeer(name,session,cost,now)
+        local rate=self.turbo:RateFor(name,session)
+        if not rate then return end
+        local peer=self.peers[name]
+        local credit=PeerCredit(peer,rate,now)
+        local budget=peer.turboCredit or {}
+        budget.tokens=credit-cost;budget.at=now;budget.rate=rate
+        peer.turboCredit=budget
+    end
+    function self:SpendBandwidth(cost,outgoing,flowRate)
+        if not self.budgetRate then
+            self.tokens=self.tokens-cost;self.normalTokens=self.tokens
+            return
         end
-        local current=self.turbo
-        if current and current.peer==peer.name and current.mode==mode then return true end
-        self:EndTurbo(nil,true)
-        self.sequence=self.sequence+1
-        local now=Now()
-        self.turbo={peer=peer.name,session=peer.session,mode=mode,id=self.sequence,initiator=true,
-            phase="offering",deadline=now+turboHandshake,nextSend=now}
-        self.turboNote=nil;self.statusDirty=true
-        return true
-    end
-    function self:RunTurbo(now)
-        local state=self.turbo
-        if not state then return end
-        local peer=TurboPeer()
-        if not peer or peer.name~=state.peer or peer.session~=state.session then
-            self:EndTurbo("connection",true)
-        elseif now>=state.deadline then
-            self:EndTurbo(state.phase=="active" and "expired" or "no-reply",true)
-        elseif state.peerUntil and now>=state.peerUntil then
-            self:EndTurbo("connection",true)
-        end
-    end
-    function self:NoteTurboRetry()
-        local state=self.turbo
-        if not self.turboRate or not state then return end
-        state.retries=state.retries+1
-        if state.retries>=3 then self:EndTurbo("retry",true) end
-    end
-    function self:GetTurboPacket(now)
-        if self.turboControl then return self.turboControl end
-        local state=self.turbo
-        if state and state.nextSend and now>=state.nextSend then
-            return TurboWire(state,turboCommand[state.phase] or "K")
-        end
-        if state and state.presenceAt and now>=state.presenceAt then return TurboWire(state,"V") end
-    end
-    function self:TurboPacketSent(now,text)
-        if self.turboControl then self.turboControl=nil;return end
-        local state=self.turbo
-        if string.sub(text,1,1)=="V" then state.presenceAt=now+turboPulse;return end
-        state.sentPhase=state.phase
-        if state.phase=="active" then
-            state.nextSend=nil;state.lastConfirm=now
-        else state.nextSend=now+Sync.limits.retry end
+        self.tokens=self.tokens-cost
+        if flowRate<=Sync.limits.rate then self.normalTokens=self.normalTokens-cost end
+        local audience=outgoing and BudgetAudience(outgoing)
+        if audience then
+            for name,session in pairs(audience) do SpendPeer(name,session,cost,self.lastTick) end
+        elseif outgoing then SpendPeer(outgoing.target,nil,cost,self.lastTick) end
     end
     function self:ReceiveTurbo(text,channel,sender)
         if channel~="GUILD" or sender==self.actor or not Text(sender,96) or not Authority(sender)
             or type(text)~="string" or string.len(text)>Sync.limits.packet or not self:RefreshReadiness() then return false end
-        local fields=Fields(text)
-        if not fields or Count(fields)~=7 or fields[2]~=self.actor or fields[4]~=self.session then return false end
-        local peer=self.peers[sender]
-        if not peer or peer.session~=fields[3] or not peer.connected or peer.unavailable or peer.blocked then return false end
-        local command,id,mode=fields[1],tonumber(fields[6]),tonumber(fields[7])
-        if not Integer(id,9007199254740991) or id==0 or not turboRates[mode] or (fields[5]~="0" and fields[5]~="1") then return false end
-        local remoteInitiator=fields[5]=="1"
-        local state,now=self.turbo,Now()
-        if state and (now>=state.deadline or state.peerUntil and now>=state.peerUntil) then self:RunTurbo(now);state=self.turbo end
-        local matching=state and state.peer==sender and state.session==peer.session
-            and state.id==id and state.mode==mode and state.initiator~=remoteInitiator
-        if command=="X" then
-            if remoteInitiator then peer.turboNonce=math.max(peer.turboNonce or 0,id) end
-            if matching then self:EndTurbo("connection",false) end
-        elseif command=="O" and remoteInitiator then
-            if matching then return true end
-            if id<=(peer.turboNonce or 0) then return false end
-            -- A real rate change revokes the old grant before sending an offer.
-            -- A delayed competing offer must not replace an active grant.
-            if state and state.phase=="active" then return false end
-            local only=TurboPeer()
-            if state and state.initiator and state.phase~="active" and self.actor<sender then
-                peer.turboNonce=id;return false
-            end
-            peer.turboNonce=id
-            if only~=peer then
-                self.turboControl=TurboWire({peer=sender,session=peer.session,id=id,mode=mode},"D")
-                return true
-            end
-            self:EndTurbo(nil,false)
-            self.turbo={peer=sender,session=peer.session,id=id,mode=mode,initiator=false,
-                phase="accepting",deadline=now+turboHandshake,nextSend=now}
-            self.turboNote=nil;self.statusDirty=true
-        elseif matching then
-            if command=="D" and state.phase=="offering" then self:EndTurbo("declined",false)
-            elseif TurboPeer()~=peer then self:RunTurbo(now)
-            elseif command=="A" and state.phase=="offering" and state.sentPhase=="offering" then state.phase="committing";state.nextSend=now
-            elseif command=="C" and state.phase=="accepting" and state.sentPhase=="accepting" then state.phase="readying";state.nextSend=now
-            elseif (command=="K" or command=="V") and state.phase=="readying" and state.sentPhase=="readying" then
-                -- Stay at the stock rate until the requester proves it got Ready.
-                ActivateTurbo(state,now)
-            elseif command=="V" and state.phase=="active" then state.peerUntil=now+turboHandshake
-            elseif command=="R" and state.initiator and state.phase=="active" and now<state.confirmUntil
-                and now-(state.lastConfirm or 0)>=1 then state.nextSend=now
-            elseif command=="R" and state.phase=="committing" and state.sentPhase=="committing" then ActivateTurbo(state,now)
-            else return false end
-        else return false end
+        if not self.turbo:Receive(text,sender) then return false end
         self.stats.receivedBytes=self.stats.receivedBytes+string.len(text)+string.len(Sync.TURBO_PREFIX)
         return true
     end
@@ -1936,7 +1865,6 @@ function Sync.New(options)
 
     function self:GetStatus(raidId)
         local peers,available,confirmed,interrupted={},0,0,false
-        local availablePeer
         local overall,globalActivities=self:GetOverallStatus()
         local activities=raidId and StatusActivities(raidId) or globalActivities
         local connectingCount,phase,phaseRank=0,"idle",0
@@ -1962,7 +1890,6 @@ function Sync.New(options)
             local requestedRaidCount=0
             if fresh then
                 available=available+1
-                availablePeer=name
                 local nextRaid,nextPause
                 if self.enabled and not paused then
                     local inventory=peer.inventory and peer.inventory.raids or emptyValues
@@ -2046,7 +1973,7 @@ function Sync.New(options)
         return {enabled=self.enabled,localOnly=confirmed==0,compatible=available>0 or CountMap(self.incompatiblePeers)==0,reason=self.reason,message=message,
             historyPending=historyPending,stateReceiving=self.stateImport and self.stateImport.raidId or nil,lastError=lastError,interrupted=interrupted,hasError=hasError,paused=paused or nil,scope=self.scope,revision=self.revision,
             peers=peers,peerCount=Count(peers),availableCount=available,connectingCount=connectingCount,phase=phase,overall=overall,confirmedCount=confirmed,pending=pending,queued=Count(self.outbox),receiving=CountMap(self.incoming),
-              bufferBytes=self.bufferBytes,request=self.request and self.request.payload.type or nil,turbo=self:ReadTurboStatus(available,paused,availablePeer),
+             bufferBytes=self.bufferBytes,request=self.request and self.request.payload.type or nil,turbo=self.turbo:GetStatus(paused,available),
             sentBytes=self.stats.sentBytes,receivedBytes=self.stats.receivedBytes,applied=self.stats.applied,
             duplicates=self.stats.duplicates,conflicts=self.stats.conflicts,retries=self.stats.retries,rejected=self.stats.rejected}
     end
@@ -2092,6 +2019,7 @@ function Sync.New(options)
         if self.starts>1 then self.session=string.sub(self.session,1,20).."-r"..self.starts end
         if not Session(self.session) then Status("invalid-session");return false,self.reason end
         self.enabled=true;self.failureKey=nil;self.lastError=nil;self.lastErrorMessage=nil;self.lastTick=Now();self.tokens=Sync.limits.burst;self.discoveryRemaining=2;self.discoveryAt=Now()+3
+        self.budgetRate=nil;self.normalTokens=self.tokens;self.lastServedNormal=nil
         local queued,reason=Hello()
         if not queued then self:Stop(reason);return false,reason end
         for id in pairs(retired) do
@@ -2101,8 +2029,8 @@ function Sync.New(options)
         Status("discovering");return true
     end
     function self:Stop(reason)
-        self.turbo=nil;self.turboRate=nil;self.turboNote=nil;self.turboControl=nil
         self.enabled=false;self.peers={};self.incompatiblePeers={};self.outbox={};self.controls={};self.incoming={};self.completed={};self.decodes={};self.exports={}
+        self.turbo:Reset();self.budgetRate=nil;self.lastServedNormal=nil
         self.dependencies={};self.sentOperations={};self.receipts={};self.receiptRanges=0;self.outgoing=nil;self.encoding=nil;self.request=nil;self.backgroundRequest=nil;self.backgroundOutgoing=nil;self.backgroundEncoding=nil;self.bufferBytes=0;self.discoveryAt=nil;self.announce=nil;self.deltaAt=nil;self.pausedAt=nil;self.pauseReason=nil;self.catchupCandidates={};self.importCounts=nil
         self.stateImport=nil;self.stateDelivery=nil;self.stateExports=nil;self.stateCache=nil;self.pendingApplications=nil;self.pendingBytes=0;self.stateCancels=nil;self.stateSources=nil
         self.syncRun=nil;self.overallCache=nil;self.overallWork=nil;self.overallPhase=nil
@@ -3028,13 +2956,22 @@ function Sync.New(options)
         if not self.encoding then
             local index
             for candidate,message in ipairs(self.outbox) do
-                if (not self.backgroundOutgoing or message.priority<self.backgroundOutgoing.priority) and Runnable(message.priority,message.payload.raidId or message.payload.operation and message.payload.operation.raidId) and (not index or message.priority<self.outbox[index].priority) then index=candidate end
+                if (not self.backgroundOutgoing or message.priority<self.backgroundOutgoing.priority)
+                    and Runnable(message.priority,message.payload.raidId or message.payload.operation and message.payload.operation.raidId) then
+                    local selected=index and self.outbox[index]
+                    -- Existing urgent/raid priority wins. At equal priority alternate
+                    -- budget classes at message boundaries and retain FIFO within each.
+                    if not selected or message.priority<selected.priority or self.budgetRate and message.priority==selected.priority
+                        and self.lastServedNormal==(self:TurboRateFor(selected)==nil)
+                        and self.lastServedNormal~=(self:TurboRateFor(message)==nil) then index=candidate end
+                end
             end
             if not index then return end
             local message=table.remove(self.outbox,index)
+            if self.budgetRate then self.lastServedNormal=self:TurboRateFor(message)==nil else self.lastServedNormal=nil end
             local operation=message.payload.type=="operation" and message.payload.operation
             if operation and not Allowed(operation.raidId) then return end
-            self.encoding={messageKind=message.payload.type,transferKind=message.transferKind,stateToken=message.payload.type=="state-page" and message.payload.token or nil,audience=message.payload.audience,target=message.target,priority=message.priority,raidId=message.payload.raidId or operation and operation.raidId,responseRequest=message.payload.request,job=self.codec.BeginEncode(message.payload),
+            self.encoding={messageKind=message.payload.type,transferKind=message.transferKind,stateToken=message.payload.type=="state-page" and message.payload.token or nil,audience=message.payload.audience,wireAudience=message.payload.audience,target=message.target,priority=message.priority,raidId=message.payload.raidId or operation and operation.raidId,responseRequest=message.payload.request,job=self.codec.BeginEncode(message.payload),
                 requestId=FindRequest(message.target,message.payload.request) and message.payload==FindRequest(message.target,message.payload.request).payload and message.payload.request or nil,
                 advertisement=(message.payload.type=="summary" or message.payload.type=="raid-summary") and {generation=message.payload.generation,entries=message.payload.summary.entries} or nil,
                 receipt=operation and {audience=message.payload.audience and CopyAudience(message.payload.audience) or nil,peer=message.target,peerSession=self.peers[message.target] and self.peers[message.target].session,
@@ -3055,7 +2992,7 @@ function Sync.New(options)
         if size<32 then Reject("chunk-envelope-limit",encoding.target,"encode");return end
         local total=math.ceil(string.len(text)/size)
         if total>16384 then Reject("chunk-count-limit",encoding.target,"encode");return end
-        self.outgoing={messageKind=encoding.messageKind,transferKind=encoding.transferKind,stateToken=encoding.stateToken,audience=encoding.audience,ackPeer=ackPeer,raidId=encoding.raidId,target=encoding.target,session=session,id=tostring(self.sequence),priority=encoding.priority,text=text,size=size,total=total,ack=0,sent=0,activity=Now(),attempts=0,requestId=encoding.requestId,responseRequest=encoding.responseRequest,advertisement=encoding.advertisement}
+        self.outgoing={messageKind=encoding.messageKind,transferKind=encoding.transferKind,stateToken=encoding.stateToken,audience=encoding.audience,wireAudience=encoding.wireAudience,ackPeer=ackPeer,raidId=encoding.raidId,target=encoding.target,session=session,id=tostring(self.sequence),priority=encoding.priority,text=text,size=size,total=total,ack=0,sent=0,activity=Now(),attempts=0,requestId=encoding.requestId,responseRequest=encoding.responseRequest,advertisement=encoding.advertisement}
         if encoding.receipt then
             if CountMap(self.sentOperations)>=128 then
                 local oldest
@@ -3065,10 +3002,12 @@ function Sync.New(options)
             self.sentOperations[self.outgoing.id]=encoding.receipt
         end
     end
-    local function Send(text,prefix)
+    local function Send(text,prefix,outgoing)
         prefix=prefix or Sync.PREFIX
         local cost=string.len(text)+string.len(prefix)
         if self.tokens<cost then return false end
+        local flowRate=self.budgetRate and (self:TurboRateFor(outgoing) or Sync.limits.rate)
+        if flowRate and self:BandwidthDelay(cost,self.lastTick,outgoing,flowRate)>0 then return false end
         if string.len(text)>Sync.limits.packet then Reject("packet-limit");return false end
         local ok,result=pcall(options.send,prefix,text,"GUILD")
         if not ok or result==false then
@@ -3076,7 +3015,8 @@ function Sync.New(options)
             -- and keep an actionable error instead of retrying every frame.
             Failure("send-failed",nil,"send",ok and "messaging API returned false" or LogText(result));self:Stop("send-failed");return false
         end
-        self.tokens=self.tokens-cost;self.stats.sentBytes=self.stats.sentBytes+cost;self.revision=self.revision+1;return true
+        self:SpendBandwidth(cost,outgoing,flowRate)
+        self.stats.sentBytes=self.stats.sentBytes+cost;self.revision=self.revision+1;return true
     end
     local function Serving(name,id)
         for _,task in ipairs(self.exports) do if task.peer==name and (not id or task.raidId==id or task.operation and task.operation.raidId==id) then return true end end
@@ -3094,7 +3034,7 @@ function Sync.New(options)
         end
         local now=Now()
         RefreshPauses()
-        if self.turbo then self:RunTurbo(now) end
+        self.turbo:Tick(now)
         self:RefillTokens(now)
         for name in pairs(self.peers) do if not Authority(name) then RemovePeer(name) end end
         for name,peer in pairs(self.peers) do
@@ -3254,7 +3194,7 @@ function Sync.New(options)
         if outgoing and Runnable(outgoing.priority,outgoing.raidId) and now-outgoing.activity>Sync.limits.retry then
             if outgoing.sent>outgoing.ack and outgoing.attempts<3 then
                 self:TrackRoundTripRetry(outgoing)
-                if self.turboRate then self:NoteTurboRetry() end
+                if self:TurboRateFor(outgoing) then self.turbo:NoteRetry(outgoing.ackPeer or outgoing.target) end
             end
             outgoing.rttSentAt=nil
             outgoing.sent=outgoing.ack;outgoing.activity=now;outgoing.attempts=outgoing.attempts+1;self.stats.retries=self.stats.retries+1
@@ -3266,21 +3206,20 @@ function Sync.New(options)
             end
         end
         for packet=1,Sync.limits.packetsPerTick do
-            local text,prefix=self.controls[1]
-            if not text and (self.turbo or self.turboControl) then
-                text=self:GetTurboPacket(now)
-                if text then prefix=Sync.TURBO_PREFIX end
+            local text,turboPeer=self.controls[1]
+            if not text then
+                text,turboPeer=self.turbo:GetPacket(now)
             end
             if text then
-                if not Send(text,prefix) then break end
-                if prefix then self:TurboPacketSent(now,text) else table.remove(self.controls,1) end
+                if not Send(text,turboPeer and Sync.TURBO_PREFIX or nil) then break end
+                if turboPeer then self.turbo:OnPacketSent(now,turboPeer) else table.remove(self.controls,1) end
             elseif outgoing and (not outgoing.pressureUntil or now>=outgoing.pressureUntil) and Runnable(outgoing.priority,outgoing.raidId) and outgoing.sent<outgoing.total and outgoing.sent<outgoing.ack+Sync.limits.window then
                 local index=outgoing.sent+1
                 -- A request follows local scheduling but the source must be able
                 -- to decode it even when its policy defers the requested data.
                 local wirePriority=outgoing.requestId and math.min(1,outgoing.priority) or outgoing.priority
                 text=table.concat({"D",outgoing.target,outgoing.session,outgoing.id,tostring(index),tostring(outgoing.total),tostring(wirePriority)..(outgoing.ackPeer and ","..outgoing.ackPeer or ""),string.sub(outgoing.text,(index-1)*outgoing.size+1,index*outgoing.size)},"~")
-                if not Send(text) then break end
+                if not Send(text,nil,outgoing) then break end
                 -- Match only a first transmission at a cumulative ACK boundary.
                 if index>(outgoing.everSent or 0) and outgoing.attempts==0 and (index==outgoing.total or math.mod(index,Sync.limits.window)==0) then
                     self:MarkRoundTrip(outgoing,index)
@@ -3317,7 +3256,7 @@ function Sync.New(options)
     end
     function self:HasWork()
         if not self.enabled or self.pausedAt then return false end
-        if self.turbo or self.turboControl then return true end
+        if self.turbo:NextWake(Now()) then return true end
         RefreshPauses()
         if StateWorkPending() or PendingReady() or next(self.stateCancels or emptyValues) then return true end
         if AwaitingStatePage() then return true end
@@ -3404,14 +3343,9 @@ function Sync.New(options)
         for _,entry in ipairs(self.exports) do if Runnable(entry.priority,entry.raidId or entry.operation and entry.operation.raidId) and Count(self.outbox)<Sync.limits.outbox then return now end end
         if not self.outgoing then for _,entry in ipairs(self.outbox) do if Runnable(entry.priority,entry.raidId or entry.payload and (entry.payload.raidId or entry.payload.operation and entry.payload.operation.raidId)) then return now end end end
         local wake=self.discoveryAt
-        local turbo=self.turbo
-        local turboReady=self.turboControl or turbo and ((turbo.nextSend and turbo.nextSend<=now) or (turbo.presenceAt and turbo.presenceAt<=now))
-        if turbo then
-            if not wake or turbo.deadline<wake then wake=turbo.deadline end
-            if turbo.peerUntil and turbo.peerUntil<wake then wake=turbo.peerUntil end
-            if turbo.nextSend and turbo.nextSend>now and turbo.nextSend<wake then wake=turbo.nextSend end
-            if turbo.presenceAt and turbo.presenceAt>now and turbo.presenceAt<wake then wake=turbo.presenceAt end
-        end
+        local turboWake=self.turbo:NextWake(now)
+        local turboReady=self.turbo:PacketReady(now)
+        if turboWake and (not turboReady or turboWake>now) and (not wake or turboWake<wake) then wake=turboWake end
         if self.pathAnnouncementAt and (not wake or self.pathAnnouncementAt<wake) then wake=self.pathAnnouncementAt end
         local recover=self:GetRecoveryWake()
         if recover and (not wake or recover<wake) then wake=recover end
@@ -3426,11 +3360,10 @@ function Sync.New(options)
         local outgoing=self.outgoing
         if Count(self.controls)>0 or turboReady or (outgoing and Runnable(outgoing.priority,outgoing.raidId)
             and outgoing.sent<math.min(outgoing.total,outgoing.ack+Sync.limits.window)) then
-            local rate=self:SendRate()
-            local available=math.min(Sync.limits.burst,self.tokens+math.max(0,now-self.lastTick)*rate)
-            local prefix=turboReady and Sync.TURBO_PREFIX or Sync.PREFIX
-            local ready=now+math.max(0,Sync.limits.packet+string.len(prefix)-available)/rate
-            if outgoing and outgoing.pressureUntil and not turboReady and Count(self.controls)==0 then ready=math.max(ready,outgoing.pressureUntil) end
+            local control=Count(self.controls)>0 or turboReady
+            local prefix=turboReady and Count(self.controls)==0 and Sync.TURBO_PREFIX or Sync.PREFIX
+            local ready=now+self:BandwidthDelay(Sync.limits.packet+string.len(prefix),now,not control and outgoing or nil)
+            if outgoing and outgoing.pressureUntil and not control then ready=math.max(ready,outgoing.pressureUntil) end
             if not wake or ready<wake then wake=ready end
         elseif outgoing and Runnable(outgoing.priority,outgoing.raidId) then
             local retry=outgoing.activity+Sync.limits.retry;if not wake or retry<wake then wake=retry end
