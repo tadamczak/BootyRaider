@@ -115,10 +115,10 @@ local function OfficerRttChanged(peer,previous)
 end
 local turboChoices={{value=0,text="Normal"},{value=1,text="Turbo 1.5×"},{value=2,text="Turbo 2×"}}
 local emptyTurbo={}
-local turboLabels={pending="Pending",active="Active",unavailable="Unavailable"}
+local turboLabels={pending="Pending",active="Active"}
 local turboReasons={ ["no-peer"]="A compatible officer must be online.", ["many-peers"]="Turbo requires exactly one connected officer on each side.",
     ["no-reply"]="The officer did not respond.",declined="The officer declined Turbo.",expired="The five-minute Turbo period ended.",
-     connection="The Turbo agreement ended.",retry="Three transfer retries restored the normal limit." }
+    connection="The Turbo agreement ended.",retry="Three transfer retries restored the normal limit.",paused="Waiting for the guild roster." }
 local function TurboChanged(status,previous)
     local turbo,old=status.turbo or emptyTurbo,previous.turbo or emptyTurbo
     return turbo.mode~=old.mode or turbo.requested~=old.requested or turbo.state~=old.state
@@ -308,7 +308,7 @@ local function RefreshSyncControls(self,status)
     if not self.api.IsSyncEnabled or not self.api.SetSyncEnabled then return end
     local enabled=self.api.IsSyncEnabled()
     if not self.toggleSync then
-        self.toggleSync=Button(frame,"",10,-36,106,function()
+        self.toggleSync=Button(frame,"",10,-36,86,function()
             local ok,reason=self.api.SetSyncEnabled(not self.api.IsSyncEnabled())
             Message(self,ok and "" or reason or "Could not change synchronization.")
             if not ok and self.private then Raider.Runtime.Print(self.message:GetText()) end
@@ -319,45 +319,50 @@ local function RefreshSyncControls(self,status)
                 or "Allow this character to synchronize shared raids."
         end)
         if self.api.SetTurboMode then
-            self.turboLabel,self.turboMode,self.turboPanel=UI.CreateChoiceField({parent=frame,label="Speed",x=130,y=0,
-                buttonOffset=48,width=122,height=68,firstY=-6,step=20,initialText="Normal",choices=turboChoices,
+            local label,modeButton,panel=UI.CreateChoiceField({parent=frame,label="",x=0,y=0,
+                buttonOffset=0,width=104,height=68,firstY=-6,step=20,initialText="Normal",choices=turboChoices,
                 getValue=function() return self.turboValue or 0 end,
                 onSelect=function(mode)
                     if not self.api.IsSyncEnabled() then return end
+                    local choiceStatus=self.api.GetStatus(self.raidId).turbo
+                    if self.private or self.turboEnabled==false or choiceStatus and choiceStatus.state=="unavailable" then return end
                     local ok,reason=self.api.SetTurboMode(mode)
                     Message(self,ok and "" or reason or "Could not change synchronization speed.")
                     self:Refresh()
                 end})
+            label:Hide()
+            self.turboMode,self.turboPanel=modeButton,panel
             UI.AttachTooltip(self.turboMode,"Transfer speed",function()
                 local summary="Turbo temporarily raises the sending limit on both clients after they agree."
                 return self.turboDetail and summary.."\n"..self.turboDetail or summary
             end)
-            self.turboStatus=Label(frame,"",310,0,170,22)
-            self.turboStatus:SetJustifyV("MIDDLE")
-            if self.turboStatus.SetWordWrap then self.turboStatus:SetWordWrap(false) end
         end
     end
     if enabled~=self.syncEnabled then
         self.syncEnabled=enabled
-        self.toggleSync:SetText(enabled and "Stop Sync" or "Enable Sync")
-        if self.turboMode then UI.SetButtonEnabled(self.turboMode,enabled) end
+        self.toggleSync:SetText(enabled and "Stop Sync" or "Start Sync")
         UI.SetButtonEnabled(self.startSync,enabled)
     end
     if not self.turboMode then return end
     local turbo=enabled and status.turbo or emptyTurbo
-    local value=(turbo.state=="active" and turbo.mode or turbo.state=="pending" and turbo.requested) or 0
+    local canChoose=enabled and not self.private and turbo.state~="unavailable"
+    if self.turboEnabled~=canChoose then
+        self.turboEnabled=canChoose
+        UI.SetButtonEnabled(self.turboMode,canChoose)
+    end
+    local value=(turbo.state=="active" and turbo.mode or turbo.state=="pending" and turboLabels.pending
+        or turbo.state=="unavailable" and "Turbo") or 0
     if self.turboValue~=value then
         self.turboValue=value
         self.turboMode:RefreshChoiceValues()
     end
-    local caption=turboLabels[turbo.state] or ""
-    if (turbo.state=="pending" or turbo.state=="active") and turbo.peer then caption=caption.." · "..turbo.peer end
-    self.turboDetail=turboReasons[turbo.reason] or (caption~="" and caption or nil)
-    if self.turboStatus:GetText()~=caption then self.turboStatus:SetText(caption) end
-    SetVisible(self.turboLabel,not self.private)
+    local detail=turboLabels[turbo.state]
+    local requested=turbo.state=="pending" and turboChoices[(turbo.requested or 0)+1]
+    if detail and requested and requested.value>0 then detail=detail.." · "..requested.text end
+    if detail and turbo.peer then detail=detail.." · "..turbo.peer end
+    self.turboDetail=turboReasons[turbo.reason] or detail
     SetVisible(self.turboMode,not self.private)
-    SetVisible(self.turboStatus,not self.private and enabled and caption~="")
-    if self.private or not enabled then SetVisible(self.turboPanel,false) end
+    if not canChoose then SetVisible(self.turboPanel,false) end
 end
 local function TextPane(frame,x,y,width,height,name)
     local host=UI.CreateContainer(nil,frame)
@@ -440,7 +445,6 @@ function Sync.Create(parent,api)
     controller.progress:SetJustifyV("MIDDLE")
     controller.progress:SetTextColor(unpack(UI.Theme.colors.goldText))
     controller.progressBar=UI.ProgressBar.Create(frame,410,22,true)
-    controller.progressBar:SetPoint("LEFT",controller.progress,"RIGHT",8,0)
     controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progressBar,"Sync progress",function() return controller.progressDetail or "" end)
     controller.raidStatusDescription=Label(frame,raidStatusDescription,14,0,638)
     controller.headings={}
@@ -853,12 +857,12 @@ function Sync.Create(parent,api)
         status=status or self.api.GetStatus(self.raidId);self.revision=status.revision
         self:RefreshSyncControls(status)
         for _,widget in ipairs({self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
-            self.progress,self.progressBar}) do SetVisible(widget,not self.private) end
+            self.progressBar}) do SetVisible(widget,not self.private) end
         if self.officersTooltip then SetVisible(self.officersTooltip,not self.private) end
         if self.private then
             self.officersText=nil;self.renderedStatus=nil
             for _,widget in ipairs({self.message,self.empty,self.retry,self.selection,self.inspect,self.recover,self.raidStatusDescription,
-                self.progressTooltip}) do SetVisible(widget,false) end
+                self.progress,self.progressTooltip}) do SetVisible(widget,false) end
             for _,row in ipairs(self.rows) do SetVisible(row,false) end
             for _,heading in ipairs(self.headings) do SetVisible(heading,false) end
             if self.toolbar then SetVisible(self.toolbar,false) end
@@ -920,14 +924,12 @@ function Sync.Create(parent,api)
     end
     function frame:LayoutContent(w,h)
         if controller.private then return end
-        LayoutPoint(controller.tabs.sessions,"TOPLEFT",self,"TOPLEFT",10,-36)
-        LayoutPoint(controller.tabs.log,"LEFT",controller.tabs.sessions,"RIGHT",6,0)
-        local officerWidth=math.max(1,w-222)
+        local officerWidth=math.max(1,w-28)
         local officers=controller.officers
         local summary=controller.officersSummary or ""
         if controller.layoutOfficerWidth~=officerWidth or controller.layoutWindowHeight~=h
             or controller.layoutOfficerSummary~=summary or controller.layoutInterruptedCount~=controller.interruptedCount then
-            LayoutPoint(officers,"TOPLEFT",self,"TOPLEFT",208,-39);LayoutWidth(officers,officerWidth)
+            LayoutPoint(officers,"TOPLEFT",self,"TOPLEFT",14,-36);LayoutWidth(officers,officerWidth)
             officers:SetText(summary)
             local height=math.max(22,UI.MeasureTextHeight(officers,officerWidth,true))
             if height>math.max(32,h-180) or w<600 and height>32 then
@@ -940,22 +942,31 @@ function Sync.Create(parent,api)
             controller.layoutInterruptedCount=controller.interruptedCount
         end
         local headerHeight=controller.layoutOfficerHeight
-        local labelWidth=math.max(1,math.ceil(controller.progress:GetStringWidth()))
-        LayoutWidth(controller.progress,labelWidth)
-        LayoutPoint(controller.progress,"TOPLEFT",self,"TOPLEFT",14,-39-headerHeight)
-        LayoutWidth(controller.progressBar,w-labelWidth-36)
-        if controller.toggleSync then
-            local controlsY=-66-headerHeight
-            LayoutPoint(controller.toggleSync,"TOPLEFT",self,"TOPLEFT",10,controlsY)
-            if controller.turboMode then
-                LayoutPoint(controller.turboLabel,"TOPLEFT",self,"TOPLEFT",130,controlsY-4)
-                LayoutPoint(controller.turboMode,"TOPLEFT",self,"TOPLEFT",178,controlsY)
-                LayoutPoint(controller.turboStatus,"TOPLEFT",self,"TOPLEFT",310,controlsY)
-                LayoutWidth(controller.turboStatus,w-324)
-            end
-            headerHeight=headerHeight+24
+        local progressY=-41-headerHeight
+        local barLeft,barRight=10,w-14
+        local showCaption=w>=620 or not controller.toggleSync
+        if showCaption then
+            local labelWidth=math.max(1,math.ceil(controller.progress:GetStringWidth()))
+            LayoutWidth(controller.progress,labelWidth)
+            LayoutPoint(controller.progress,"TOPLEFT",self,"TOPLEFT",14,progressY)
+            barLeft=14+labelWidth+8
         end
-        headerHeight=headerHeight+28
+        SetVisible(controller.progress,showCaption)
+        if controller.toggleSync then
+            local toggleX=barRight-controller.toggleSync:GetWidth()
+            LayoutPoint(controller.toggleSync,"TOPLEFT",self,"TOPLEFT",toggleX,progressY)
+            barRight=toggleX-6
+            if controller.turboMode then
+                local modeX=barRight-controller.turboMode:GetWidth()
+                LayoutPoint(controller.turboMode,"TOPLEFT",self,"TOPLEFT",modeX,progressY+1)
+                barRight=modeX-8
+            end
+        end
+        LayoutPoint(controller.progressBar,"TOPLEFT",self,"TOPLEFT",barLeft,progressY)
+        LayoutWidth(controller.progressBar,math.max(1,barRight-barLeft))
+        LayoutPoint(controller.tabs.sessions,"TOPLEFT",self,"TOPLEFT",10,progressY-27)
+        LayoutPoint(controller.tabs.log,"LEFT",controller.tabs.sessions,"RIGHT",6,0)
+        headerHeight=headerHeight+52
         if not controller.toolbar then
             local toolbar=UI.CreateToolbarSurface(self,false,true);controller.toolbar=toolbar
             toolbar:SetFrameLevel(self:GetFrameLevel())

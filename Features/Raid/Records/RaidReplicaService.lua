@@ -2034,6 +2034,7 @@ function Replica.Create(options)
         applying="Applying…",transferring="Syncing…",retrying="Retrying…",waiting="Waiting for transfer",paused="Sync paused"}
     local overallSyncLabels={checking="Checking for changes",syncing="Syncing…",paused="Sync paused",waiting="Waiting for officer",
         interrupted="Sync interrupted",disabled="Sync off",error="Sync error! Send log"}
+    local turboOffline={mode=0,state="unavailable",reason="no-peer"}
     function api.GetStatus(id)
         local transport=state.transport and state.transport.GetStatus and state.transport:GetStatus(id and Canonical(id)) or {}
         for _,peer in ipairs(transport.peers or {}) do
@@ -2109,7 +2110,7 @@ function Replica.Create(options)
         if not syncEnabled or id and not api.IsRaidSyncEnabled(id) then syncStatus="Sync off" end
         return {syncStatus=syncStatus,dataRevision=state.revision,revision=state.revision+(transport.revision or 0),localOnly=transport.localOnly~=false,pending=transport.pending or 0,catchingUp=catchingUp or nil,
             conflicts=conflicts,compatible=transport.compatible~=false,peers=type(transport.peers)=="table" and transport.peers or {},overall=transport.overall,
-            syncEnabled=syncEnabled,turbo=transport.turbo,
+            syncEnabled=syncEnabled,turbo=transport.turbo or (not transport.enabled and turboOffline or nil),
             raidName=raidName,retryAvailable=syncEnabled and (transport.interrupted or waitingForSource or transport.lastError~=nil),lifecycle=lifecycle,lifecycleRevision=lifecycleRevision,
             endedBy=endedBy,savedAndEnded=savedAndEnded,recordingGap=recordingGap,csrWithheld=blocked and true or false,needsAttention=localFailure and true or false,message=message}
     end

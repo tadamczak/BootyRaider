@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.2 — 2026-12-08
+
+- Compact the Sync header and disable the Turbo picker when no eligible pair is connected.
+
 ## 2.1.0-dev.1 — 2026-12-08
 
 - Add an emergency global Sync switch to the synchronization window.

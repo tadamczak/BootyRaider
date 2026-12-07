@@ -132,6 +132,11 @@ function Sync.New(options)
         peers={},incompatiblePeers={},retiredSessions={},outbox={},controls={},incoming={},completed={},decodes={},exports={},dependencies={},sentOperations={},receipts={},receiptRanges=0,
         sequence=0,generation=0,revision=0,tokens=Sync.limits.burst,bufferBytes=0,catchup={},catchupCandidates={},catchupTargets={},
         stats={sentBytes=0,receivedBytes=0,applied=0,duplicates=0,conflicts=0,retries=0,rejected=0}}
+    local turboAvailability={
+        normal={mode=0,state="normal"},
+        noPeer={mode=0,state="unavailable",reason="no-peer"},
+        manyPeers={mode=0,state="unavailable",reason="many-peers"},
+        paused={mode=0,state="unavailable",reason="paused"}}
     local operations=Raider.Services.RaidOperations.CreateReceiver(self.journal,self.db,options)
     local function Now() return options.now and options.now() or 0 end
     local rttClock=options.rttClock
@@ -232,7 +237,7 @@ function Sync.New(options)
         if self.turboRate then self:RefillTokens(Now());self.turboRate=nil end
         self.turbo=nil
         self.turboControl=notify and TurboWire(state,"X") or nil
-        self.turboNote=reason and {mode=0,requested=state.mode,state="unavailable",peer=state.peer,rate=Sync.limits.rate,reason=reason} or nil
+        self.turboNote=reason and {mode=0,state="normal",peer=state.peer,rate=Sync.limits.rate,reason=reason} or nil
         self.statusDirty=true
     end
     local function ActivateTurbo(state,now)
@@ -245,9 +250,15 @@ function Sync.New(options)
         state.nextSend=state.initiator and now or nil
         self.statusDirty=true
     end
-    function self:ReadTurboStatus()
+    function self:ReadTurboStatus(available,paused,peerName)
+        if paused then return turboAvailability.paused end
+        if available==0 then return turboAvailability.noPeer end
+        if available>1 then return turboAvailability.manyPeers end
         local state=self.turbo
-        if not state then return self.turboNote end
+        if not state or state.peer~=peerName then
+            local note=self.turboNote
+            return note and note.peer==peerName and note or turboAvailability.normal
+        end
         local active=state.phase=="active" and Now()<state.deadline
         return {mode=active and state.mode or 0,requested=state.mode,state=active and "active" or "pending",
             peer=state.peer,rate=active and turboRates[state.mode] or Sync.limits.rate}
@@ -262,9 +273,7 @@ function Sync.New(options)
         if not self:RefreshReadiness() then return false,"Enable Raid Sync before choosing Turbo." end
         local peer,reason=TurboPeer()
         if not peer then
-            self:EndTurbo(reason,true)
-            self.turboNote={mode=0,requested=mode,state="unavailable",rate=Sync.limits.rate,reason=reason}
-            self.statusDirty=true
+            self:EndTurbo(nil,true)
             return false,reason=="many-peers" and "Turbo needs exactly one connected officer." or "Connect to another officer before choosing Turbo."
         end
         local current=self.turbo
@@ -280,9 +289,9 @@ function Sync.New(options)
     function self:RunTurbo(now)
         local state=self.turbo
         if not state then return end
-        local peer,reason=TurboPeer()
+        local peer=TurboPeer()
         if not peer or peer.name~=state.peer or peer.session~=state.session then
-            self:EndTurbo(reason=="many-peers" and reason or "connection",true)
+            self:EndTurbo("connection",true)
         elseif now>=state.deadline then
             self:EndTurbo(state.phase=="active" and "expired" or "no-reply",true)
         elseif state.peerUntil and now>=state.peerUntil then
@@ -1927,6 +1936,7 @@ function Sync.New(options)
 
     function self:GetStatus(raidId)
         local peers,available,confirmed,interrupted={},0,0,false
+        local availablePeer
         local overall,globalActivities=self:GetOverallStatus()
         local activities=raidId and StatusActivities(raidId) or globalActivities
         local connectingCount,phase,phaseRank=0,"idle",0
@@ -1952,6 +1962,7 @@ function Sync.New(options)
             local requestedRaidCount=0
             if fresh then
                 available=available+1
+                availablePeer=name
                 local nextRaid,nextPause
                 if self.enabled and not paused then
                     local inventory=peer.inventory and peer.inventory.raids or emptyValues
@@ -2035,7 +2046,7 @@ function Sync.New(options)
         return {enabled=self.enabled,localOnly=confirmed==0,compatible=available>0 or CountMap(self.incompatiblePeers)==0,reason=self.reason,message=message,
             historyPending=historyPending,stateReceiving=self.stateImport and self.stateImport.raidId or nil,lastError=lastError,interrupted=interrupted,hasError=hasError,paused=paused or nil,scope=self.scope,revision=self.revision,
             peers=peers,peerCount=Count(peers),availableCount=available,connectingCount=connectingCount,phase=phase,overall=overall,confirmedCount=confirmed,pending=pending,queued=Count(self.outbox),receiving=CountMap(self.incoming),
-             bufferBytes=self.bufferBytes,request=self.request and self.request.payload.type or nil,turbo=self:ReadTurboStatus(),
+              bufferBytes=self.bufferBytes,request=self.request and self.request.payload.type or nil,turbo=self:ReadTurboStatus(available,paused,availablePeer),
             sentBytes=self.stats.sentBytes,receivedBytes=self.stats.receivedBytes,applied=self.stats.applied,
             duplicates=self.stats.duplicates,conflicts=self.stats.conflicts,retries=self.stats.retries,rejected=self.stats.rejected}
     end
