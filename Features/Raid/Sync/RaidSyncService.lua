@@ -2558,17 +2558,8 @@ function Sync.New(options)
     end
     local function Schedule()
         local importing=self.stateImport
-        if importing then
-            importing.priority=Priority(importing.raidId)
-            if ActiveRaid() and importing.raidId~=ActiveRaid() and importing.priority>1 then
-                for _,field in ipairs(requestFields) do local request=self[field]
-                    if request and request.payload.type=="state-request" and request.payload.raidId==importing.raidId then
-                        Control(table.concat({"C",request.peer,self.session,tostring(request.id)},"~"));self[field]=nil
-                    end
-                end
-                CancelStateImport(importing);self.stateImport=nil;self.stateDelivery=nil
-            end
-        end
+        local activeRaid=importing and ActiveRaid()
+        if importing then importing.priority=Priority(importing.raidId) end
         if self.request and self.request.priority==0 then return end
         local now=Now()
         local chosen,range,priority,dependencyId
@@ -2606,8 +2597,10 @@ function Sync.New(options)
                         local rank=Priority(candidate.raidId)
                         local parked=self.backgroundRequest and self.backgroundRequest.payload
                         local duplicate=parked and parked.raidId==candidate.raidId and parked.origin==candidate.origin and parked.first==candidate.first
-                        if not duplicate and not (self.stateImport and self.stateImport.raidId==candidate.raidId)
-                            and not (StateEnabled() and self.stateImport and NeedsState(peer,candidate)) and self:RequestRunnable(peer,rank,candidate.raidId) and not (dependencyId and priority<=rank) and Better(peer,rank,chosen,priority) then
+                        local activePreempts=importing and candidate.raidId==activeRaid and rank<importing.priority
+                        if not duplicate and not (importing and importing.raidId==candidate.raidId)
+                            and (activePreempts or not (StateEnabled() and importing and NeedsState(peer,candidate)))
+                            and self:RequestRunnable(peer,rank,candidate.raidId) and not (dependencyId and priority<=rank) and Better(peer,rank,chosen,priority) then
                             chosen=peer;range=candidate;priority=rank;dependencyId=nil
                         end
                         end
@@ -2646,7 +2639,7 @@ function Sync.New(options)
         end
         if not self.request then
             local importing,peer=AwaitingStatePage()
-            if importing and Eligible(peer,now) then
+            if importing and Eligible(peer,now) and (not priority or priority>=importing.priority) then
                 if not importing.leader or importing.leader==self.actor or importing.repair or now-(importing.activity or 0)>=Sync.limits.timeout then
                     Request(peer,{type="state-request",raidId=importing.raidId,offset=importing.offset,token=importing.token},importing.priority);return
                 end
@@ -2662,9 +2655,20 @@ function Sync.New(options)
         if chosen and priority<=1 or not inventory and chosen and not self.backgroundRequest then
             if dependencyId then Request(chosen,{type="operation-request",id=dependencyId,urgent=priority==0 or nil},priority)
             else
-                local canRequestState=priority~=0 and not range.history and StateEnabled() and not self.stateImport and not StateDeclined(chosen,range.raidId)
+                local activePreempts=importing and range.raidId==activeRaid and priority<importing.priority
+                local canRequestState=priority~=0 and not range.history and StateEnabled() and (not importing or activePreempts) and not StateDeclined(chosen,range.raidId)
                 local stateWanted=canRequestState and NeedsState(chosen,range)
                 if stateWanted then
+                    if activePreempts then
+                        -- Only a selected snapshot for the joined raid needs the
+                        -- single staging slot. A live delta can use its own request.
+                        for _,field in ipairs(requestFields) do local request=self[field]
+                            if request and request.payload.type=="state-request" and request.payload.raidId==importing.raidId then
+                                Control(table.concat({"C",request.peer,self.session,tostring(request.id)},"~"));DropRequest(request)
+                            end
+                        end
+                        CancelStateImport(importing);self.stateImport=nil;self.stateDelivery=nil;self.statusDirty=true
+                    end
                     -- A local edit invalidates staging, not the source's ability
                     -- to supply it. Reuse that source while it still advertises
                     -- the needed range; rotate only after loss/incomplete coverage.

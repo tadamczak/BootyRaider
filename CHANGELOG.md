@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2-dev.15 — 2026-12-07
+
+- Let eligible saved raid transfers finish while another session is open. Give the joined raid priority when its snapshot is needed.
+
 ## 2.0.2-dev.14 — 2026-12-06
 
 - Keep the raid synchronization panel stable while progress and log entries update, including between snapshot pages.
