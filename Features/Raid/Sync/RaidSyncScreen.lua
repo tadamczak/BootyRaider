@@ -334,7 +334,7 @@ function Sync.Create(parent,api)
     for _,button in pairs(controller.tabs) do button.bootyCaptionBottomInset=0;button.bootyLabelInsets={22,4};UI.ApplyButtonCaptionBaseline(button) end
     controller.officers=Label(frame,"",360,-36,470,36)
     controller.officersTooltip=UI.AttachLabelTooltip(frame,controller.officers,"Officer RTT",
-        function() return controller.officersText or "No other officer connected." end)
+        function() return controller.officersText or "No other officer connected." end,{live=true})
     controller.progress=Label(frame,"Sync progress",14,0,100,22)
     controller.progress:SetJustifyV("MIDDLE")
     controller.progress:SetTextColor(unpack(UI.Theme.colors.goldText))
@@ -755,7 +755,12 @@ function Sync.Create(parent,api)
         end
         if waitingForRtt then table.insert(details,"Waiting for acknowledgement of locally sent data.") end
         self.officersSummary=summary
-        self.officersText=details[1] and table.concat(details,"\n") or summary
+        local text=details[1] and table.concat(details,"\n") or summary
+        if text~=self.officersText then
+            self.officersText=text
+            local tooltip=self.officersTooltip
+            if tooltip and tooltip.RefreshTooltip then tooltip:RefreshTooltip() end
+        end
     end
     function controller:RefreshProgress(status)
         local progress=status.overall or emptyProgress

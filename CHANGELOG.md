@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2-dev.17 — 2026-12-07
+
+- Update the Officer RTT tooltip as synchronization adds measurements.
+
 ## 2.0.2-dev.16 — 2026-12-07
 
 - Show per-officer round-trip times in the Sync window using existing transfer acknowledgements.
