@@ -171,6 +171,10 @@ function Session.CreateLifecycle(options, hideWarnings)
         local detached = options.isDetachedActive and options.isDetachedActive()
         if not detached then self:CancelRosterUpdate() end
         if options.page.filterController then options.page.filterController:Hide() end
+        options.page.activeToolMenu = nil
+        if options.page.toolDropdowns then
+            for _, panel in pairs(options.page.toolDropdowns) do panel:Hide() end
+        end
         if options.page.memberMenu then options.page.memberMenu:Hide() end
         if options.page.memberMenuDismiss then options.page.memberMenuDismiss:Hide() end
         if not detached and options.page.softReserveImportDialog then options.page.softReserveImportDialog:Hide() end

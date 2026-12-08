@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.9 — 2026-12-08
+
+- Close View and other Raid tools menus when leaving the Raid screen.
+
 ## 2.1.0-dev.8 — 2026-12-08
 
 - Align Active Raids and Saved Raids and restore the normal Sync button appearance on the Raid screen.
