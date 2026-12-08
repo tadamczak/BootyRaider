@@ -40,6 +40,7 @@ end
 
 -- Native Raid settings use their own durable keys; they never inherit the main
 -- addon layout. Compact defaults fit all eight groups in the stock raid panel.
+local stockGroupWidth = 162
 local nativeRaidGroupFields = {
     { "Columns", 2, 1, 4, true },
     { "ShowClass", true }, { "ShowLevel", true }, { "ShowHeader", true }, { "ShowBorder", false },
@@ -49,7 +50,7 @@ local nativeRaidGroupFields = {
     { "MemberTexture", "game" }, { "EmptySlotTexture", "game" }, { "BorderTexture", "game" }, { "ViewBackgroundTexture", "game" }, { "FontStyle", "game" },
     { "ViewBackgroundColor", { 0.025, 0.025, 0.025 } }, { "BorderColor", { 1, 1, 1 } },
     { "ShowLootMaster", false }, { "ShowRoleIcon", true }, { "ClassColors", true }, { "AutoTileWidth", true },
-    { "TileWidth", 162, 160, 340 }, { "TileHeight", 14, 13, 28 }, { "HeaderHeight", 14, 12, 40 },
+    { "TileWidth", stockGroupWidth, 160, 340 }, { "TileHeight", 14, 13, 28 }, { "HeaderHeight", 14, 12, 40 },
     { "Margin", 0, 0, 32 }, { "GroupPadding", 3, 0, 12 }, { "TileSpacing", 1, 0, 8 }, { "ColumnSpacing", 3, 0, 32 },
     { "TileTextSize", 10, 8, 16 }, { "HeaderTextSize", 10, 8, 16 },
     { "HideEmptyGroups", false }, { "AutoAdjustVertically", false }, { "AutoAdjustHorizontally", false },
@@ -89,10 +90,11 @@ local function EnsureNativeRaidGroupSettings()
 end
 
 local function EnsureRaidGroupDefaults()
-    -- Both presentations start from the stock layout, but own their values.
+    -- The stock Raid panel is already fixed-width. The addon window can grow.
     for _,field in ipairs(nativeRaidGroupFields) do
         local key,value="raidGroup"..field[1],field[2]
         if BootyRaiderDB[key]==nil then
+            if field[1]=="AutoTileWidth" then value=false end
             if type(value)=="table" then value={value[1],value[2],value[3]} end
             BootyRaiderDB[key]=value
         end
@@ -182,6 +184,15 @@ local function InitializeDefaults(store)
         if type(color) ~= "table" or color[1] == 0.48 and color[2] == 0.38 and color[3] == 0.20 then BootyRaiderDB.nativeRaidGroupBorderColor = {1,1,1} end
         BootyRaiderDB.groupLayoutVersion = 4
     end
+    if (tonumber(store.groupLayoutVersion) or 0) < 5 then
+        -- Both former factory widths expanded across wide addon windows.
+        local width = tonumber(store.raidGroupTileWidth)
+        if store.raidGroupAutoTileWidth == true and (not width or width == 280 or width == stockGroupWidth) then
+            store.raidGroupAutoTileWidth = false
+            store.raidGroupTileWidth = stockGroupWidth
+        end
+        store.groupLayoutVersion = 5
+    end
     if BootyRaiderDB.nativeRaidVisualVersion ~= 1 then
         -- Requested once for the integrated client Raid tab; other layouts,
         -- profiles and raid data retain their independent values.
@@ -258,8 +269,7 @@ local function InitializeDefaults(store)
     if BootyRaiderDB.raidGroupShowLootMaster == nil then BootyRaiderDB.raidGroupShowLootMaster = true end
     if BootyRaiderDB.raidGroupShowRoleIcon == nil then BootyRaiderDB.raidGroupShowRoleIcon = true end
     if BootyRaiderDB.raidGroupClassColors == nil then BootyRaiderDB.raidGroupClassColors = true end
-    if BootyRaiderDB.raidGroupAutoTileWidth == nil then BootyRaiderDB.raidGroupAutoTileWidth = true end
-    BootyRaiderDB.raidGroupTileWidth = math.max(160, math.min(340, tonumber(BootyRaiderDB.raidGroupTileWidth) or 280))
+    BootyRaiderDB.raidGroupTileWidth = math.max(160, math.min(340, tonumber(BootyRaiderDB.raidGroupTileWidth) or stockGroupWidth))
     BootyRaiderDB.raidGroupTileHeight = math.max(14, math.min(28, tonumber(BootyRaiderDB.raidGroupTileHeight) or 22))
     BootyRaiderDB.raidGroupHeaderHeight = math.max(12, math.min(40, tonumber(BootyRaiderDB.raidGroupHeaderHeight) or 18))
     BootyRaiderDB.raidGroupMargin = math.max(0, math.min(32, tonumber(BootyRaiderDB.raidGroupMargin) or 0))

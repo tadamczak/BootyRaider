@@ -47,7 +47,7 @@ local function PageArrow(frame, direction)
     return button
 end
 
-local function PagedList(frame, x, width, top, render, clicked)
+local function PagedList(frame, x, width, top, render, clicked, showItem)
     local pageSize, rowHeight, rowStep = 9, 22, 23
     local list = {offset=0, values={}, rows={}}
     list.previous = PageArrow(frame, "left")
@@ -63,6 +63,7 @@ local function PagedList(frame, x, width, top, render, clicked)
             local row, value = self.rows[index], self.values[self.offset+index]
             row.value, row.valueIndex = value, self.offset+index
             if value then render(row, value); row:Show() else row:Hide() end
+            if row.itemNameTarget then row.itemNameTarget:Fit(value, width-12) end
         end
         self.count:SetText(total .. (total==1 and " entry" or " entries"))
         UI.SetButtonEnabled(self.previous, self.offset>0)
@@ -72,8 +73,18 @@ local function PagedList(frame, x, width, top, render, clicked)
         local row = UI.CreateSelectionButton(frame, nil, "", width, rowHeight)
         row:SetPoint("TOPLEFT", frame, "TOPLEFT", x, top-(index-1)*rowStep)
         UI.SetButtonLabelInsets(row, 6, 6); row.label:SetJustifyH("LEFT")
-        row:SetScript("OnClick", function() if this.value then clicked(this.value, this.valueIndex) end end)
-        UI.AttachTooltip(row, "Soft Reserve", function() return row.fullText or "" end)
+        local function Activate(source)
+            if source.value then clicked(source.value, source.valueIndex) end
+        end
+        row:SetScript("OnClick", function() Activate(this) end)
+        if showItem and UI.CreateItemNameTarget then
+            row.itemNameTarget = UI.CreateItemNameTarget(row, row.label, showItem, Activate)
+        elseif showItem then
+            row:SetScript("OnEnter", function() showItem(this, this) end)
+            row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        else
+            UI.AttachTooltip(row, "Soft Reserve", function() return row.fullText or "" end)
+        end
         list.rows[index] = row
     end
     list.previous:SetScript("OnClick", function() list.offset=math.max(0,list.offset-pageSize); list:Refresh() end)
@@ -141,27 +152,21 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         end
         available.offset=0; available:Refresh()
     end
-    available = PagedList(frame, 12, 295, -94, RenderItem, function(id)
-        selected={id}; chosen.values=selected; chosen:Refresh(); available:Refresh()
-    end)
-    chosen = PagedList(frame, 330, 298, -94, RenderItem, function(_, index)
-        table.remove(selected,index); chosen:Refresh(); available:Refresh()
-    end)
-    for _, list in ipairs({available, chosen}) do
-        for _, row in ipairs(list.rows) do
-            local enter,leave=row:GetScript("OnEnter"),row:GetScript("OnLeave")
-            row:SetScript("OnEnter", function()
-                if enter then enter() end
-                if this.itemId then
-                    UI.ShowItemTooltip(this)
-                    -- Tooltip requests can resolve an item immediately. Both
-                    -- lists must use the same presentation as subsequent clicks.
-                    chosen:Refresh();available:Refresh()
-                else UI.AnchorTooltip(this); GameTooltip:SetText(this.fullText); GameTooltip:Show() end
-            end)
-            row:SetScript("OnLeave", function() GameTooltip:Hide();if leave then leave() end end)
+    local function ShowReserveItem(row, target)
+        if row.itemId then
+            UI.ShowItemTooltip(row, target)
+            if itemLabels[row.itemId] then row:SetText(itemLabels[row.itemId])
+            elseif GetItemInfo(row.itemId) then chosen:Refresh(); available:Refresh() end
+        elseif row.fullText then
+            UI.AnchorTooltip(target); GameTooltip:SetText(row.fullText); GameTooltip:Show()
         end
     end
+    available = PagedList(frame, 12, 295, -94, RenderItem, function(id)
+        selected={id}; chosen.values=selected; chosen:Refresh(); available:Refresh()
+    end, ShowReserveItem)
+    chosen = PagedList(frame, 330, 298, -94, RenderItem, function(_, index)
+        table.remove(selected,index); chosen:Refresh(); available:Refresh()
+    end, ShowReserveItem)
     frame.addName = UI.CreateButton(frame, nil, "Add Item", 90, 22)
     frame.addName:SetPoint("TOPLEFT", frame, "TOPLEFT", 217, -62)
     frame.addName:SetScript("OnClick", function()
@@ -238,7 +243,6 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         self.exceptionLabel:SetAlpha(hasRights and 0.45 or 1)
         self.exception:SetChecked(not hasRights and originalException)
         local notice = failure and "No catalogue for this raid. Type the item name and click Add Item."
-            or "Choose one item, or type its name and click Add Item. A new choice replaces the previous SR."
         if table.getn(originalIds)>1 then notice="This editor saves one SR. Choose the item to keep or close this window to keep the imported reservations." end
         self:SetMessage(notice)
         chosen.values=selected; chosen.offset=0; chosen:Refresh(); self.search:SetText(""); Filter(); self:Show()

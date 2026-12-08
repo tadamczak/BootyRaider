@@ -49,7 +49,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 ## Session basics
 
 - **New Raid** starts a session, including before you join a group. Enter the **Raid ID**, select the raid type and click **Start**.
-- Use **View** beside the shared roster filters to switch between **List** and **Groups**. Class, guild rank and search apply in both views. Groups use 2 × 4 by default. Change the grid in **Settings → BootyRaider → Addon UI → Raid → Layout → Group view**.
+- Use **View** beside the shared roster filters to switch between **List** and **Groups**. Class, guild rank and search apply in both views. Groups use a compact 2 × 4 grid by default. Drag a player onto a slot to place them there. Change the grid in **Settings → BootyRaider → Addon UI → Raid → Layout → Group view**.
 - Find **Session** beside **Loot Master Tools**.
 - New raids record roster changes and loot once the raid group is ready. The header shows **Recording** or **Not Recording**.
 - **Raid Log** records officer actions by default, starting with the creation of a new raid.

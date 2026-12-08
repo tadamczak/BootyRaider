@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.12 — 2026-12-08
+
+- Use compact native-sized Groups and repair dragging players between slots.
+- Give View one consistent project border and clear the default Soft Reserves notice.
+- Show item tooltips over item names and position them clear of the cursor.
+
 ## 2.1.0-dev.11 — 2026-12-08
 
 - Rearrange the Soft Reserves editor and rename its item action to Add Item.

@@ -37,10 +37,10 @@ local function OnGroupClick()
     if row and row.controller and row.controller.onGroup then row.controller.onGroup(row) end
 end
 
-local function OnSoftReserveEnter()
-    if this.itemId then Raider.UI.ComponentsAPI.ShowItemTooltip(this)
-    elseif this.itemName then
-        Raider.UI.ComponentsAPI.AnchorTooltip(this); GameTooltip:SetText(this.itemName); GameTooltip:Show()
+local function ShowSoftReserveItem(owner, target)
+    if owner.itemId then Raider.UI.ComponentsAPI.ShowItemTooltip(owner, target)
+    elseif owner.itemName then
+        Raider.UI.ComponentsAPI.AnchorTooltip(target); GameTooltip:SetText(owner.itemName); GameTooltip:Show()
     end
 end
 local function OnSoftReserveClick() Raider.UI.ComponentsAPI.HandleItemClick(this) end
@@ -53,16 +53,11 @@ local function OnSoftReserveEditClick()
     local row = this.ownerRow
     if row and row.controller and row.controller.onEditSoftReserve then row.controller.onEditSoftReserve(row) end
 end
-local function OnLootItemEnter()
-    if not this.itemId then return end
-    Raider.UI.ComponentsAPI.ShowItemTooltip(this)
-end
-local function OnLootItemLeave() GameTooltip:Hide() end
-local function OnLootItemClick()
+local function OpenLootItem(owner)
     if not IsShiftKeyDown() and not IsControlKeyDown() and Raider.Modules.MasterLootWindow and Raider.Modules.MasterLootWindow.ShowHistory then
-        Raider.Modules.MasterLootWindow.ShowHistory(this.itemLink or this.itemName, this.rollHistory, this.itemId, this.itemName)
+        Raider.Modules.MasterLootWindow.ShowHistory(owner.itemLink or owner.itemName, owner.rollHistory, owner.itemId, owner.itemName)
     else
-        Raider.UI.ComponentsAPI.HandleItemClick(this)
+        Raider.UI.ComponentsAPI.HandleItemClick(owner)
     end
 end
 
@@ -146,7 +141,14 @@ function List.CreateListRow(parent, index, controller)
     row.srIcon = Raider.UI.ComponentsAPI.CreateTexture(row.srHit, nil, "ARTWORK")
     row.srIcon:SetWidth(16); row.srIcon:SetHeight(16); row.srIcon:SetPoint("LEFT", row.srHit, "LEFT", 20, 0); row.srIcon:Hide()
     row.srHit.iconRegion = row.srIcon
-    row.srHit:SetScript("OnEnter", OnSoftReserveEnter); row.srHit:SetScript("OnLeave", OnSoftReserveLeave); row.srHit:SetScript("OnClick", OnSoftReserveClick)
+    local UI = Raider.UI.ComponentsAPI
+    if UI.CreateItemNameTarget then
+        row.srNameTarget = UI.CreateItemNameTarget(row.srHit, row.sr, ShowSoftReserveItem, UI.HandleItemClick)
+    else
+        row.srHit:SetScript("OnEnter", function() ShowSoftReserveItem(this, this) end)
+        row.srHit:SetScript("OnLeave", OnSoftReserveLeave)
+    end
+    row.srHit:SetScript("OnClick", OnSoftReserveClick)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     Raider.UI.ComponentsAPI.ApplyInsetSurface(row, "borderedRow")
     row.lootPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, row)
@@ -189,7 +191,11 @@ function List.CreateListRow(parent, index, controller)
         lootRow.name = Raider.UI.ComponentsAPI.CreateLabel(lootRow.hit, nil, "OVERLAY", "GameFontHighlightSmall")
         lootRow.name:SetPoint("LEFT", lootRow.icon, "RIGHT", 7, 0); lootRow.name:SetWidth(455); lootRow.name:SetJustifyH("LEFT")
         lootRow.hit.label = lootRow.name; lootRow.hit.iconRegion = lootRow.icon
-        lootRow.hit:SetScript("OnEnter", OnLootItemEnter); lootRow.hit:SetScript("OnLeave", OnLootItemLeave); lootRow.hit:SetScript("OnClick", OnLootItemClick); lootRow.hit:Hide()
+        if not UI.CreateItemNameTarget then
+            lootRow.hit:SetScript("OnEnter", function() UI.ShowItemTooltip(this) end)
+            lootRow.hit:SetScript("OnLeave", OnSoftReserveLeave)
+        end
+        lootRow.hit:SetScript("OnClick", function() OpenLootItem(this) end); lootRow.hit:Hide()
         row.lootRows[lootIndex] = lootRow
     end
     row.lootScroll = Raider.UI.ComponentsAPI.CreateScrollFrame((parent.bootyLootScrollPrefix or "BootyRaiderRaidLootScroll") .. index, row.lootPanel, "FauxScrollFrameTemplate")
@@ -828,6 +834,7 @@ function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex,
     if srTexture then srInset=srInset+18 end
     row.sr:ClearAllPoints(); row.sr:SetPoint("LEFT", row.srHit, "LEFT", srInset, 0)
     row.sr:SetWidth(math.max(1,row.srHit:GetWidth()-srInset))
+    if row.srNameTarget then row.srNameTarget:Fit(itemId, row.sr:GetWidth()) end
     local shade = member.online and 1 or 0.55
     SetListTextColor(row, member.online and BootyRaiderDB.raidListTextColor or offlineTextColor, shade)
     row.crown:SetAlpha(member.online and 1 or 0.55); row.lootMasterIcon:SetAlpha(member.online and 1 or 0.55)
@@ -890,7 +897,13 @@ function List.ExpandListRow(row, member, lootMasterMode, requestedHeight)
             Raider.UI.ComponentsAPI.SetTextureSource(lootRow.icon, item.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
             lootRow.name:SetText((itemId and Raider.UI.ComponentsAPI.GetItemLabel(itemId) or (item.name or "Unknown item")) .. ((tonumber(item.count) or 1) > 1 and (" x " .. item.count) or ""))
             lootRow.hit.itemId = itemId; lootRow.hit.itemName = item.name; lootRow.hit.itemLink = item.link; lootRow.hit.itemCount = item.count; lootRow.hit.rollHistory = item.rollHistory; lootRow.hit.labelSuffix = (tonumber(item.count) or 1) > 1 and (" x " .. item.count) or ""; lootRow.hit:Show(); lootRow.icon:Show(); lootRow.name:Show()
+            local UI = Raider.UI.ComponentsAPI
+            if UI.CreateItemNameTarget and itemId and not lootRow.itemNameTarget then
+                lootRow.itemNameTarget = UI.CreateItemNameTarget(lootRow.hit, lootRow.name, UI.ShowItemTooltip, OpenLootItem)
+            end
+            if lootRow.itemNameTarget then lootRow.itemNameTarget:Fit(itemId, lootRow.name:GetWidth()) end
         else
+            if lootRow.itemNameTarget then lootRow.itemNameTarget:Fit(nil) end
             lootRow.hit.itemId = nil; lootRow.hit.itemName = nil; lootRow.hit.itemLink = nil; lootRow.hit.itemCount = nil; lootRow.hit.rollHistory = nil; lootRow.hit.labelSuffix = nil; lootRow.hit:Hide(); lootRow.icon:Hide(); lootRow.name:Hide()
         end
     end

@@ -162,11 +162,7 @@ function Session.CreateLifecycle(options, hideWarnings)
 
     function lifecycle:Hide()
         options.page.groupMovePending = nil
-        local ghost=options.page.dragGhost
-        if ghost and (ghost:IsShown() or ghost:GetScript("OnUpdate")) then
-            Raider.dragRaidIndex=nil;Raider.raidDropSlot=nil;Raider.raidDragStarted=nil
-            ghost:SetScript("OnUpdate",nil);ghost:Hide()
-        end
+        Raider.Modules.RaidRoster.Groups.CancelDrag(options.page)
         hideWarnings(options.page)
         local detached = options.isDetachedActive and options.isDetachedActive()
         if not detached then self:CancelRosterUpdate() end

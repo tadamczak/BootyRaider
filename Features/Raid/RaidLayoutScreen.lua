@@ -394,12 +394,10 @@ function RaidManagement.CreateActionControls(page)
     controls.lootMasterTools.bootyHoverTextColor = {1, 0.82, 0.28}
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.lootMasterTools, "loot_tools", 13, 7, 2)
     Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(controls.lootMasterTools, 2)
-    controls.view = UI.CreateButton(page, nil, "View", 76, 24); controls.view:Hide()
-    controls.view.bootyClassicKeepNormalSurface = true
+    controls.view = UI.CreateSelectionButton(page, nil, "View", 76, 24, true); controls.view:Hide()
     controls.view.bootyHoverTextColor = {1, 0.82, 0.28}
     UI.SetClassicButtonIcon(controls.view, "view", 13, 7, 2)
     UI.SetClassicButtonLabelOffset(controls.view, 2)
-    UI.AttachGoldHoverBorder(controls.view, 0.35, 0.35, 0.35, 1)
     page.viewButton = controls.view
     Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.raidLeaderTools, 0.35, 0.35, 0.35, 1)
     Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.lootMasterTools, 0.35, 0.35, 0.35, 1)
@@ -516,7 +514,6 @@ function RaidManagement.AttachResizeHandler(page, refresh)
 end
 
 function RaidManagement.BeginRefresh(page, rows)
-    page.groupFrame:Hide(); Raider.UI.ComponentsAPI.SetScrollBarVisible(page.groupScrollBar, false)
     page.classicToolbar:Hide()
     if page.filterToolbar then page.filterToolbar:Hide() end
     page.classicSummary:Hide()
@@ -647,7 +644,8 @@ function RaidManagement.RefreshPage(renderer)
     local page, rows = renderer.page, renderer.rows
     renderer.countRefresh()
     RaidManagement.BeginRefresh(page, rows)
-    page.refreshControls.refreshButton:SetInactive(not renderer.isInRaid() or renderer.canRecordRaid())
+    local inRaid = renderer.isInRaid()
+    page.refreshControls.refreshButton:SetInactive(not inRaid or renderer.canRecordRaid())
     local pageWidth, pageHeight = Roster.GetPageSpan(page)
     -- A late anchored size notification must recognize the host's completed layout.
     page.layoutWidth, page.layoutHeight = pageWidth, pageHeight
@@ -663,10 +661,17 @@ function RaidManagement.RefreshPage(renderer)
     end
     RaidManagement.UpdateConvertRaidButton(page, lootMasterMode)
     local attendance = renderer.getData()
+    local hasSession = inRaid or renderer.isHistoricalLoaded() or Raider.Services.RaidRes.HasSession(attendance)
+    local scanReady = renderer.isScanReady()
+    local showingGroups = not lootMasterMode and page.raidView == "groups" and hasSession and scanReady
+    if not showingGroups then
+        Roster.Groups.CancelDrag(page)
+        page.groupFrame:Hide(); UI.SetScrollBarVisible(page.groupScrollBar, false)
+    end
     local issues
     local importInfo = attendance and attendance.softReserveImport
     local raidId = attendance and (attendance.snapshotId or (importInfo and importInfo.id))
-    if attendance and raidId and renderer.isScanReady() then
+    if attendance and raidId and scanReady then
         local savedText = attendance.lastSavedAt and ("Last save: "..date("%Y-%m-%d %H:%M", attendance.lastSavedAt)) or "Not saved yet"
         if Raider.UI.ComponentsAPI.IsClassicSkin() and not lootMasterMode then
             local issueCount = 0
@@ -704,14 +709,14 @@ function RaidManagement.RefreshPage(renderer)
         RaidManagement.ShowMinimizedLootMasterState(page, rows)
         return
     end
-    if not renderer.isInRaid() and not renderer.isHistoricalLoaded() and not Raider.Services.RaidRes.HasSession(attendance) then
+    if not hasSession then
         RaidManagement.ClearSessionHeader(page)
         renderer.setScanReady(false)
         RaidManagement.ShowNoRaidState(page, rows)
         return
     end
     renderer.unavailable:Hide()
-    if not renderer.isScanReady() then
+    if not scanReady then
         RaidManagement.ClearSessionHeader(page)
         RaidManagement.ShowScanRequiredState(page, rows)
         return
@@ -719,7 +724,7 @@ function RaidManagement.RefreshPage(renderer)
     RaidManagement.ShowReadyState(page, lootMasterMode)
     local query = string.lower(renderer.searchBox:GetText() or "")
     Roster.List.PrepareListMembers(page, renderer.visibleMembers, attendance, query, renderer.selectedClasses, renderer.selectedRanks, renderer.getSelectedName())
-    if not lootMasterMode and page.raidView == "groups" then
+    if showingGroups then
         page.groupFilterMatches = GroupFilterMatches(page, query, renderer.visibleMembers)
         RaidManagement.ShowGroupView(page, rows, issues)
         return

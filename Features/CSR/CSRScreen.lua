@@ -11,6 +11,12 @@ local function ItemTooltip()
     elseif this.itemName then UI.AnchorTooltip(this); GameTooltip:SetText(this.itemName); GameTooltip:Show() end
 end
 
+local function FitItemHit(hit, label)
+    hit:ClearAllPoints(); hit:SetPoint("LEFT", label, "LEFT", 0, 0)
+    hit:SetWidth(math.max(1, math.min(label:GetWidth(), math.ceil(label:GetStringWidth()))))
+    hit:SetHeight(math.max(1, math.min(24, math.ceil(label:GetStringHeight()))))
+end
+
 local CSR = Raider.Modules.CSR
 
 local function PairKey(player)
@@ -527,10 +533,7 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
             PlayerColor(row.labels[1], itemMode and "" or player.class)
             UI.Table.Cell(row.labels[2], row, csrX, 40, 24, tostring(player.csr) .. (player.provisional and " *" or "")); row.labels[2]:Show()
             row.labels[2]:SetTextColor(1, 1, 1)
-            if itemMode then
-                row.itemHit:ClearAllPoints(); row.itemHit:SetPoint("TOPLEFT", row, "TOPLEFT", 20, 0)
-                row.itemHit:SetWidth(math.max(1, csrX - 28)); row.itemHit:SetHeight(24)
-            end
+            if itemMode then FitItemHit(row.itemHit, row.labels[1]) end
         end
     end
     function controller:Render(changed)
@@ -587,18 +590,14 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
                     UI.Table.Cell(row.label, row.heading, nameWidth + 32, itemWidth - 40, 24, ItemText(node.player))
                     UI.Table.Cell(row.csr, row.heading, columnsWidth - csrWidth, csrWidth - 8, 24, tostring(node.player.csr) .. (node.player.provisional and " *" or ""))
                     ItemIcon(row, node.player.itemId, nameWidth + 8)
-                    row.itemHit:ClearAllPoints(); row.itemHit:SetPoint("TOPLEFT", row.heading, "TOPLEFT", nameWidth, 0)
-                    row.itemHit:SetWidth(itemWidth); row.itemHit:SetHeight(24)
+                    FitItemHit(row.itemHit, row.label)
                 else
                     local itemMode = self.groupMode == "item"
                     UI.Table.Cell(row.name, row.heading, textX, nameWidth - textX - 8, 24,
                         itemMode and ItemLabel(node.itemId, node.itemName) or node.name)
                     UI.Table.Cell(row.label, row.heading, nameWidth + 8, itemWidth - 16, 24, tostring(table.getn(node.children)))
                     UI.Table.Cell(row.csr, row.heading, columnsWidth - csrWidth, csrWidth - 8, 24, tostring(node.csr) .. (node.provisional and " *" or ""))
-                    if itemMode then
-                        row.itemHit:ClearAllPoints(); row.itemHit:SetPoint("TOPLEFT", row.heading, "TOPLEFT", 20, 0)
-                        row.itemHit:SetWidth(math.max(1, nameWidth - 20)); row.itemHit:SetHeight(24)
-                    end
+                    if itemMode then FitItemHit(row.itemHit, row.name) end
                 end
                 PlayerColor(row.name, node.player and node.player.class or self.groupMode == "player" and node.class)
                 row.label:SetTextColor(1, 1, 1); row.csr:SetTextColor(1, 1, 1)

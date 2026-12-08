@@ -1790,7 +1790,7 @@ function RaidService.MoveMemberToGroup(member, targetGroup)
     local counts = RaidService.GetGroupCounts()
     if counts[group] >= 5 and currentGroup ~= group then return false end
     if currentGroup == group then return true end
-    SetRaidSubgroup(memberIndex, group)
+    if SetRaidSubgroup(memberIndex, group) == false then return false end
     member.raidIndex = memberIndex
     member.subgroup = group
     return true
@@ -1800,14 +1800,16 @@ function RaidService.MoveMemberToSlot(member, targetMember, targetGroup)
     if not member then return false end
     local memberIndex, memberGroup = FindCurrentRaidMember(member.name)
     if not memberIndex then return false end
+    local group = math.max(1, math.min(8, tonumber(targetGroup) or 1))
+    -- Slot positions within one subgroup are owned by the display.
+    if memberGroup == group then return true end
     local targetIndex, targetMemberGroup = nil, nil
     if targetMember then targetIndex, targetMemberGroup = FindCurrentRaidMember(targetMember.name) end
     if targetIndex and targetIndex ~= memberIndex and memberGroup ~= targetMemberGroup and type(SwapRaidSubgroup) == "function" then
-        SwapRaidSubgroup(memberIndex, targetIndex)
-        return true
+        return SwapRaidSubgroup(memberIndex, targetIndex) ~= false
     end
     if targetIndex and memberGroup == targetMemberGroup then return true end
-    return RaidService.MoveMemberToGroup(member, targetGroup)
+    return RaidService.MoveMemberToGroup(member, group)
 end
 
 function RaidService.CanConvertPartyToRaid()

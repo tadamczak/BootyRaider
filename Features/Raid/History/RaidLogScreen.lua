@@ -292,7 +292,9 @@ function Log.Create(parent)
                 control.labelSuffix=quantity and quantity>1 and (" x "..quantity) or ""
                 control.label:SetText((control.itemId and UI.GetItemLabel(control.itemId) or tostring(reference or "None"))..control.labelSuffix)
                 control:ClearAllPoints();control:SetPoint("TOPLEFT",cell,"TOPLEFT",valueX,-y);control:SetWidth(valueWidth)
-                control.label:SetWidth(valueWidth);control.label:SetHeight(0)
+                control.label:SetWidth(0);control.label:SetHeight(0)
+                control:SetWidth(math.max(1,math.min(valueWidth,control.label:GetStringWidth())))
+                control.label:SetWidth(valueWidth)
                 local height=math.max(18,UI.MeasureTextHeight(control.label,valueWidth,true));control.label:SetHeight(height);control:SetHeight(height)
                 control:EnableMouse(control.itemId~=nil);control:Show();y=y+height+2
             end

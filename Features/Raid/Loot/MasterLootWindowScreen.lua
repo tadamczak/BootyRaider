@@ -430,7 +430,10 @@ local function ShowItemTooltip(owner, slot, link)
         local payload = Match(link, "|H([^|]+)|h") or link
         shown = pcall(GameTooltip.SetHyperlink, GameTooltip, payload)
     end
-    if shown then GameTooltip:Show() else GameTooltip:Hide() end
+    if shown then
+        GameTooltip:Show()
+        if (slot or itemId) and UI.PositionItemTooltip then UI.PositionItemTooltip() end
+    else GameTooltip:Hide() end
 end
 local RefreshResults
 local FinishRoll

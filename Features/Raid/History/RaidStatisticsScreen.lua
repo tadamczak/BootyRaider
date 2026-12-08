@@ -73,9 +73,9 @@ local function OnItemsClick()
     dialog:Open(kind .. " - " .. tostring(player.name or "Player"), items,this.itemKind)
 end
 
-local function OnDirectItemEnter()
-    if this.itemId then Raider.UI.ComponentsAPI.ShowItemTooltip(this)
-    elseif this.itemName then UI.AnchorTooltip(this);GameTooltip:SetText(this.itemName);GameTooltip:Show() end
+local function ShowDirectItem(owner, target)
+    if owner.itemId then UI.ShowItemTooltip(owner, target)
+    elseif owner.itemName then UI.AnchorTooltip(target);GameTooltip:SetText(owner.itemName);GameTooltip:Show() end
 end
 
 function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
@@ -363,7 +363,13 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         row.srDirect = Raider.UI.ComponentsAPI.CreateControl(nil, row); row.srDirect:SetPoint("LEFT", row, "LEFT", 190, 0); row.srDirect:SetPoint("RIGHT", row, "RIGHT", -42, 0); row.srDirect:SetHeight(22)
         row.srDirect.iconRegion = Raider.UI.ComponentsAPI.CreateTexture(row.srDirect, nil, "ARTWORK"); row.srDirect.iconRegion:SetPoint("LEFT", row.srDirect, "LEFT", 0, 0); row.srDirect.iconRegion:SetWidth(19); row.srDirect.iconRegion:SetHeight(19)
         row.srDirect.label = Raider.UI.ComponentsAPI.CreateLabel(row.srDirect, nil, "OVERLAY", "GameFontHighlightSmall"); row.srDirect.label:SetPoint("LEFT", row.srDirect.iconRegion, "RIGHT", 5, 0); row.srDirect.label:SetPoint("RIGHT", row.srDirect, "RIGHT", 0, 0); row.srDirect.label:SetJustifyH("LEFT")
-        row.srDirect:SetScript("OnEnter", OnDirectItemEnter); row.srDirect:SetScript("OnLeave", function() GameTooltip:Hide() end); row.srDirect:SetScript("OnClick", function() Raider.UI.ComponentsAPI.HandleItemClick(this) end); row.srDirect:Hide()
+        if UI.CreateItemNameTarget then
+            row.srDirect.itemNameTarget = UI.CreateItemNameTarget(row.srDirect, row.srDirect.label, ShowDirectItem, UI.HandleItemClick)
+        else
+            row.srDirect:SetScript("OnEnter", function() ShowDirectItem(this, this) end)
+            row.srDirect:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
+        row.srDirect:SetScript("OnClick", function() UI.HandleItemClick(this) end); row.srDirect:Hide()
         row.srMissing = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.srMissing:SetPoint("LEFT", row, "LEFT", 190, 0); row.srMissing:SetText("-"); row.srMissing:Hide()
         row.loot = Raider.UI.ComponentsAPI.CreateIconButton(row, nil, "Interface\\Icons\\INV_Misc_Bag_10", 20, 2); row.loot:SetPoint("RIGHT", row, "RIGHT", -8, 0); row.loot.ownerRow = row; row.loot.itemKind = "loot"; row.loot.statisticsController = controller; row.loot:SetScript("OnClick", OnItemsClick)
         row.nameEdit=UI.CreateFramedEditBox(row,nil,110);row.nameEdit.ownerRow=row;row.nameEdit:SetScript("OnTextChanged",function() UpdateEditMember(this.ownerRow) end);row.nameEdit:Hide()
@@ -688,6 +694,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
                 elseif singleRaid and self.directItemLabel and player.srItems and player.srItems[1] and (player.srItems[1].itemId or player.srItems[1].name) and not player.srItems[1].missing then
                     local item = player.srItems[1]; row.sr:Hide(); row.srDirect.itemId = item.itemId; row.srDirect.itemName = item.name
                     row.srDirect.label:SetText((item.itemId and Raider.UI.ComponentsAPI.GetItemLabel(item.itemId) or item.name) .. (table.getn(player.srItems) > 1 and (" +" .. (table.getn(player.srItems) - 1)) or "")); row.srDirect:Show()
+                    if row.srDirect.itemNameTarget then row.srDirect.itemNameTarget:Fit(item, math.max(1,row.srDirect:GetWidth()-24)) end
                     local texture = item.itemId and BootyLib.Core.Compatibility.ItemIcon(item.itemId) or nil; UI.SetTextureSource(row.srDirect.iconRegion, texture or "Interface\\Icons\\INV_Misc_QuestionMark")
                 elseif singleRaid then row.srDirect.itemId = nil; row.srDirect:Hide(); row.sr:Hide(); row.srMissing:Show()
                 else row.srDirect.itemId = nil; row.srDirect:Hide(); row.sr:SetInactive(table.getn(player.srItems or {}) == 0); row.sr:Show() end
