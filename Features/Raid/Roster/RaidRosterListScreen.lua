@@ -336,7 +336,7 @@ local function FilterCaptionWidth(page, button)
     return width
 end
 
-function List.LayoutListToolbar(page, lootMasterMode, settings)
+function List.LayoutListToolbar(page, lootMasterMode, settings, onlyView)
     local controls = page.listToolbar
     if lootMasterMode then
         page.reyCoinToggle:Show()
@@ -365,13 +365,28 @@ function List.LayoutListToolbar(page, lootMasterMode, settings)
     local classic = Raider.UI.ComponentsAPI.IsClassicSkin()
     page.reyCoinToggle:Hide(); page.lmConfigToggle:Hide()
     if not page.lootMasterController or not page.lootMasterController.IsVisible() then if not page.reyCoinSolo then page.reyCoinPanel:Hide() end; if not page.lmConfigSolo then page.lmConfigPanel:Hide() end end
-    local submenuOffset = classic and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0) + (page.classicToolbarOffset or 0)) or 0
+    local submenuOffset = classic and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0)) or 0
     local pageWidth = Roster.GetPageSpan(page)
     local available = math.max(1, pageWidth - 12)
     local toolbar = page.filterToolbar or page
+    local view = page.viewButton
+    local showFilters = not onlyView and settings.raidListShowFilters
+    local showSearch = not onlyView and settings.raidListShowSearch
+    local rowTop, rowHeight, rowGap = 7, 24, 6
+    local firstRowWidth = available
+    if view then
+        view.bootyFlowWidth = view.bootyFlowWidth or view:GetWidth()
+        local width = math.min(available, view.bootyFlowWidth)
+        view:ClearAllPoints(); view:SetPoint("TOPRIGHT", toolbar, "TOPRIGHT", -6, -rowTop)
+        view:SetWidth(width); view:SetHeight(rowHeight)
+        view:SetFrameLevel(toolbar:GetFrameLevel() + 2); view:Show()
+        firstRowWidth = math.max(1, available - width - 8)
+    end
     controls.filterLabel:Hide()
-    local filterBottom, filterWidth = 31, 0
-    if settings.raidListShowFilters then
+    local filterTop, filterBottom, filterWidth = rowTop, rowTop + rowHeight, 0
+    local wrappedRight = 0
+    local filterRowWidth = firstRowWidth
+    if showFilters then
         controls.classButton.bootyFlowWidth = FilterCaptionWidth(page, controls.classButton)
         controls.rankButton.bootyFlowWidth = FilterCaptionWidth(page, controls.rankButton)
         controls.classButton:SetHeight(24); controls.rankButton:SetHeight(24); controls.resetButton:SetHeight(24)
@@ -381,7 +396,16 @@ function List.LayoutListToolbar(page, lootMasterMode, settings)
             flow = {controls.classButton, controls.rankButton, controls.resetButton}; page.bootyRaidFilterFlow = flow
         end
         filterWidth = controls.classButton.bootyFlowWidth + controls.rankButton.bootyFlowWidth + controls.resetButton.bootyFlowWidth + 16
-        filterBottom = Raider.UI.ComponentsAPI.LayoutFlow(toolbar, flow, 6, 7, available, 8)
+        if view and filterWidth > firstRowWidth then
+            filterTop, filterRowWidth = rowTop + rowHeight + rowGap, available
+        end
+        filterBottom = Raider.UI.ComponentsAPI.LayoutFlow(toolbar, flow, 6, filterTop, filterRowWidth, 8)
+        if filterBottom > rowTop + rowHeight then
+            for _, control in ipairs(flow) do
+                local _, _, _, x, y = control:GetPoint(1)
+                if y < -rowTop then wrappedRight = math.max(wrappedRight, x + control:GetWidth()) end
+            end
+        end
         Raider.UI.ComponentsAPI.FitButtonLabel(controls.classButton, math.max(1, controls.classButton:GetWidth() - 28))
         Raider.UI.ComponentsAPI.FitButtonLabel(controls.rankButton, math.max(1, controls.rankButton:GetWidth() - 28))
     end
@@ -390,38 +414,53 @@ function List.LayoutListToolbar(page, lootMasterMode, settings)
     if not controls.modeButton.bootyClassicIconKey then Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.modeButton, "loot_tools", 13, 7, 0) end
     controls.searchLabel:Hide()
     controls.searchBox:ClearAllPoints()
-    local searchTop, searchWidth = 7, available - controls.refreshButton:GetWidth() - 4
-    local extraRows = settings.raidListShowFilters and filterBottom - 31 or 0
-    if settings.raidListShowFilters and settings.raidListShowSearch then
-        local remaining = available - filterWidth - 10 - controls.refreshButton:GetWidth() - 4
-        if filterWidth <= available and remaining >= 90 then
+    local searchTop, searchX, refreshWidth = rowTop, 6, controls.refreshButton:GetWidth() + 4
+    local searchWidth = firstRowWidth - refreshWidth
+    local extraRows = showFilters and filterBottom - (rowTop + rowHeight) or 0
+    if showFilters and showSearch then
+        local remaining = filterRowWidth - filterWidth - 10 - refreshWidth
+        if remaining >= 90 then
+            searchTop, searchX = filterTop, 6 + filterWidth + 10
             controls.searchBox:SetPoint("LEFT", controls.resetButton, "RIGHT", 10, 0)
             searchWidth = remaining
         else
-            searchTop = filterBottom + 6
-            extraRows = searchTop - 7
+            searchTop = filterBottom + rowGap
+            extraRows = searchTop - rowTop
+            searchWidth = available - refreshWidth
             controls.searchBox:SetPoint("TOPLEFT", toolbar, "TOPLEFT", 6, -searchTop)
         end
-    else controls.searchBox:SetPoint("TOPLEFT", toolbar, "TOPLEFT", 6, -7) end
+    else
+        if view and showSearch and searchWidth < 90 then
+            extraRows = rowHeight + rowGap
+            searchTop = rowTop + extraRows
+            searchWidth = available - refreshWidth
+        end
+        controls.searchBox:SetPoint("TOPLEFT", toolbar, "TOPLEFT", 6, -searchTop)
+    end
     page.classicSearchOffset = extraRows
     page.classicSearchWidth = math.max(1, math.min(178, searchWidth))
+    if showSearch and searchTop > rowTop then
+        wrappedRight = math.max(wrappedRight, searchX + page.classicSearchWidth + refreshWidth)
+    end
     controls.searchBox:SetHeight(24)
     controls.searchBox:SetWidth(page.classicSearchWidth)
     controls.refreshButton:ClearAllPoints(); controls.refreshButton:SetPoint("LEFT", controls.searchBox, "RIGHT", 4, 0)
+    local toolbarTop, toolbarHeight = -92 - submenuOffset, 38 + extraRows
     if page.filterToolbar then
-        page.filterToolbar:ClearAllPoints(); page.filterToolbar:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -92 - submenuOffset); page.filterToolbar:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, -92 - submenuOffset)
-        page.filterToolbar:SetHeight(38 + extraRows)
+        page.filterToolbar:ClearAllPoints(); page.filterToolbar:SetPoint("TOPLEFT", page, "TOPLEFT", 0, toolbarTop); page.filterToolbar:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, toolbarTop)
+        page.filterToolbar:SetHeight(toolbarHeight)
     end
-    if settings.raidListShowFilters then
+    if showFilters then
         controls.filterLabel:Hide(); controls.classButton:Show(); controls.rankButton:Show(); controls.resetButton:Show()
     else
         controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide(); controls.resetButton:Hide()
     end
-    if settings.raidListShowSearch then controls.searchLabel:Hide(); controls.searchBox:Show(); controls.refreshButton:Show()
+    if showSearch then controls.searchLabel:Hide(); controls.searchBox:Show(); controls.refreshButton:Show()
     else controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide() end
     if page.filterToolbar then
-        if settings.raidListShowFilters or settings.raidListShowSearch then page.filterToolbar:Show() else page.filterToolbar:Hide() end
+        if view or showFilters or showSearch then page.filterToolbar:Show() else page.filterToolbar:Hide() end
     end
+    return toolbarTop - toolbarHeight - 4, toolbarTop - 42, wrappedRight
 end
 
 function List.SetListRenderer(page, dependencies)
@@ -563,8 +602,8 @@ function List.FitListHeaders(page, headerButtons, lootMasterMode)
 end
 
 function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, configuredRowWidth, memberCount, selectedName)
-    local submenuOffset = not lootMasterMode and ((page.classicSearchOffset or 0) + (Raider.UI.ComponentsAPI.IsClassicSkin() and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0) + (page.classicToolbarOffset or 0)) or 0)) or 0
-    local filterOffset = not lootMasterMode and BootyRaiderDB.raidListShowFilters == false and BootyRaiderDB.raidListShowSearch == false and 34 or 0
+    local submenuOffset = not lootMasterMode and ((page.classicSearchOffset or 0) + (Raider.UI.ComponentsAPI.IsClassicSkin() and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0)) or 0)) or 0
+    local filterOffset = not lootMasterMode and not page.viewButton and BootyRaiderDB.raidListShowFilters == false and BootyRaiderDB.raidListShowSearch == false and 34 or 0
     local headerY = lootMasterMode and -29 or -134 - submenuOffset + filterOffset
     local rowStartY = lootMasterMode and -46 or -156 - submenuOffset + filterOffset
     local positions = lootMasterMode and lootHeaderPositions or normalHeaderPositions

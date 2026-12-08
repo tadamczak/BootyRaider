@@ -34,17 +34,6 @@ end
 
 function Groups.CreateGroupViewport(page)
     page.raidView = "list"
-    page.viewButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Group View", 92, 22)
-    page.viewButton:Hide()
-    page.classicListButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "List", 90, 24); page.classicListButton:Hide()
-    page.classicGroupButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Groups", 100, 24); page.classicGroupButton:Hide()
-    page.classicTwoButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "2 x 4", 78, 24); page.classicTwoButton:Hide()
-    page.classicFourButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "4 x 2", 76, 24); page.classicFourButton:Hide()
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicListButton, "list", 13, 7, 2); Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicGroupButton, "groups", 13, 7, 2)
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicTwoButton, "list", 12, 7, 2); Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicFourButton, "groups", 12, 7, 2)
-    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicListButton, 2); Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicGroupButton, 2)
-    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicTwoButton, 2); Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicFourButton, 2)
-    for _, button in ipairs({page.classicListButton, page.classicGroupButton, page.classicTwoButton, page.classicFourButton}) do button.bootySelectedTextColor = {1,0.82,0.28}; Raider.UI.ComponentsAPI.SetButtonTextColor(button, {1,1,1}) end
     return CreateGroupCanvas(page, "BootyRaiderRaidGroupScroll")
 end
 

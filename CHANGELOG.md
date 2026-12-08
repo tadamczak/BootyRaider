@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.8 — 2026-12-08
+
+- Align Active Raids and Saved Raids and restore the normal Sync button appearance on the Raid screen.
+- Match Sync separator spacing and rename the officer tooltip to Connection status.
+- Compact the New Raid dialog. Put View beside the roster filters and Session beside Loot Master Tools.
+
 ## 2.1.0-dev.7 — 2026-12-08
 
 - Give Sync status more column space and add icon arrows to page navigation.

@@ -456,7 +456,7 @@ function SoftReserve.UpdateIssueAttention(button, issues)
     Raider.UI.ComponentsAPI.SetAttentionPulse(button, count > 0 and (newIssue or button.bootyAttentionPending))
 end
 
-function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issues, topOffset)
+function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issues, topOffset, contentTop)
     -- A full refresh shares its freshly computed issues with the header. Direct
     -- layout calls still resolve current data; no result is retained on the page.
     if not issues then
@@ -489,7 +489,7 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
     local visible = {showUnmatched, showMissing, showInvalid}
     local titles = {"Unassigned SR", "Missing SR", "Invalid SR"}
     local pageWidth, pageHeight = Roster.GetPageSpan(page)
-    local sideTop = -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0) - (page.classicToolbarOffset or 0) - (topOffset or 0)
+    local sideTop = (contentTop or -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0)) - (topOffset or 0)
     local expandedCount = (showUnmatched and 1 or 0) + (showMissing and 1 or 0) + (showInvalid and 1 or 0)
     -- Preserve space for the heading, body and action when the recording card is present.
     local insufficientHeight = (topOffset or 0) > 0 and pageHeight + sideTop < expandedCount * 90

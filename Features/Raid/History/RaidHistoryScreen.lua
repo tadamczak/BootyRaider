@@ -2,6 +2,8 @@ local Raider = BootyRaider
 
 local Session = Raider.Modules.RaidSession
 local UI=Raider.UI.ComponentsAPI
+local listInset, rowInset = 8, 4
+local titleOffset, headingsOffset, rowsOffset = 38, 62, 82
 local function ShortRaid(name) return Raider.Services.RaidRes.ShortRaidName(name) end
 local function Stamp(value) return value and date("%Y-%m-%d %H:%M",value) or "Not saved yet" end
 
@@ -114,7 +116,7 @@ local function ActiveSessions(page,controls,width,y)
     controls.activeTitle:SetFont(controls.historyTitle:GetFont())
     local list,total=api.ListActiveRaids(controls.activeOffset,4)
     if controls.activeOffset>=total and controls.activeOffset>0 then controls.activeOffset=0;list,total=api.ListActiveRaids(0,4) end
-    controls.activeTitle:ClearAllPoints();controls.activeTitle:SetPoint("TOPLEFT",page,"TOPLEFT",8,y-34);controls.activeTitle:Show()
+    controls.activeTitle:ClearAllPoints();controls.activeTitle:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-titleOffset);controls.activeTitle:Show()
     controls.activePrevious:ClearAllPoints();controls.activePrevious:SetPoint("TOPRIGHT",page,"TOPRIGHT",-40,y-30)
     controls.activeNext:ClearAllPoints();controls.activeNext:SetPoint("TOPRIGHT",page,"TOPRIGHT",-8,y-30)
     if total>4 then controls.activePrevious:Show();controls.activeNext:Show() else controls.activePrevious:Hide();controls.activeNext:Hide() end
@@ -126,26 +128,32 @@ local function ActiveSessions(page,controls,width,y)
     local dataLimit=math.max(1,width-84)
     if dataWidth>dataLimit then for index=1,7 do widths[index]=widths[index]*dataLimit/dataWidth end end
     widths[8]=84
-    local x=8
-    for index,label in ipairs(controls.activeHeaders) do label:ClearAllPoints();label:SetPoint("TOPLEFT",page,"TOPLEFT",x,y-58);label:SetWidth(widths[index]-6);label:SetJustifyH("LEFT");label:Show();x=x+widths[index] end
-    local rowY=y-82
+    local x=listInset
+    for index,label in ipairs(controls.activeHeaders) do label:ClearAllPoints();label:SetPoint("TOPLEFT",page,"TOPLEFT",x,y-headingsOffset);label:SetWidth(widths[index]-6);label:SetJustifyH("LEFT");label:Show();x=x+widths[index] end
+    local rowY=y-rowsOffset
     for index,row in ipairs(controls.activeRows) do
         local entry=list[index];row.raidId=entry and entry.id
         if entry then
-            row:ClearAllPoints();row:SetPoint("TOPLEFT",page,"TOPLEFT",8,rowY);row:SetWidth(widths[1]+widths[2]+widths[3]+widths[4]+widths[5]+widths[6]+widths[7])
+            row:ClearAllPoints();row:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,rowY);row:SetWidth(widths[1]+widths[2]+widths[3]+widths[4]+widths[5]+widths[6]+widths[7])
             local labels={row.number,row.name,row.raidType,row.members,row.created,row.storage,row.lastSaved}
             local info=api.GetRaidInfo(entry.id)
             local values={tostring(controls.activeOffset+index),entry.name,ShortRaid(entry.raidType),tostring(entry.memberCount or 0).."/"..tostring(entry.memberLimit or "?"),entry.createdAt and date("%Y-%m-%d %H:%M",entry.createdAt) or "Unknown",info.storage,Stamp(info.lastSave)}
             local cellX=0;local rowHeight=26
-            for column,label in ipairs(labels) do label:ClearAllPoints();label:SetPoint("LEFT",row,"LEFT",cellX,0);label:SetWidth(widths[column]-4);label:SetJustifyH("LEFT");label:SetJustifyV("MIDDLE");label:SetText(values[column]);label:SetHeight(0);rowHeight=math.max(rowHeight,UI.MeasureTextHeight(label,widths[column]-4,true)+10);cellX=cellX+widths[column] end
-            row.join:ClearAllPoints();row.join:SetPoint("LEFT",row,"LEFT",cellX,0)
+            for column,label in ipairs(labels) do
+                local inset=column==1 and rowInset or 0
+                local cellWidth=widths[column]-4-inset
+                label:ClearAllPoints();label:SetPoint("LEFT",row,"LEFT",cellX+inset,0);label:SetWidth(cellWidth)
+                label:SetJustifyH("LEFT");label:SetJustifyV("MIDDLE");label:SetText(values[column]);label:SetHeight(0)
+                rowHeight=math.max(rowHeight,UI.MeasureTextHeight(label,cellWidth,true)+10);cellX=cellX+widths[column]
+            end
+            row.join:ClearAllPoints();row.join:SetPoint("LEFT",row,"RIGHT",rowInset,0)
             row.sync:ClearAllPoints();row.sync:SetPoint("LEFT",row.join,"RIGHT",2,0);SyncButtonState(row.sync,api.IsRaidSyncEnabled(entry.id))
             row.delete:ClearAllPoints();row.delete:SetPoint("LEFT",row.sync,"RIGHT",2,0)
             UI.SetButtonEnabled(row.delete,Raider.Services.RankPolicy.CanManageHistory())
             UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false);UI.SetAlternatingRowColor(row,nil,index);row:SetHeight(rowHeight);row:Show();rowY=rowY-rowHeight-2
         else row:Hide() end
     end
-    controls.activeEmpty:ClearAllPoints();controls.activeEmpty:SetPoint("TOPLEFT",page,"TOPLEFT",8,y-82)
+    controls.activeEmpty:ClearAllPoints();controls.activeEmpty:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-rowsOffset-rowInset)
     if total==0 then controls.activeEmpty:Show() else controls.activeEmpty:Hide() end
 end
 
@@ -203,10 +211,10 @@ local function MeasureHistory(width, controls)
     local widths=FitColumns(page,controls,controls.historyHeaders,values,width,canEdit and 134 or 108)
     local numberWidth,nameWidth,raidWidth,durationWidth,createdWidth,modifiedWidth,storageWidth,authorWidth,statusWidth=unpack(widths)
     local dataWidth=0;for index=1,9 do dataWidth=dataWidth+widths[index] end
-    local x = 8
+    local x = listInset
     for index = 1, table.getn(controls.historyHeaders) do
         local heading = controls.historyHeaders[index]
-        heading:ClearAllPoints(); heading:SetPoint("TOPLEFT", page, "TOPLEFT", x, actionY - 62); heading:SetWidth(widths[index] - 6); heading:SetJustifyH("LEFT"); heading:Show()
+        heading:ClearAllPoints(); heading:SetPoint("TOPLEFT", page, "TOPLEFT", x, actionY - headingsOffset); heading:SetWidth(widths[index] - 6); heading:SetJustifyH("LEFT"); heading:Show()
         x = x + widths[index]
     end
     controls.historyCanvas:SetWidth(width)
@@ -232,7 +240,7 @@ local function MeasureHistory(width, controls)
             local durationText = Raider.Services.RaidRes.FormatDuration(duration)
             local durationX = numberWidth + nameWidth + raidWidth
             local height = math.max(26,
-                Cell(button.number, button, 4, numberWidth - 6, tostring(index)),
+                Cell(button.number, button, rowInset, numberWidth - 6, tostring(index)),
                 Cell(button.label, button, numberWidth, nameWidth, tostring(snapshot.id or "Unknown")),
                 Cell(button.raidName, button, numberWidth + nameWidth, raidWidth, ShortRaid(snapshot.raidName)),
                 Cell(button.duration, button, durationX, durationWidth, durationText),
@@ -254,7 +262,7 @@ local function MeasureHistory(width, controls)
             end
             Raider.UI.ComponentsAPI.SetAlternatingRowColor(button, nil, index)
             load:SetWidth(24); load:SetHeight(24); deleteButton:SetWidth(24); deleteButton:SetHeight(24)
-            load:ClearAllPoints(); load:SetPoint("LEFT", button, "RIGHT", 4, 0); load:Show()
+            load:ClearAllPoints(); load:SetPoint("LEFT", button, "RIGHT", rowInset, 0); load:Show()
             if edit then
                 edit:SetWidth(24); edit:SetHeight(24); edit:ClearAllPoints(); edit:SetPoint("LEFT", load, "RIGHT", 2, 0)
                 if canEdit then edit:Show() else edit:Hide() end
@@ -336,7 +344,8 @@ function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
     UI.SetClassicButtonIcon(controls.testRaid,"analyze",13,7,0)
     if canSync then
         controls.raidSync:SetText("Sync");controls.raidSync:SetWidth(syncWidth);controls.raidSync:SetHeight(22)
-        controls.raidSync:Enable();controls.raidSync:ClearAllPoints();controls.raidSync:SetPoint("LEFT",controls.testRaid,"RIGHT",gap,0);controls.raidSync:Show()
+        UI.SetButtonEnabled(controls.raidSync,true)
+        controls.raidSync:ClearAllPoints();controls.raidSync:SetPoint("LEFT",controls.testRaid,"RIGHT",gap,0);controls.raidSync:Show()
         UI.SetClassicButtonIcon(controls.raidSync,"refresh",13,7,0)
     elseif controls.raidSync then controls.raidSync:Hide() end
     if controls.raidInfo then
@@ -363,18 +372,18 @@ function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
         return
     end
     HideActiveSessions(controls)
-    controls.historyTitle:ClearAllPoints(); controls.historyTitle:SetPoint("TOPLEFT", page, "TOPLEFT", 8, actionY - 38); controls.historyTitle:Show()
+    controls.historyTitle:ClearAllPoints(); controls.historyTitle:SetPoint("TOPLEFT", page, "TOPLEFT", listInset, actionY - titleOffset); controls.historyTitle:Show()
     local snapshots = page.getRaidHistory and page.getRaidHistory() or {}; page.raidHistorySnapshots = snapshots
     if not Raider.UI.ComponentsAPI.ApplySelectionListStyle(controls.historyButtons, snapshots, page.selectedRaidHistoryId, controls.loadRaid) then page.selectedRaidHistoryId = nil end
     controls.historyPage = page; controls.historyActionY = actionY
-    page.raidHistoryHeaderY = actionY - 62
-    page.raidHistoryRowsY = actionY - 82
+    page.raidHistoryHeaderY = actionY - headingsOffset
+    page.raidHistoryRowsY = actionY - rowsOffset
     local _, pageHeight = Raider.UI.ComponentsAPI.GetFrameSpan(page)
-    local viewportHeight = math.max(1, pageHeight + actionY - 82 - 8)
+    local viewportHeight = math.max(1, pageHeight + actionY - rowsOffset - listInset)
     local contentWidth, contentHeight, overflow, maximum = Raider.UI.ComponentsAPI.ResolveScrollLayout(width, viewportHeight, 20, MeasureHistory, controls)
     controls.historyScroll:ClearAllPoints()
-    controls.historyScroll:SetPoint("TOPLEFT", page, "TOPLEFT", 8, actionY - 82)
-    controls.historyScroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -rightInset - (overflow and 20 or 0), 8)
+    controls.historyScroll:SetPoint("TOPLEFT", page, "TOPLEFT", listInset, actionY - rowsOffset)
+    controls.historyScroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -rightInset - (overflow and 20 or 0), listInset)
     controls.historyCanvas:SetWidth(contentWidth); controls.historyCanvas:SetHeight(contentHeight)
     controls.historyScroll.bootyHistoryMaximum=maximum
     controls.historyScroll:Show()
@@ -388,7 +397,7 @@ function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
     Raider.UI.ComponentsAPI.ApplyScrollRange(controls.historyScroll, bar, maximum)
     controls.historyScroll.bootyScrollGutter = overflow and 20 or 0
     if table.getn(snapshots) == 0 then
-        controls.historyEmpty:ClearAllPoints(); controls.historyEmpty:SetPoint("TOPLEFT", page, "TOPLEFT", 8, actionY - 86); controls.historyEmpty:Show()
+        controls.historyEmpty:ClearAllPoints(); controls.historyEmpty:SetPoint("TOPLEFT", page, "TOPLEFT", listInset, actionY - rowsOffset - rowInset); controls.historyEmpty:Show()
     else controls.historyEmpty:Hide() end
 end
 

@@ -528,7 +528,10 @@ function Sync.Create(parent,api)
     controller.footer=UI.CreateToolbarSurface(frame,true,false)
     controller.footer:SetFrameLevel(frame:GetFrameLevel())
     UI.JoinSurfaceEdges(controller.footer,true,false,0,0)
-    UI.SetSurfaceTransparent(controller.footer,true)
+    controller.toolbarDivider=UI.CreateToolbarSurface(frame,true,false)
+    controller.toolbarDivider:SetFrameLevel(frame:GetFrameLevel())
+    UI.JoinSurfaceEdges(controller.toolbarDivider,true,false,0,0)
+    controller.toolbarDivider:Hide()
     controller.empty=Label(frame,"No entries.",14,-128,800,28)
     controller.count=Label(frame,"",80,-462,48,22)
     controller.count:SetJustifyH("CENTER");controller.count:SetJustifyV("MIDDLE")
@@ -556,7 +559,7 @@ function Sync.Create(parent,api)
     controller.officers:SetJustifyH("RIGHT");controller.officers:SetJustifyV("MIDDLE")
     controller.officers:SetTextColor(unpack(UI.Theme.colors.goldText))
     if controller.officers.SetWordWrap then controller.officers:SetWordWrap(false) end
-    controller.officersTooltip=UI.AttachLabelTooltip(frame,controller.officers,"Officer RTT",
+    controller.officersTooltip=UI.AttachLabelTooltip(frame,controller.officers,"Connection status",
         function() return controller.officersText or OfficerSummary(0) end,{live=true})
     controller.progress=Label(frame,"Sync progress",14,0,100,22)
     controller.progress:SetJustifyV("MIDDLE")
@@ -948,7 +951,7 @@ function Sync.Create(parent,api)
         if retryEnabled~=self.retryEnabled then
             self.retryEnabled=retryEnabled;UI.SetButtonEnabled(self.retry,retryEnabled)
         end
-        for _,widget in ipairs({self.footer,self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
+        for _,widget in ipairs({self.footer,self.toolbarDivider,self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
             self.progressBar}) do SetVisible(widget,not self.private) end
         if self.officersTooltip then SetVisible(self.officersTooltip,not self.private) end
         if self.private then
@@ -1017,9 +1020,9 @@ function Sync.Create(parent,api)
     end
     function frame:LayoutContent(w,h)
         local _,_,_,_,dividerTop=self.projectDivider:GetPoint(1)
-        local toolbarTop=dividerTop-self.projectDivider:GetHeight()
+        local dividerHeight=self.projectDivider:GetHeight()
         local progressGap=6
-        local progressY=toolbarTop-progressGap
+        local progressY=dividerTop-dividerHeight-progressGap
         local retryX=w-14-controller.retry:GetWidth()
         LayoutPoint(controller.retry,"TOPLEFT",self,"TOPLEFT",retryX,progressY)
         local barLeft,barRight=10,retryX-6
@@ -1044,19 +1047,14 @@ function Sync.Create(parent,api)
         end
         LayoutPoint(controller.progressBar,"TOPLEFT",self,"TOPLEFT",barLeft,progressY)
         LayoutWidth(controller.progressBar,math.max(1,barRight-barLeft))
-        local toolbarHeight=controller.progressBar:GetHeight()+progressGap*2
-        local separatorBottom=toolbarHeight-toolbarTop
-        local tabsTop=separatorBottom+4
+        local separatorY=progressY-controller.progressBar:GetHeight()-progressGap
+        local divider=controller.toolbarDivider
+        LayoutPoint(divider,"TOPLEFT",self,"TOPLEFT",4,separatorY)
+        LayoutWidth(divider,w-8)
+        LayoutHeight(divider,dividerHeight)
+        local tabsTop=-separatorY+dividerHeight+progressGap
         LayoutPoint(controller.tabs.sessions,"TOPLEFT",self,"TOPLEFT",10,-tabsTop)
         LayoutPoint(controller.tabs.log,"LEFT",controller.tabs.sessions,"RIGHT",6,0)
-        if not controller.toolbar then
-            local toolbar=UI.CreateToolbarSurface(self,false,true);controller.toolbar=toolbar
-            toolbar:SetFrameLevel(self:GetFrameLevel())
-            toolbar.bootyBorderOutsetLeft=0;toolbar.bootyBorderOutsetRight=0
-            UI.SetSurfaceHorizontalBorders(toolbar,false,true)
-            toolbar:SetPoint("TOPLEFT",self,"TOPLEFT",4,toolbarTop);toolbar:SetPoint("TOPRIGHT",self,"TOPRIGHT",-4,toolbarTop)
-        end
-        LayoutHeight(controller.toolbar,toolbarHeight);SetVisible(controller.toolbar,true)
         local tableY=tabsTop+controller.tabs.sessions:GetHeight()+15
         local tableMode=controller.tab~="log" and not controller.expanded
         local description=controller.raidStatusDescription

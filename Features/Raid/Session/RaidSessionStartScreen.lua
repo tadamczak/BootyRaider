@@ -2,6 +2,8 @@ local Raider = BootyRaider
 local Session = Raider.Modules.RaidSession
 
 function Session.CreateStartDialog(options, controls)
+    local UI = Raider.UI.ComponentsAPI
+    local inset, width, baseHeight, raidTypeWidth = 9, 300, 148, 144
     local selectedRaidName = "Molten Core"
     local failedCancellationId, failedCancellationToken, failedOperationReason, failedCancellationMessage
     local function CleanupMessage(reason)
@@ -25,12 +27,20 @@ function Session.CreateStartDialog(options, controls)
         return true
     end
     local newRaidDialog
-    newRaidDialog = Raider.UI.ComponentsAPI.CreateTextPrompt("BootyRaiderNewRaidDialog", "Start New Raid", "Unique raid ID", "Start", function(value)
+    local function ShowFailure(message)
+        local label = newRaidDialog.message
+        label:SetText(message or "")
+        label:SetTextColor(1, 0.25, 0.2)
+        local extraHeight = message and UI.MeasureTextHeight(label, width - inset * 2) + 4 or 0
+        newRaidDialog:SetHeight(baseHeight + extraHeight)
+        return false, message
+    end
+    newRaidDialog = UI.CreateTextPrompt("BootyRaiderNewRaidDialog", "Start New Raid", "Raid ID", "Start", function(value)
         local cleaned, cleanupFailure = RetryFailedCancellation()
-        if cleaned == false then return false, cleanupFailure end
+        if cleaned == false then return ShowFailure(cleanupFailure) end
         value = string.gsub(tostring(value or ""), "^%s+", ""); value = string.gsub(value, "%s+$", "")
-        if value == "" then return false, "Raid ID is required." end
-        if options.raidIdExists(value) then return false, "This raid ID already exists." end
+        if value == "" then return ShowFailure("Raid ID is required.") end
+        if options.raidIdExists(value) then return ShowFailure("This raid ID already exists.") end
         local priorPendingId = Raider.pendingRaidSessionId
         local started, startFailure = options.startNewRaid(value, selectedRaidName, newRaidDialog.raidSync:GetChecked() and true or false)
         if started == false then
@@ -39,7 +49,7 @@ function Session.CreateStartDialog(options, controls)
                 failedCancellationId, failedOperationReason, failedCancellationMessage = value, message, message
                 failedCancellationToken = options.getPendingRaidToken and options.getPendingRaidToken()
             end
-            return false, message
+            return ShowFailure(message)
         end
         local scanned, scanFailure = options.requestRosterScan("raid")
         if scanned == false then
@@ -55,40 +65,69 @@ function Session.CreateStartDialog(options, controls)
                 end
             end
             options.refresh()
-            return false, message
+            return ShowFailure(message)
         end
         controls.scan:Hide(); controls.status:SetText("Scanning raid...")
         return true
     end)
+    UI.Window.StyleProjectDialog(newRaidDialog, "raids")
+    newRaidDialog:SetWidth(width)
+    newRaidDialog:SetHeight(baseHeight)
+    local title = newRaidDialog.title
+    local font, _, flags = title:GetFont()
+    title:SetFont(font, UI.HeadingSizes[3] + UI.GetTextSizeDelta(newRaidDialog), flags)
+    title:ClearAllPoints()
+    title:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", 7, -6)
+    title:SetHeight(18)
+
+    newRaidDialog.label:ClearAllPoints()
+    newRaidDialog.label:SetPoint("LEFT", newRaidDialog, "TOPLEFT", inset, -44)
+    newRaidDialog.edit:ClearAllPoints()
+    newRaidDialog.edit:SetPoint("TOPRIGHT", newRaidDialog, "TOPRIGHT", -inset, -34)
+    newRaidDialog.edit:SetWidth(width - inset * 2 - 60)
+    newRaidDialog.message:ClearAllPoints()
+    newRaidDialog.message:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset, -114)
+    newRaidDialog.message:SetWidth(width - inset * 2)
+    newRaidDialog.accept:ClearAllPoints()
+    newRaidDialog.accept:SetPoint("BOTTOMRIGHT", newRaidDialog, "BOTTOMRIGHT", -inset, 8)
+    newRaidDialog.cancel:ClearAllPoints()
+    newRaidDialog.cancel:SetPoint("RIGHT", newRaidDialog.accept, "LEFT", -8, 0)
+
     newRaidDialog:SetScript("OnHide", function()
+        newRaidDialog.raidPanel:Hide()
         local cleaned, message = RetryFailedCancellation()
-        if cleaned == false then newRaidDialog.message:SetText(message); newRaidDialog.message:SetTextColor(1, 0.25, 0.2) end
+        if cleaned == false then ShowFailure(message) end
     end)
     local openNewRaidDialog = newRaidDialog.Open
     newRaidDialog.Open = function(self)
         self.raidSync:SetChecked(true)
         openNewRaidDialog(self)
-        if failedCancellationMessage then self.message:SetText(failedCancellationMessage); self.message:SetTextColor(1, 0.25, 0.2) end
+        ShowFailure(failedCancellationMessage)
     end
-    newRaidDialog:SetHeight(220)
-    newRaidDialog.raidSync=Raider.UI.ComponentsAPI.CreateCheckButton(nil,newRaidDialog,"UICheckButtonTemplate")
-    newRaidDialog.raidSync:SetWidth(22);newRaidDialog.raidSync:SetHeight(22);newRaidDialog.raidSync:SetPoint("TOPLEFT",newRaidDialog,"TOPLEFT",18,-142);newRaidDialog.raidSync:SetChecked(true)
-    newRaidDialog.raidSync.label=Raider.UI.ComponentsAPI.CreateLabel(newRaidDialog,nil,"OVERLAY","GameFontHighlightSmall")
-    newRaidDialog.raidSync.label:SetPoint("LEFT",newRaidDialog.raidSync,"RIGHT",3,0);newRaidDialog.raidSync.label:SetText("Raid sync")
-    Raider.UI.ComponentsAPI.AttachTooltip(newRaidDialog.raidSync,"Raid sync","Share this raid and its CSR data with authorized officers. Uncheck to keep it local. You can enable synchronization later.")
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(newRaidDialog, options.page) end
-    Raider.UI.ComponentsAPI.SetHeadingIcon(newRaidDialog.title,"raids")
-    newRaidDialog.raidLabel = Raider.UI.ComponentsAPI.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
-    newRaidDialog.raidLabel:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", 18, -91); newRaidDialog.raidLabel:SetText("Raid Type")
-    newRaidDialog.raidSelect = Raider.UI.ComponentsAPI.CreateDropdownButton(newRaidDialog, nil, selectedRaidName, 180)
-    newRaidDialog.raidSelect:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", 18, -108)
-    newRaidDialog.raidPanel = Raider.UI.ComponentsAPI.CreateDropdownPanel(newRaidDialog, newRaidDialog.raidSelect, 180, 148, 10)
+    newRaidDialog.raidSync = UI.CreateCheckButton(nil, newRaidDialog, "UICheckButtonTemplate")
+    newRaidDialog.raidSync:SetWidth(22)
+    newRaidDialog.raidSync:SetHeight(22)
+    newRaidDialog.raidSync:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset, -88)
+    newRaidDialog.raidSync:SetChecked(true)
+    newRaidDialog.raidSync.label = UI.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
+    newRaidDialog.raidSync.label:SetPoint("LEFT", newRaidDialog.raidSync, "RIGHT", 3, 0)
+    newRaidDialog.raidSync.label:SetText("Raid sync")
+    local syncDescription = "Share this raid and its CSR data with authorized officers. Uncheck to keep it local. You can enable synchronization later."
+    UI.AttachTooltip(newRaidDialog.raidSync, "Raid sync", syncDescription, nil, true)
+    newRaidDialog.raidSync.labelTooltip = UI.AttachLabelTooltip(newRaidDialog, newRaidDialog.raidSync.label, "Raid sync", syncDescription, {live=true})
+    if UI.WindowStack then UI.WindowStack.SetOwner(newRaidDialog, options.page) end
+    newRaidDialog.raidSelect = UI.CreateDropdownButton(newRaidDialog, nil, selectedRaidName, raidTypeWidth)
+    newRaidDialog.raidSelect:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset, -60)
+    newRaidDialog.raidLabel = UI.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
+    newRaidDialog.raidLabel:SetPoint("LEFT", newRaidDialog.raidSelect, "RIGHT", 8, 0)
+    newRaidDialog.raidLabel:SetText("Raid Type")
     local raidNames = Raider.Services.RaidStatistics.GetRaidNames()
+    newRaidDialog.raidPanel = UI.CreateDropdownPanel(newRaidDialog, newRaidDialog.raidSelect, raidTypeWidth, 16 + table.getn(raidNames) * 22, 10)
     local raidNameIndex
     for raidNameIndex = 1, table.getn(raidNames) do
-        local option = Raider.UI.ComponentsAPI.CreateButton(newRaidDialog.raidPanel, nil, raidNames[raidNameIndex], 164, 20)
+        local option = UI.CreateButton(newRaidDialog.raidPanel, nil, raidNames[raidNameIndex], raidTypeWidth - 16, 20)
         option:SetPoint("TOPLEFT", newRaidDialog.raidPanel, "TOPLEFT", 8, -8 - ((raidNameIndex - 1) * 22)); option.raidName = raidNames[raidNameIndex]
-        option:SetScript("OnClick", function() selectedRaidName = this.raidName; newRaidDialog.raidSelect.label:SetText(selectedRaidName); newRaidDialog.raidPanel:Hide() end)
+        option:SetScript("OnClick", function() selectedRaidName = this.raidName; newRaidDialog.raidSelect:SetText(selectedRaidName); newRaidDialog.raidPanel:Hide() end)
     end
     newRaidDialog.raidSelect:SetScript("OnClick", function() if newRaidDialog.raidPanel:IsVisible() then newRaidDialog.raidPanel:Hide() else newRaidDialog.raidPanel:Show() end end)
     return newRaidDialog
