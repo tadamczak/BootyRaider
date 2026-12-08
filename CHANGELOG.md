@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.5 — 2026-12-08
+
+- Add a Saved Raids tab beside New Raid and align the status with the Sync button.
+- Move Retry sync to the progress row and center page navigation beneath both Sync tables.
+
 ## 2.1.0-dev.4 — 2026-12-08
 
 - Show raid transfer speed and place the officer status with live average RTT in the Sync footer.

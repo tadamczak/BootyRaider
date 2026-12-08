@@ -510,7 +510,8 @@ function Sync.Create(parent,api)
         StatusChanged=StatusChanged,RefreshSyncControls=RefreshSyncControls,RefreshProgress=RefreshProgress}
     controller.message=Label(frame,"",10,-432,820,32)
     controller.empty=Label(frame,"No entries.",14,-128,800,28)
-    controller.count=Label(frame,"",80,-462,250,18)
+    controller.count=Label(frame,"",80,-462,48,22)
+    controller.count:SetJustifyH("CENTER");controller.count:SetJustifyV("MIDDLE")
     controller.previous=Button(frame,"<",10,-458,26,function() controller.offset=math.max(0,controller.offset-(controller.visiblePageSize or pageSize));controller:Refresh() end)
     controller.next=Button(frame,">",42,-458,26,function()
         if controller.offset+(controller.visiblePageSize or pageSize)<(controller.total or 0) then controller.offset=controller.offset+(controller.visiblePageSize or pageSize);controller:Refresh() end
@@ -531,7 +532,7 @@ function Sync.Create(parent,api)
     end
     for _,button in pairs(controller.tabs) do button.bootyCaptionBottomInset=0;button.bootyLabelInsets={22,4};UI.ApplyButtonCaptionBaseline(button) end
     controller.officers=Label(frame,"",360,-36,470,36)
-    controller.officers:SetJustifyV("MIDDLE")
+    controller.officers:SetJustifyH("RIGHT");controller.officers:SetJustifyV("MIDDLE")
     controller.officersTooltip=UI.AttachLabelTooltip(frame,controller.officers,"Officer RTT",
         function() return controller.officersText or "No other officer connected." end,{live=true})
     controller.progress=Label(frame,"Sync progress",14,0,100,22)
@@ -949,6 +950,7 @@ function Sync.Create(parent,api)
         self:RefreshProgress(status)
         frame:LayoutContent(frame:GetWidth(),frame:GetHeight())
         local visiblePageSize=self.visiblePageSize or pageSize
+        self.offset=math.floor(self.offset/visiblePageSize)*visiblePageSize
         local all,total={},0
         if self.tab=="log" then
             local log=self.api.GetSyncLog and self.api.GetSyncLog() or {};total=table.getn(log)
@@ -985,7 +987,8 @@ function Sync.Create(parent,api)
         end
         self.empty:SetText(self.tab=="log" and "No synchronization events yet." or self.expanded and "No unresolved conflicts for this raid." or "No shared raid sessions or saved snapshots.")
         SetVisible(self.empty,total==0)
-        self.count:SetText(total==0 and "0 entries" or (self.offset+1).."-"..math.min(self.offset+visiblePageSize,total).." / "..total)
+        local pages=math.ceil(total/visiblePageSize)
+        self.count:SetText(pages==0 and "0/0" or (math.floor(self.offset/visiblePageSize)+1).."/"..pages)
         UI.SetButtonEnabled(self.previous,self.offset>0);UI.SetButtonEnabled(self.next,self.offset+visiblePageSize<total)
         for key,button in pairs(self.tabs) do UI.SetClassicButtonSelected(button,key==self.tab) end
         self:UpdateSelection();frame:LayoutContent(frame:GetWidth(),frame:GetHeight());self.refreshing=false
@@ -1004,6 +1007,11 @@ function Sync.Create(parent,api)
             barLeft=14+labelWidth+8
         end
         SetVisible(controller.progress,showCaption)
+        if controller.retry:IsShown() then
+            local retryX=barRight-controller.retry:GetWidth()
+            LayoutPoint(controller.retry,"TOPLEFT",self,"TOPLEFT",retryX,progressY)
+            barRight=retryX-6
+        end
         if controller.toggleSync then
             local toggleX=barRight-controller.toggleSync:GetWidth()
             LayoutPoint(controller.toggleSync,"TOPLEFT",self,"TOPLEFT",toggleX,progressY)
@@ -1029,17 +1037,12 @@ function Sync.Create(parent,api)
         end
         LayoutHeight(controller.toolbar,separatorBottom-30);SetVisible(controller.toolbar,true)
         local tableY=tabsTop+controller.tabs.sessions:GetHeight()+15
-        LayoutPoint(controller.message,"BOTTOMLEFT",self,"BOTTOMLEFT",10,40);LayoutWidth(controller.message,w-20)
-        LayoutPoint(controller.previous,"BOTTOMLEFT",self,"BOTTOMLEFT",10,10)
-        LayoutPoint(controller.next,"LEFT",controller.previous,"RIGHT",6,0)
-        LayoutPoint(controller.count,"LEFT",controller.next,"RIGHT",10,0)
-        LayoutWidth(controller.count,108)
+        local footerInset,footerHeight,pagerGap=10,30,4
         local officers=controller.officers
-        local retryWidth=controller.retry:IsShown() and controller.retry:GetWidth()+8 or 0
-        local leftWidth=10+controller.previous:GetWidth()+6+controller.next:GetWidth()+10+controller.count:GetWidth()+12
-        local officerWidth=math.max(1,w-leftWidth-28-retryWidth)
+        local officerWidth=math.floor((w-38)*0.55)
         local summary=controller.officersSummary or ""
         if controller.layoutOfficerWidth~=officerWidth or controller.layoutOfficerSummary~=summary then
+            LayoutWidth(officers,officerWidth)
             officers:SetText(summary)
             if UI.MeasureTextHeight(officers,officerWidth,true)>22 then
                 local noticeCount=controller.officerNoticeCount or 0
@@ -1048,12 +1051,12 @@ function Sync.Create(parent,api)
                     or OfficerSummary(count)
                 officers:SetText(compact)
             end
-            LayoutWidth(officers,math.min(officerWidth,math.max(1,math.ceil(officers:GetStringWidth()))))
             controller.layoutOfficerWidth=officerWidth;controller.layoutOfficerSummary=summary
         end
         LayoutHeight(officers,22)
-        LayoutPoint(officers,"BOTTOMRIGHT",self,"BOTTOMRIGHT",-28,10)
-        LayoutPoint(controller.retry,"BOTTOMRIGHT",officers,"BOTTOMLEFT",-8,0)
+        LayoutPoint(officers,"BOTTOMRIGHT",self,"BOTTOMRIGHT",-28,footerInset)
+        LayoutPoint(controller.message,"BOTTOMLEFT",self,"BOTTOMLEFT",10,footerInset)
+        LayoutWidth(controller.message,w-48-officerWidth);LayoutHeight(controller.message,footerHeight)
         local tableMode=controller.tab~="log" and not controller.expanded
         local description=controller.raidStatusDescription
         local widths
@@ -1079,7 +1082,7 @@ function Sync.Create(parent,api)
         end
         if tableMode then for _,heading in ipairs(controller.headings) do LayoutHeight(heading,headingHeight) end end
         local headingSpace=tableMode and headingHeight+6 or 0
-        local rowY=tableY+headingSpace;local maxHeight=26
+        local rowY=tableY+headingSpace;local maxHeight,lastRowBottom=26,rowY
         for index,row in ipairs(controller.rows) do
             local height=26;local cellX=4
             LayoutPoint(row,"TOPLEFT",self,"TOPLEFT",10,-rowY);LayoutWidth(row,w-20)
@@ -1093,15 +1096,31 @@ function Sync.Create(parent,api)
             if not tableMode then
                 local actionWidth=0;for _,button in pairs(row.actions) do if button:IsShown() then actionWidth=actionWidth+28 end end
                 LayoutPoint(row.label,"LEFT",row,"LEFT",4,0);LayoutWidth(row.label,w-28-actionWidth)
-                if controller.tableMode==nil then row.label:SetHeight(0) end
+                if controller.tableMode~=false then
+                    row.label:SetJustifyV("MIDDLE");LayoutHeight(row.label,0)
+                    if row.label.SetWordWrap then row.label:SetWordWrap(true) end
+                end
                 height=math.max(26,UI.MeasureTextHeight(row.label,w-28-actionWidth,true)+10);cellX=w-24-actionWidth
             end
             for _,key in ipairs({"stop","join","reopen","conflicts","compare","resolve"}) do local button=row.actions[key];if button:IsShown() then LayoutPoint(button,"LEFT",row,"LEFT",cellX,0);cellX=cellX+28 end end
-            LayoutHeight(row,height);rowY=rowY+height+2;maxHeight=math.max(maxHeight,height)
+            LayoutHeight(row,height)
+            if row:IsShown() then lastRowBottom=rowY+height end
+            rowY=rowY+height+2;maxHeight=math.max(maxHeight,height)
         end
         controller.tableMode=tableMode
+        local pagerTop=lastRowBottom+pagerGap
+        if controller.total==0 then pagerTop=tableY+headingSpace+controller.empty:GetHeight()+pagerGap end
+        LayoutPoint(controller.count,"TOP",self,"TOP",0,-pagerTop)
+        LayoutPoint(controller.previous,"RIGHT",controller.count,"LEFT",-4,0)
+        LayoutPoint(controller.next,"LEFT",controller.count,"RIGHT",4,0)
         local previous=controller.visiblePageSize
-        controller.visiblePageSize=math.max(1,math.min(pageSize,math.floor((h-tableY-headingSpace-72)/(maxHeight+2))))
+        local reserved=footerInset+footerHeight+pagerGap*2+controller.previous:GetHeight()
+        local capacity=math.max(1,math.min(pageSize,math.floor((h-tableY-headingSpace-reserved)/(maxHeight+2))))
+        -- A shorter final page cannot change the size used to navigate back to it.
+        if previous and controller.pageWidth==w and controller.pageHeight==h and controller.pageTab==controller.tab
+            and controller.pageExpanded==controller.expanded then capacity=math.min(capacity,previous) end
+        controller.visiblePageSize=capacity
+        controller.pageWidth,controller.pageHeight,controller.pageTab,controller.pageExpanded=w,h,controller.tab,controller.expanded
         LayoutPoint(controller.empty,"TOPLEFT",self,"TOPLEFT",14,-tableY-headingSpace);LayoutWidth(controller.empty,w-28)
         if previous~=controller.visiblePageSize and not controller.refreshing and controller:IsVisible() then controller:Refresh() end
     end
@@ -1109,6 +1128,7 @@ function Sync.Create(parent,api)
         if conflict then conflict:Hide() end
         if comparison then comparison:Hide() end
         self.raidId=raidId;self.conflictTotal=nil;self.raidName=nil;self.offset=0;self.selected=nil;self.tab=tab=="log" and "log" or "sessions";self.expanded=nil
+        self.visiblePageSize=nil
         Message(self,"");frame:Show();self:Refresh()
         if tab=="conflicts" then self:ShowNextConflict() end
         if UI.WindowStack then UI.WindowStack.Raise(frame,parent) end
