@@ -157,10 +157,10 @@ local function HideSavedRaids(controls)
 end
 
 function Session.HideRaidHistoryControls(controls)
-    controls.showSavedRaids=nil
+    controls.raidListTab=nil
     HideActiveSessions(controls)
     HideSavedRaids(controls)
-    for _,key in ipairs({"syncStatus","historyToolbar","savedRaids","testRaid","raidSync"}) do
+    for _,key in ipairs({"syncStatus","historyToolbar","activeRaids","savedRaids","testRaid","raidSync"}) do
         if controls[key] then controls[key]:Hide() end
     end
 end
@@ -262,6 +262,20 @@ local function MeasureHistory(width, controls)
     return math.max(1, -y - 2)
 end
 
+local function CreateRaidListTab(page,controls,tab,text,icon,description)
+    local button=UI.CreateButton(page,nil,text,110,22)
+    button.bootyClassicKeepNormalSurface=true
+    UI.SetClassicButtonIcon(button,icon,13,7,0)
+    UI.AttachGoldHoverBorder(button,0.35,0.35,0.35,1)
+    UI.AttachTooltip(button,text,description)
+    button:SetScript("OnClick",function()
+        if controls.raidListTab==tab then return end
+        controls.raidListTab=tab
+        Session.ShowRaidHistoryControls(page,controls,controls.canStartRaid)
+    end)
+    return button
+end
+
 function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
     if page.convertRaidButton then page.convertRaidButton:Hide() end
     page.syncHistoryControls=controls;controls.canStartRaid=canStartRaid
@@ -281,37 +295,33 @@ function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
         controls.historyToolbar.bootyBorderOutsetLeft=outset;controls.historyToolbar.bootyBorderOutsetRight=outset
         UI.SetSurfaceHorizontalBorders(controls.historyToolbar,true,true)
     end
-    if not controls.savedRaids then
-        local savedRaids=UI.CreateButton(page,nil,"Saved Raids",buttonWidth,22)
-        controls.savedRaids=savedRaids
-        savedRaids.bootyClassicKeepNormalSurface=true
-        UI.SetClassicButtonIcon(savedRaids,"archive",13,7,0)
-        UI.AttachGoldHoverBorder(savedRaids,0.35,0.35,0.35,1)
-        UI.AttachTooltip(savedRaids,"Saved Raids",function()
-            if controls.showSavedRaids then return "Return to active raid sessions." end
-            return "Open the list of saved raids."
-        end)
-        savedRaids:SetScript("OnClick",function()
-            controls.showSavedRaids=not controls.showSavedRaids
-            Session.ShowRaidHistoryControls(page,controls,controls.canStartRaid)
-        end)
+    if not controls.activeRaids then
+        controls.activeRaids=CreateRaidListTab(page,controls,"active","Active Raids","ping","Open the list of active raid sessions.")
+        controls.savedRaids=CreateRaidListTab(page,controls,"saved","Saved Raids","archive","Open the list of saved raids.")
     end
-    controls.scan:ClearAllPoints();controls.scan:SetPoint("TOPLEFT",page,"TOPLEFT",8,actionY)
-    controls.scan:SetWidth(buttonWidth);controls.scan:SetHeight(22);controls.scan:SetText("New Raid");controls.scan:Show()
-    controls.loadRaid:Hide()
-    controls.savedRaids:ClearAllPoints();controls.savedRaids:SetPoint("LEFT",controls.scan,"RIGHT",gap,0);controls.savedRaids:Show()
-    UI.SetClassicButtonSelected(controls.savedRaids,controls.showSavedRaids)
+    controls.raidListTab=controls.raidListTab or "active"
     local canSync=controls.raidSync and Raider.Services.RankPolicy.CanManageHistory()
     local infoWidth=controls.raidInfo and controls.raidInfo:GetWidth()+gap or 0
-    local statusX=3*(buttonWidth+gap)+(canSync and syncWidth+gap or 0)
+    local statusX=4*(buttonWidth+gap)+(canSync and syncWidth+gap or 0)
     local compact=width-statusX-infoWidth<170
     local rowOffset=compact and 30 or 0
+    local firstRowWidth=compact and math.max(1,math.min(buttonWidth,math.floor((width-2*gap)/3))) or buttonWidth
+    controls.activeRaids:ClearAllPoints();controls.activeRaids:SetPoint("TOPLEFT",page,"TOPLEFT",8,actionY)
+    controls.activeRaids:SetWidth(firstRowWidth);controls.activeRaids:Show()
+    controls.savedRaids:ClearAllPoints();controls.savedRaids:SetPoint("LEFT",controls.activeRaids,"RIGHT",gap,0)
+    controls.savedRaids:SetWidth(firstRowWidth);controls.savedRaids:Show()
+    UI.SetClassicButtonSelected(controls.activeRaids,controls.raidListTab=="active")
+    UI.SetClassicButtonSelected(controls.savedRaids,controls.raidListTab=="saved")
+    controls.scan:ClearAllPoints();controls.scan:SetPoint("LEFT",controls.savedRaids,"RIGHT",gap,0)
+    controls.scan:SetWidth(firstRowWidth);controls.scan:SetHeight(22);controls.scan:SetText("New Raid");controls.scan:Show()
+    controls.loadRaid:Hide()
+    local testWidth=compact and 94 or buttonWidth
     controls.testRaid:ClearAllPoints()
     if compact then
         controls.testRaid:SetPoint("TOPLEFT",page,"TOPLEFT",8,actionY-rowOffset)
-        statusX=(buttonWidth+gap)+(canSync and syncWidth+gap or 0);infoWidth=0
-    else controls.testRaid:SetPoint("LEFT",controls.savedRaids,"RIGHT",gap,0) end
-    controls.testRaid:SetWidth(buttonWidth);controls.testRaid:SetHeight(22);controls.testRaid:Show()
+        statusX=testWidth+gap+(canSync and syncWidth+gap or 0)
+    else controls.testRaid:SetPoint("LEFT",controls.scan,"RIGHT",gap,0) end
+    controls.testRaid:SetWidth(testWidth);controls.testRaid:SetHeight(22);controls.testRaid:Show()
     UI.SetClassicButtonIcon(controls.scan,"start",13,7,0)
     UI.SetClassicButtonIcon(controls.testRaid,"analyze",13,7,0)
     if canSync then
@@ -320,9 +330,9 @@ function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
         UI.SetClassicButtonIcon(controls.raidSync,"refresh",13,7,0)
     elseif controls.raidSync then controls.raidSync:Hide() end
     if controls.raidInfo then
-        controls.raidInfo:ClearAllPoints();controls.raidInfo:SetPoint("RIGHT",page,"TOPRIGHT",-8,actionY-11);controls.raidInfo:Show()
+        controls.raidInfo:ClearAllPoints();controls.raidInfo:SetPoint("RIGHT",page,"TOPRIGHT",-8,actionY-rowOffset-11);controls.raidInfo:Show()
     end
-    for _,button in ipairs({controls.scan,controls.savedRaids,controls.testRaid,controls.raidSync,controls.raidInfo}) do
+    for _,button in ipairs({controls.activeRaids,controls.savedRaids,controls.scan,controls.testRaid,controls.raidSync,controls.raidInfo}) do
         button.bootyCaptionBottomInset=0;UI.ApplyButtonCaptionBaseline(button)
     end
     if not controls.syncStatus then controls.syncStatus=UI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall") end
@@ -337,7 +347,7 @@ function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
     controls.historyToolbar:SetPoint("TOPRIGHT",page,"TOPRIGHT",0,actionY+8)
     controls.historyToolbar:SetHeight(rowHeight+rowOffset+16);controls.historyToolbar:Show()
     actionY=actionY-rowOffset-math.max(0,rowHeight-22)
-    if not controls.showSavedRaids then
+    if controls.raidListTab=="active" then
         HideSavedRaids(controls)
         ActiveSessions(page,controls,width,actionY)
         return

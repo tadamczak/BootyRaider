@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.6 — 2026-12-08
+
+- Use separate Active Raids and Saved Raids tabs.
+- Keep Retry Sync visible with a disabled state and align the Sync action icons.
+
 ## 2.1.0-dev.5 — 2026-12-08
 
 - Add a Saved Raids tab beside New Raid and align the status with the Sync button.

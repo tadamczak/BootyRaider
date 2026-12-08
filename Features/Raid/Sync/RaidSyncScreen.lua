@@ -49,6 +49,13 @@ local function Button(parent,text,x,y,width,callback)
     UI.AttachGoldHoverBorder(button,0.35,0.35,0.35,1)
     return button
 end
+local function SetSyncActionIcon(button,key)
+    if not button.bootyActionIcon then
+        button.bootyActionAlign="LEFT";button.bootyLabelJustify="LEFT"
+        button.bootyCaptionBottomInset=0;button.bootyLabelInsets={26,4}
+    end
+    UI.SetActionButtonIcon(button,key)
+end
 local function Timestamp(value)
     return type(value)=="number" and date("%Y-%m-%d %H:%M:%S",value) or "Unknown time"
 end
@@ -393,7 +400,7 @@ local function RefreshSyncControls(self,status)
     if not self.api.IsSyncEnabled or not self.api.SetSyncEnabled then return end
     local enabled=self.api.IsSyncEnabled()
     if not self.toggleSync then
-        self.toggleSync=Button(frame,"",10,-36,86,function()
+        self.toggleSync=Button(frame,"",10,-36,100,function()
             local ok,reason=self.api.SetSyncEnabled(not self.api.IsSyncEnabled())
             Message(self,ok and "" or reason or "Could not change synchronization.")
             if not ok and self.private then Raider.Runtime.Print(self.message:GetText()) end
@@ -426,6 +433,7 @@ local function RefreshSyncControls(self,status)
     if enabled~=self.syncEnabled then
         self.syncEnabled=enabled
         self.toggleSync:SetText(enabled and "Stop Sync" or "Start Sync")
+        SetSyncActionIcon(self.toggleSync,enabled and "stop" or "start")
         UI.SetButtonEnabled(self.startSync,enabled)
     end
     if not self.turboMode then return end
@@ -516,11 +524,12 @@ function Sync.Create(parent,api)
     controller.next=Button(frame,">",42,-458,26,function()
         if controller.offset+(controller.visiblePageSize or pageSize)<(controller.total or 0) then controller.offset=controller.offset+(controller.visiblePageSize or pageSize);controller:Refresh() end
     end)
-    controller.retry=Button(frame,"Retry sync",690,-458,120,function()
-        if controller.api.IsSyncEnabled and not controller.api.IsSyncEnabled() then return end
+    controller.retry=Button(frame,"Retry Sync",10,-36,100,function()
+        if not controller.retryEnabled or controller.api.IsSyncEnabled and not controller.api.IsSyncEnabled() then return end
         local ok,reason=controller.api.Discover();Message(controller,ok and "Retrying officer synchronization." or reason);controller:Refresh()
     end)
-    UI.SetClassicButtonIcon(controller.retry,"refresh",13,7,2);controller.retry:Hide()
+    SetSyncActionIcon(controller.retry,"refresh")
+    UI.SetButtonEnabled(controller.retry,false);controller.retryEnabled=false
     controller.tabs={}
     for index,value in ipairs({{"sessions","Raid status"},{"log","Sync log"}}) do
         local key=value[1]
@@ -555,7 +564,7 @@ function Sync.Create(parent,api)
         if not ok then Raider.Runtime.Print(reason) end
         controller:Refresh()
     end)
-    UI.SetClassicButtonIcon(controller.startSync,"refresh",13,7,0);controller.startSync:Hide()
+    SetSyncActionIcon(controller.startSync,"start");controller.startSync:Hide()
     local function RowAction(row,kind)
         local entry=row.entry;if not entry then return end
         if kind=="stop" then
@@ -927,24 +936,27 @@ function Sync.Create(parent,api)
         self.private=self.raidId and self.api.IsRaidSyncEnabled and not self.api.IsRaidSyncEnabled(self.raidId)
         status=status or self.api.GetStatus(self.raidId);self.revision=status.revision
         self:RefreshSyncControls(status)
+        local retryEnabled=not self.private and self.syncEnabled~=false and status.retryAvailable==true and type(self.api.Discover)=="function"
+        if retryEnabled~=self.retryEnabled then
+            self.retryEnabled=retryEnabled;UI.SetButtonEnabled(self.retry,retryEnabled)
+        end
         for _,widget in ipairs({self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
             self.progressBar}) do SetVisible(widget,not self.private) end
         if self.officersTooltip then SetVisible(self.officersTooltip,not self.private) end
         if self.private then
             self.officersText=nil;self.renderedStatus=nil
-            for _,widget in ipairs({self.message,self.empty,self.retry,self.selection,self.inspect,self.recover,self.raidStatusDescription,
+            for _,widget in ipairs({self.message,self.empty,self.selection,self.inspect,self.recover,self.raidStatusDescription,
                 self.progress,self.progressTooltip}) do SetVisible(widget,false) end
             for _,row in ipairs(self.rows) do SetVisible(row,false) end
             for _,heading in ipairs(self.headings) do SetVisible(heading,false) end
             if self.toolbar then SetVisible(self.toolbar,false) end
-            if self.toggleSync then LayoutPoint(self.toggleSync,"TOPLEFT",frame,"TOPLEFT",10,-36) end
+            frame:LayoutContent(frame:GetWidth(),frame:GetHeight())
             LayoutPoint(self.startSync,"CENTER",frame,"CENTER",0,0);SetVisible(self.startSync,true)
             self.refreshing=false;return
         end
         SetVisible(self.startSync,false);SetVisible(self.message,true)
         self.raidName=status.raidName or self.raidName
         statuses=statuses or {};if self.raidId then statuses[self.raidId]=status end
-        SetVisible(self.retry,self.syncEnabled~=false and status.retryAvailable)
         local gold=UI.Theme.colors.goldText
         self:RefreshOfficers(status)
         self:RefreshProgress(status)
@@ -996,9 +1008,16 @@ function Sync.Create(parent,api)
         if self.visiblePageSize<visiblePageSize then return self:Refresh(status,statuses) end
     end
     function frame:LayoutContent(w,h)
-        if controller.private then return end
         local progressY=-36
-        local barLeft,barRight=10,w-14
+        local retryX=w-14-controller.retry:GetWidth()
+        LayoutPoint(controller.retry,"TOPLEFT",self,"TOPLEFT",retryX,progressY)
+        local barLeft,barRight=10,retryX-6
+        if controller.toggleSync then
+            local toggleX=barRight-controller.toggleSync:GetWidth()
+            LayoutPoint(controller.toggleSync,"TOPLEFT",self,"TOPLEFT",toggleX,progressY)
+            barRight=toggleX-6
+        end
+        if controller.private then return end
         local showCaption=w>=620 or not controller.toggleSync
         if showCaption then
             local labelWidth=math.max(1,math.ceil(controller.progress:GetStringWidth()))
@@ -1007,20 +1026,10 @@ function Sync.Create(parent,api)
             barLeft=14+labelWidth+8
         end
         SetVisible(controller.progress,showCaption)
-        if controller.retry:IsShown() then
-            local retryX=barRight-controller.retry:GetWidth()
-            LayoutPoint(controller.retry,"TOPLEFT",self,"TOPLEFT",retryX,progressY)
-            barRight=retryX-6
-        end
-        if controller.toggleSync then
-            local toggleX=barRight-controller.toggleSync:GetWidth()
-            LayoutPoint(controller.toggleSync,"TOPLEFT",self,"TOPLEFT",toggleX,progressY)
-            barRight=toggleX-6
-            if controller.turboMode then
-                local modeX=barRight-controller.turboMode:GetWidth()
-                LayoutPoint(controller.turboMode,"TOPLEFT",self,"TOPLEFT",modeX,progressY+1)
-                barRight=modeX-8
-            end
+        if controller.turboMode then
+            local modeX=barRight-controller.turboMode:GetWidth()
+            LayoutPoint(controller.turboMode,"TOPLEFT",self,"TOPLEFT",modeX,progressY+1)
+            barRight=modeX-8
         end
         LayoutPoint(controller.progressBar,"TOPLEFT",self,"TOPLEFT",barLeft,progressY)
         LayoutWidth(controller.progressBar,math.max(1,barRight-barLeft))
