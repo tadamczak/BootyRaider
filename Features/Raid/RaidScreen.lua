@@ -207,7 +207,7 @@ function Screen.Create(parent, host)
     function controller:Hide() page:Hide();lifecycle:Hide() end
     function controller:Refresh() Refresh() end
     function controller:RefreshLoot(names)
-        if page:IsVisible() then Roster.List.RefreshLootRows(list.rows,names,false) end
+        if page:IsVisible() then Roster.List.RefreshLootRows(list.rows, names, Refresh) end
         if page.lootMasterController then page.lootMasterController.RefreshLoot(names) end
         if page.reyCoinPanel and page.reyCoinPanel:IsVisible() and page.RefreshReyCoinList then page.RefreshReyCoinList() end
     end

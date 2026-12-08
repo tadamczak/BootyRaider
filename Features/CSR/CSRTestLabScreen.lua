@@ -67,16 +67,22 @@ function CSR.CreateTestLab(owner, onChanged, onExit)
         if state.setupPlayer then return service.UpdatePlayer(state) end
         return service.AddPlayer(state)
     end)
-    dialog.itemHit = UI.CreateControl(nil, dialog.setupSection)
-    dialog.item = UI.CreateLabel(dialog.itemHit, nil, "OVERLAY", "GameFontHighlightSmall")
-    dialog.setupItem = dialog.item; dialog.itemHit.label = dialog.item; dialog.itemHit.labelPrefix = "Item: "
+    dialog.itemGroup = UI.CreateContainer(nil, dialog.setupSection)
+    dialog.itemCaption = UI.CreateLabel(dialog.itemGroup, nil, "OVERLAY", "GameFontHighlightSmall")
+    dialog.itemCaption:SetText("Item:")
+    dialog.item = UI.CreateLabel(dialog.itemGroup, nil, "OVERLAY", "GameFontHighlightSmall")
+    dialog.item:SetJustifyH("LEFT"); dialog.item:SetJustifyV("MIDDLE")
+    if dialog.item.SetWordWrap then dialog.item:SetWordWrap(false) end
+    dialog.setupItem = dialog.item; dialog.itemGroup.label = dialog.item
     local smallFont, smallSize, smallFlags = dialog.item:GetFont()
     dialog.rankLabel:SetFont(smallFont, smallSize, smallFlags)
-    dialog.itemHit:SetScript("OnEnter", function() UI.ShowItemTooltip(this) end)
-    dialog.itemHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    dialog.itemHit:SetScript("OnClick", function() UI.HandleItemClick(this) end)
+    if UI.CreateItemNameTarget then
+        dialog.itemHit = UI.CreateItemNameTarget(dialog.itemGroup, dialog.item, UI.ShowItemTooltip, function()
+            UI.HandleItemClick(dialog.itemHit)
+        end)
+    end
     dialog.nextItem = Action(dialog.setupSection, "Next Item", 96, service.NextSetupItem)
-    dialog.setupItemControls = {dialog.rankGroup, dialog.itemHit}
+    dialog.setupItemControls = {dialog.rankGroup, dialog.itemGroup}
     dialog.playerControls = {dialog.addPlayer, dialog.nextItem}
     dialog.playerSelect = UI.CreateDropdownButton(dialog.csrSection, nil, "Select player and item", 260)
     dialog.playerSelect:SetHeight(26)
@@ -189,9 +195,12 @@ function CSR.CreateTestLab(owner, onChanged, onExit)
         dialog.rankSelect:SetWidth(math.max(1, rankWidth - TextWidth(dialog.rankLabel) - 4)); UI.ReflowControlText(dialog.rankSelect)
         local itemWidth = width - rankWidth - 8
         if itemWidth < 120 then itemWidth = width end
-        dialog.itemHit.bootyFlowWidth = itemWidth
-        dialog.item:ClearAllPoints(); dialog.item:SetPoint("LEFT", dialog.itemHit, "LEFT", 0, 0)
-        dialog.itemHit:SetHeight(math.max(26, LabelHeight(dialog.item, itemWidth)))
+        dialog.itemGroup.bootyFlowWidth = itemWidth; dialog.itemGroup:SetHeight(26)
+        Inline(dialog.itemCaption, dialog.itemGroup, 0)
+        dialog.item:ClearAllPoints(); dialog.item:SetPoint("LEFT", dialog.itemCaption, "RIGHT", 4, 0)
+        local nameWidth = math.max(1, itemWidth - dialog.itemCaption:GetWidth() - 4)
+        dialog.item:SetWidth(nameWidth); dialog.item:SetHeight(16)
+        if dialog.itemHit then dialog.itemHit:Fit(dialog.itemGroup.itemId, nameWidth) end
         top = UI.LayoutFlow(dialog.setupSection, dialog.setupItemControls, 0, top, width, 8) + 8
         Finish(dialog.setupSection, UI.LayoutFlow(dialog.setupSection, dialog.playerControls, 0, top, width, 8))
         top = Begin(dialog.csrSection)
@@ -273,8 +282,9 @@ function CSR.CreateTestLab(owner, onChanged, onExit)
             if player.name == selected and player.itemId == selectedItem then selectedCsr = player.csr end
         end
         self.rankSelect:RefreshChoiceValues()
-        self.itemHit.itemId = service.GetSetupItemId(self.state)
-        self.item:SetText("Item: " .. UI.GetItemLabel(self.itemHit.itemId))
+        self.itemGroup.itemId = service.GetSetupItemId(self.state)
+        if self.itemHit then self.itemHit.itemId = self.itemGroup.itemId end
+        self.item:SetText(UI.GetItemLabel(self.itemGroup.itemId))
         self.setupPlayerSelect:SetText(self.state.setupPlayer or "New player")
         self.addPlayer:SetText(self.state.setupPlayer and "Update player" or "Add player")
         local setupPlayers = service.GetPlayers(self.state)

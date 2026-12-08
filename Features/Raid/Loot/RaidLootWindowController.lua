@@ -182,7 +182,9 @@ function Loot.CreateLootMasterController(options)
         compact.listHeaderUI.online:Hide(); compact.listHeaderUI.onlineButton:Hide()
     end
     controller.RefreshLoot = function(names)
-        if window:IsVisible() and not window.minimized and compact then Roster.List.RefreshLootRows(rows,names,true) end
+        if window:IsVisible() and not window.minimized and compact then
+            Roster.List.RefreshLootRows(rows, names, controller.Refresh)
+        end
     end
 
     local function BuildMenu(button, captions, sources)

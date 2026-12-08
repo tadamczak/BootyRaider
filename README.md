@@ -49,8 +49,8 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 ## Session basics
 
 - **New Raid** starts a session, including before you join a group. Enter the **Raid ID**, select the raid type and click **Start**.
-- Use **View** beside the shared roster filters to switch between **List** and **Groups**. Class, guild rank and search apply in both views. Groups use a compact 2 × 4 grid by default. Drag a player onto a slot to place them there. Change the grid in **Settings → BootyRaider → Addon UI → Raid → Layout → Group view**.
-- Find **Session** beside **Loot Master Tools**.
+- Use **View** beside **Search** to switch between **List** and **Groups**. Class, guild rank and search apply in both views. Groups use a compact 2 × 4 grid by default. Drag a player onto a slot to place them there. Change the grid in **Settings → BootyRaider → Addon UI → Raid → Layout → Group view**.
+- Find **Session** immediately left of **Raid Info**. In **List**, click a player to see their raid times and any recorded loot.
 - New raids record roster changes and loot once the raid group is ready. The header shows **Recording** or **Not Recording**.
 - **Raid Log** records officer actions by default, starting with the creation of a new raid.
 - Use **Session → Resume recording** or **Start Recording** in the warning to refresh the roster and record with your current group.
@@ -67,7 +67,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Uncheck **Raid sync** for a private raid; previously shared copies remain.
 - **Sync** shows the phase and the raid being transferred. The percentage covers the measured raid queue or one whole snapshot and stays visible between snapshot pages. Incompatible addons are reported next to the affected officer.
 - Interrupted transfers resume automatically when the officer reconnects after a reload or instance transition.
-- **Raid status** lists shared sessions and snapshots. Use it to review conflicts or compare an entry with the open raid. Available history can sync with a session open when you are outside combat and the raid group.
+- **Raid status** lists shared sessions and snapshots. Use it to review conflicts or compare an entry with the open raid. Hover over an item name in the comparison to see its tooltip. Available history can sync with a session open when you are outside combat and the raid group.
 - **Sync log** groups related changes, reports history transfers, and names the officer and cause of a failed transfer.
 - Use `/reload` or log out normally to write saved and received raid data to disk.
 

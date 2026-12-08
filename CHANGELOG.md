@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.13 — 2026-12-08
+
+- Match the native Group slot columns and keep View beside Search on narrow windows.
+- Move Session beside Raid Info and add icons to the Raid action menus.
+- Compact player details with no recorded loot and limit Sync item tooltips to item names.
+
 ## 2.1.0-dev.12 — 2026-12-08
 
 - Use compact native-sized Groups and repair dragging players between slots.

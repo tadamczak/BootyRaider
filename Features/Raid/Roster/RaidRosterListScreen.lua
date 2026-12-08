@@ -7,6 +7,8 @@ local normalHeaderPositions = { 12, 172, 252, 347, 500 }
 local normalHeaderWidths = { 155, 70, 85, 138, 55 }
 local lootHeaderPositions = { 3, 0, 105, 170, 250 }
 local lootHeaderWidths = { 90, 0, 55, 72, 35 }
+local lootRowStep, lootRowsTop, lootBottom = 24, 48, 8
+local emptyLootHeight = 52
 
 local raidActionSpecs = { { "Leader", "leader" }, { "Assist", "assistant" }, { "Loot Master", "lootmaster" }, { "Remove", "remove" }, { "Report", "report" }, { "Ignore", "ignore" } }
 local listHeaderSpecs = {
@@ -94,7 +96,7 @@ end
 
 local function OnLootScroll()
     local row = this.ownerRow
-    if row and row.controller and row.controller.refresh then FauxScrollFrame_OnVerticalScroll(24, row.controller.refresh) end
+    if row and row.controller and row.controller.refresh then FauxScrollFrame_OnVerticalScroll(lootRowStep, row.controller.refresh) end
 end
 
 local function AddRaidCell(parent, row, key, x, width, hidden)
@@ -164,22 +166,25 @@ function List.CreateListRow(parent, index, controller)
         actionButton.action = raidActionSpecs[actionIndex][2]; actionButton.ownerRow = row; actionButton:SetScript("OnClick", OnRaidActionClick)
         row.actionButtons[actionIndex] = actionButton
     end
-    row.lootTitle = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontDisableSmall")
+    local gold = UI.Theme.colors.goldText
     row.presence = {}
     for index, caption in ipairs({"Joined raid:", "Left raid:"}) do
         local field = {}
         field.label = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontHighlightSmall")
-        field.label:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -8 - (index-1)*20)
         field.label:SetText(caption)
-        local gold = Raider.UI.ComponentsAPI.Theme.colors.goldText
         field.label:SetTextColor(gold[1], gold[2], gold[3])
         field.value = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontHighlightSmall")
         field.value:SetPoint("LEFT", field.label, "RIGHT", 8, 0);field.value:SetTextColor(1,1,1)
         row.presence[index] = field
     end
-    row.lootTitle:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -33); row.lootTitle:SetText("Loot received")
+    row.presence[1].label:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -8)
+    row.presence[2].label:SetPoint("LEFT", row.presence[1].value, "RIGHT", 16, 0)
+    row.presenceFont, row.presenceFontSize, row.presenceFontFlags = row.presence[1].label:GetFont()
+    row.lootTitle = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontHighlightSmall")
+    row.lootTitle:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -29)
+    row.lootTitle:SetText("Loot received:"); row.lootTitle:SetTextColor(gold[1], gold[2], gold[3])
     row.lootEmpty = Raider.UI.ComponentsAPI.CreateLabel(row.lootPanel, nil, "OVERLAY", "GameFontDisableSmall")
-    row.lootEmpty:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -55); row.lootEmpty:SetText("No recorded items.")
+    row.lootEmpty:SetPoint("LEFT", row.lootTitle, "RIGHT", 8, 0); row.lootEmpty:SetText("No recorded items.")
     row.lootRows = {}
     local lootIndex
     for lootIndex = 1, 25 do
@@ -199,10 +204,11 @@ function List.CreateListRow(parent, index, controller)
         row.lootRows[lootIndex] = lootRow
     end
     row.lootScroll = Raider.UI.ComponentsAPI.CreateScrollFrame((parent.bootyLootScrollPrefix or "BootyRaiderRaidLootScroll") .. index, row.lootPanel, "FauxScrollFrameTemplate")
-    row.lootScroll:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, -24); row.lootScroll:SetPoint("BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -30, 8)
+    row.lootScroll:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, -lootRowsTop)
+    row.lootScroll:SetPoint("BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -30, lootBottom)
     row.lootScrollBar = getglobal(row.lootScroll:GetName() .. "ScrollBar")
     if row.lootScrollBar then
-        row.lootScrollBar:ClearAllPoints(); row.lootScrollBar:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -7, -26); row.lootScrollBar:SetPoint("BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -7, 20)
+        row.lootScrollBar:ClearAllPoints(); row.lootScrollBar:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -7, -lootRowsTop - 1); row.lootScrollBar:SetPoint("BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -7, 20)
     end
     row.lootScroll.ownerRow = row; row.lootScroll:SetScript("OnVerticalScroll", OnLootScroll)
     row.lootPanel:Hide(); row:SetScript("OnClick", OnRaidRowClick); row:SetScript("OnEnter", OnRaidRowEnter); row:SetScript("OnLeave", OnRaidRowLeave)
@@ -378,20 +384,29 @@ function List.LayoutListToolbar(page, lootMasterMode, settings)
     local view = page.viewButton
     local showFilters = settings.raidListShowFilters
     local showSearch = settings.raidListShowSearch
-    local rowTop, rowHeight, rowGap = 7, 24, 6
+    local toolbarTop = -92 - submenuOffset
+    local bottomBevel = 0
+    if classic and page.classicToolbar then
+        local _, _, _, _, toolsTop = page.classicToolbar:GetPoint(1)
+        toolbarTop = toolsTop - page.classicToolbar:GetHeight()
+        -- The lower nine-slice includes three dark inset pixels before its visible edge.
+        bottomBevel = 3
+    end
+    local baseHeight = toolbarTop + 130 + submenuOffset
+    local rowHeight, rowGap = 24, 6
+    local rowTop = (baseHeight - rowHeight - bottomBevel) / 2
+    local viewWidth = 0
     local firstRowWidth = available
     if view then
         view.bootyFlowWidth = view.bootyFlowWidth or view:GetWidth()
-        local width = math.min(available, view.bootyFlowWidth)
-        view:ClearAllPoints(); view:SetPoint("TOPRIGHT", toolbar, "TOPRIGHT", -6, -rowTop)
-        view:SetWidth(width); view:SetHeight(rowHeight)
-        view:SetFrameLevel(toolbar:GetFrameLevel() + 2); view:Show()
-        firstRowWidth = math.max(1, available - width - 8)
+        viewWidth = math.min(available, view.bootyFlowWidth)
+        firstRowWidth = math.max(0, available - viewWidth - 8)
     end
     controls.filterLabel:Hide()
-    local filterTop, filterBottom, filterWidth = rowTop, rowTop + rowHeight, 0
+    local filterBottom, filterWidth = rowTop + rowHeight, 0
     local wrappedRight = 0
-    local filterRowWidth = firstRowWidth
+    local refreshWidth = controls.refreshButton:GetWidth() + 4
+    local inlineSearch = false
     if showFilters then
         controls.classButton.bootyFlowWidth = FilterCaptionWidth(page, controls.classButton)
         controls.rankButton.bootyFlowWidth = FilterCaptionWidth(page, controls.rankButton)
@@ -402,10 +417,9 @@ function List.LayoutListToolbar(page, lootMasterMode, settings)
             flow = {controls.classButton, controls.rankButton, controls.resetButton}; page.bootyRaidFilterFlow = flow
         end
         filterWidth = controls.classButton.bootyFlowWidth + controls.rankButton.bootyFlowWidth + controls.resetButton.bootyFlowWidth + 16
-        if view and filterWidth > firstRowWidth then
-            filterTop, filterRowWidth = rowTop + rowHeight + rowGap, available
-        end
-        filterBottom = Raider.UI.ComponentsAPI.LayoutFlow(toolbar, flow, 6, filterTop, filterRowWidth, 8)
+        inlineSearch = showSearch and firstRowWidth - filterWidth - 10 - refreshWidth >= 90
+        local shareFirstRow = inlineSearch or (not showSearch and filterWidth <= firstRowWidth)
+        filterBottom = Raider.UI.ComponentsAPI.LayoutFlow(toolbar, flow, 6, rowTop, shareFirstRow and firstRowWidth or available, 8)
         if filterBottom > rowTop + rowHeight then
             for _, control in ipairs(flow) do
                 local _, _, _, x, y = control:GetPoint(1)
@@ -420,38 +434,43 @@ function List.LayoutListToolbar(page, lootMasterMode, settings)
     if not controls.modeButton.bootyClassicIconKey then Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.modeButton, "loot_tools", 13, 7, 0) end
     controls.searchLabel:Hide()
     controls.searchBox:ClearAllPoints()
-    local searchTop, searchX, refreshWidth = rowTop, 6, controls.refreshButton:GetWidth() + 4
+    local searchTop, viewTop = rowTop, rowTop
     local searchWidth = firstRowWidth - refreshWidth
-    local extraRows = showFilters and filterBottom - (rowTop + rowHeight) or 0
-    if showFilters and showSearch then
-        local remaining = filterRowWidth - filterWidth - 10 - refreshWidth
-        if remaining >= 90 then
-            searchTop, searchX = filterTop, 6 + filterWidth + 10
-            controls.searchBox:SetPoint("LEFT", controls.resetButton, "RIGHT", 10, 0)
-            searchWidth = remaining
-        else
-            searchTop = filterBottom + rowGap
-            extraRows = searchTop - rowTop
-            searchWidth = available - refreshWidth
-            controls.searchBox:SetPoint("TOPLEFT", toolbar, "TOPLEFT", 6, -searchTop)
-        end
+    if inlineSearch then
+        searchWidth = searchWidth - filterWidth - 10
+        controls.searchBox:SetPoint("LEFT", controls.resetButton, "RIGHT", 10, 0)
     else
-        if view and showSearch and searchWidth < 90 then
-            extraRows = rowHeight + rowGap
-            searchTop = rowTop + extraRows
-            searchWidth = available - refreshWidth
+        if showFilters and showSearch then searchTop = filterBottom + rowGap end
+        if view then
+            if showSearch and searchWidth >= 1 then
+                viewTop = searchTop
+            elseif showSearch then
+                viewTop = searchTop + rowHeight + rowGap
+                searchWidth = available - refreshWidth
+            elseif showFilters and filterWidth > firstRowWidth then
+                viewTop = filterBottom + rowGap
+            end
         end
         controls.searchBox:SetPoint("TOPLEFT", toolbar, "TOPLEFT", 6, -searchTop)
     end
-    page.classicSearchOffset = extraRows
+    local bottom = filterBottom
+    if showSearch then bottom = math.max(bottom, searchTop + rowHeight) end
+    if view then
+        view:ClearAllPoints(); view:SetPoint("TOPRIGHT", toolbar, "TOPRIGHT", -6, -viewTop)
+        view:SetWidth(viewWidth); view:SetHeight(rowHeight)
+        view:SetFrameLevel(toolbar:GetFrameLevel() + 2); view:Show()
+        bottom = math.max(bottom, viewTop + rowHeight)
+        if viewTop > rowTop then wrappedRight = math.max(wrappedRight, pageWidth - 6) end
+    end
+    page.classicSearchOffset = bottom - rowTop - rowHeight
     page.classicSearchWidth = math.max(1, math.min(178, searchWidth))
     if showSearch and searchTop > rowTop then
-        wrappedRight = math.max(wrappedRight, searchX + page.classicSearchWidth + refreshWidth)
+        wrappedRight = math.max(wrappedRight, 6 + page.classicSearchWidth + refreshWidth)
     end
     controls.searchBox:SetHeight(24)
     controls.searchBox:SetWidth(page.classicSearchWidth)
     controls.refreshButton:ClearAllPoints(); controls.refreshButton:SetPoint("LEFT", controls.searchBox, "RIGHT", 4, 0)
-    local toolbarTop, toolbarHeight = -92 - submenuOffset, 38 + extraRows
+    local toolbarHeight = baseHeight + page.classicSearchOffset
     if page.filterToolbar then
         page.filterToolbar:ClearAllPoints(); page.filterToolbar:SetPoint("TOPLEFT", page, "TOPLEFT", 0, toolbarTop); page.filterToolbar:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, toolbarTop)
         page.filterToolbar:SetHeight(toolbarHeight)
@@ -466,7 +485,7 @@ function List.LayoutListToolbar(page, lootMasterMode, settings)
     if page.filterToolbar then
         if view or showFilters or showSearch then page.filterToolbar:Show() else page.filterToolbar:Hide() end
     end
-    return toolbarTop - toolbarHeight - 4, toolbarTop - 42, wrappedRight
+    return toolbarTop - toolbarHeight - 4, toolbarTop - baseHeight - 4, wrappedRight
 end
 
 function List.SetListRenderer(page, dependencies)
@@ -504,9 +523,17 @@ function List.PrepareListMembers(page, target, data, query, selectedClasses, sel
     return members
 end
 
-function List.LootMasterExpandedHeight(availableHeight, memberCount)
-    local neighborHeight = math.min(2, math.max(0, memberCount - 1)) * 21
-    return math.min(171, math.max(122, availableHeight - neighborHeight))
+local function HasRecordedLoot(member)
+    return member.loot ~= nil and table.getn(member.loot) > 0
+end
+
+local function ExpandedListHeight(availableHeight, memberCount, lootMasterMode, rowStep, member)
+    if not member then return nil end
+    local panelOffset = rowStep + 4
+    if not HasRecordedLoot(member) then return panelOffset + emptyLootHeight end
+    local minimum = panelOffset + lootRowsTop + lootRowStep + lootBottom
+    local neighborHeight = lootMasterMode and math.min(2, math.max(0, memberCount - 1)) * rowStep or 0
+    return math.min(lootMasterMode and 171 or 195, math.max(minimum, availableHeight - neighborHeight))
 end
 
 function List.CompareMembers(a, b, sortKey, ascending)
@@ -607,7 +634,7 @@ function List.FitListHeaders(page, headerButtons, lootMasterMode)
     end
 end
 
-function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, configuredRowWidth, memberCount, selectedName)
+function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, configuredRowWidth, memberCount, selectedMember)
     local submenuOffset = not lootMasterMode and ((page.classicSearchOffset or 0) + (Raider.UI.ComponentsAPI.IsClassicSkin() and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0)) or 0)) or 0
     local filterOffset = not lootMasterMode and not page.viewButton and BootyRaiderDB.raidListShowFilters == false and BootyRaiderDB.raidListShowSearch == false and 34 or 0
     local headerY = lootMasterMode and -29 or -134 - submenuOffset + filterOffset
@@ -644,11 +671,8 @@ function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, co
     local bottom = lootMasterMode and 1.5 or (classic and 4 or 11)
     local bodyHeight = math.max(1, pageHeight + rowStartY - bottom)
     local count = memberCount or 0
-    if not lootMasterMode and selectedName then count = count + 7 end
-    page.bootyListMeasuredHeight = count * rowStep
-    if lootMasterMode and selectedName then
-        page.bootyListMeasuredHeight = page.bootyListMeasuredHeight + List.LootMasterExpandedHeight(bodyHeight, count) - rowStep
-    end
+    local expandedHeight = ExpandedListHeight(bodyHeight, count, lootMasterMode, rowStep, selectedMember)
+    page.bootyListMeasuredHeight = count * rowStep + (expandedHeight and expandedHeight - rowStep or 0)
     local fullWidth = math.max(1, pageWidth - tableLeft - (lootMasterMode and 3 or 4))
     local resolvedWidth, _, overflow = Raider.UI.ComponentsAPI.ResolveScrollLayout(fullWidth, bodyHeight, 20, List.MeasureListHeight, page)
     page.bootyListScrollGutter = overflow and 20 or 0
@@ -709,7 +733,7 @@ function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, co
         end
     end
     List.FitListHeaders(page, headerButtons, lootMasterMode)
-    return rowStartY, tableLeft, tableWidth
+    return rowStartY, tableLeft, tableWidth, expandedHeight
 end
 
 function List.PositionListRow(page, row, rowY, lootMasterMode, tableLeft, tableWidth)
@@ -753,29 +777,42 @@ function List.PositionListRow(page, row, rowY, lootMasterMode, tableLeft, tableW
     end
 end
 
-function List.LayoutLootPanel(row, lootMasterMode, tableWidth, expandedHeight)
-    row:SetWidth(tableWidth)
-    row:SetHeight(lootMasterMode and 20 or (tonumber(BootyRaiderDB.raidListRowHeight) or 20))
-    row.lootPanel:SetWidth(tableWidth - 8)
-    row.lootPanel:SetHeight(expandedHeight and math.max(97, expandedHeight - 25) or (lootMasterMode and 146 or 170))
-    row.visibleLootRows = math.max(1, math.min(table.getn(row.lootRows), math.floor((row.lootPanel:GetHeight() - 73) / 24)))
-    row.actions:Hide()
-    row.lootTitle:ClearAllPoints()
-    row.lootTitle:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -48)
-    row.lootEmpty:ClearAllPoints()
-    row.lootEmpty:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 10, -70)
-    row.lootScroll:ClearAllPoints();row.lootScroll:SetPoint("TOPLEFT",row.lootPanel,"TOPLEFT",8,-65)
-    row.lootScroll:SetPoint("BOTTOMRIGHT",row.lootPanel,"BOTTOMRIGHT",-30,8)
-    if row.lootScrollBar then
-        row.lootScrollBar:ClearAllPoints();row.lootScrollBar:SetPoint("TOPRIGHT",row.lootPanel,"TOPRIGHT",-7,-66)
-        row.lootScrollBar:SetPoint("BOTTOMRIGHT",row.lootPanel,"BOTTOMRIGHT",-7,20)
+local function LayoutPresence(row, member, panelWidth)
+    row.presence[1].value:SetText(member.joinedAt and date("%Y-%m-%d %H:%M:%S", member.joinedAt) or "Not recorded")
+    row.presence[2].value:SetText(member.leftAt and date("%Y-%m-%d %H:%M:%S", member.leftAt) or "Still in raid")
+    local font, size, flags = row.presenceFont, row.presenceFontSize, row.presenceFontFlags
+    local width = 0
+    for _, field in ipairs(row.presence) do
+        field.label:SetFont(font, size, flags)
+        field.value:SetFont(font, size, flags)
+        width = width + field.label:GetStringWidth() + field.value:GetStringWidth()
     end
+    local available = math.max(1, panelWidth - 52) -- Side padding, field gaps and the gap between the two times.
+    if width > available then
+        local fittedSize = math.max(1, math.floor(size * available / width))
+        for _, field in ipairs(row.presence) do
+            field.label:SetFont(font, fittedSize, flags)
+            field.value:SetFont(font, fittedSize, flags)
+        end
+    end
+end
+
+function List.LayoutLootPanel(row, member, lootMasterMode, tableWidth, expandedHeight, rowStep)
+    row.lootPanel:ClearAllPoints()
+    row.lootPanel:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -rowStep)
+    row.lootPanel:SetWidth(tableWidth - 8)
+    local panelHeight = expandedHeight - rowStep - 4
+    row.lootPanel:SetHeight(panelHeight)
+    LayoutPresence(row, member, tableWidth - 8)
+    row.visibleLootRows = math.max(1, math.min(table.getn(row.lootRows), math.floor((panelHeight - lootRowsTop - lootBottom) / lootRowStep)))
+    row.actions:Hide()
     local lootIndex
     for lootIndex = 1, table.getn(row.lootRows) do
         row.lootRows[lootIndex].name:SetWidth(lootMasterMode and math.max(1, tableWidth - 80) or 455)
         row.lootRows[lootIndex].hit:ClearAllPoints()
-        row.lootRows[lootIndex].hit:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, -65 - ((lootIndex - 1) * 24))
-        row.lootRows[lootIndex].hit:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -25, -65 - ((lootIndex - 1) * 24))
+        local top = -lootRowsTop - (lootIndex - 1) * lootRowStep
+        row.lootRows[lootIndex].hit:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, top)
+        row.lootRows[lootIndex].hit:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -25, top)
     end
 end
 
@@ -863,26 +900,25 @@ function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex,
     if not page.listEnabled[1] then row.crown:Hide() end
 end
 
-function List.ExpandListRow(row, member, lootMasterMode, requestedHeight)
-    local expandedHeight = requestedHeight or (lootMasterMode and 171 or 195)
+function List.ExpandListRow(row, member, expandedHeight)
     row:SetHeight(expandedHeight)
     local pressedColor = BootyRaiderDB.raidListPressedColor
     Raider.UI.ComponentsAPI.SetRowColor(row, pressedColor, 0.98)
     Raider.UI.ComponentsAPI.SetInsetBorder(row, true, true)
     Raider.UI.ComponentsAPI.SetClassicRowShade(row, false, false, true)
     row.lootPanel:Show()
-    row.presence[1].value:SetText(member.joinedAt and date("%Y-%m-%d %H:%M:%S",member.joinedAt) or "Not recorded")
-    row.presence[2].value:SetText(member.leftAt and date("%Y-%m-%d %H:%M:%S",member.leftAt) or "Still in raid")
     local loot = Raider.Services.Raid.GetLootDisplayOrder(member.loot or {})
+    local lootCount = table.getn(loot)
+    row.lootHasItems = lootCount > 0
     local visibleLootRows = row.visibleLootRows or table.getn(row.lootRows)
-    FauxScrollFrame_Update(row.lootScroll, table.getn(loot), visibleLootRows, 24)
-    if table.getn(loot) > visibleLootRows then
+    FauxScrollFrame_Update(row.lootScroll, lootCount, visibleLootRows, lootRowStep)
+    if lootCount > visibleLootRows then
         row.lootScroll:Show(); if row.lootScrollBar then row.lootScrollBar:Show() end
     else
         row.lootScroll.offset = 0; row.lootScroll:SetVerticalScroll(0); row.lootScroll:Hide(); if row.lootScrollBar then row.lootScrollBar:Hide() end
     end
     local lootOffset = FauxScrollFrame_GetOffset(row.lootScroll)
-    if table.getn(loot) == 0 then row.lootEmpty:Show() else row.lootEmpty:Hide() end
+    if row.lootHasItems then row.lootEmpty:Hide() else row.lootEmpty:Show() end
     local lootIndex
     for lootIndex = 1, table.getn(row.lootRows) do
         local item = lootIndex <= visibleLootRows and loot[lootOffset + lootIndex] or nil
@@ -910,11 +946,15 @@ function List.ExpandListRow(row, member, lootMasterMode, requestedHeight)
     return expandedHeight
 end
 
-function List.RefreshLootRows(rows,names,lootMasterMode)
+function List.RefreshLootRows(rows, names, refreshList)
     for _,row in ipairs(rows) do
         local member=row.displayedMember
         if member and row:IsVisible() and row.lootPanel:IsShown() and names[string.lower(member.name)] then
-            List.ExpandListRow(row,member,lootMasterMode,row:GetHeight())
+            if row.lootHasItems ~= HasRecordedLoot(member) then
+                refreshList()
+                return
+            end
+            List.ExpandListRow(row, member, row:GetHeight())
         end
     end
 end
@@ -971,10 +1011,12 @@ function List.RenderListRows(page, rows, members, offset, visibleCount, rowStep,
         if member and rowIndex <= visibleCount then
             row.displayedMember = member
             row.visibleIndex = offset + rowIndex
-            List.LayoutLootPanel(row, lootMasterMode, tableWidth, member.name == selectedName and expandedHeight or nil)
+            row:SetWidth(tableWidth)
+            row:SetHeight(rowStep - 1)
             List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten)
-            if member.name == selectedName then
-                rowY = rowY - List.ExpandListRow(row, member, lootMasterMode, expandedHeight)
+            if expandedHeight and member.name == selectedName then
+                List.LayoutLootPanel(row, member, lootMasterMode, tableWidth, expandedHeight, rowStep)
+                rowY = rowY - List.ExpandListRow(row, member, expandedHeight)
             else
                 rowY = rowY - List.CollapseListRow(row, offset + rowIndex, lootMasterMode, rowStep)
             end

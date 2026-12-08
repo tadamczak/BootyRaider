@@ -88,12 +88,13 @@ function Sync.FormatValue(value,deleted)
     local lines={};Describe(value,"",lines);return table.concat(lines,"\n")
 end
 local itemLabels={}
-local function Item(value)
+local function Item(value,knownName)
     local reference=Raider.Services.ItemReference
     local itemId=reference and reference.Id(value)
     if itemId then
-        if GetItemInfo(itemId) then itemLabels[itemId]=UI.GetItemLabel(itemId) end
-        return itemLabels[itemId] or "[Loading item…]"
+        if not itemLabels[itemId] and GetItemInfo(itemId) then itemLabels[itemId]=UI.GetItemLabel(itemId) end
+        local fallback=knownName or (type(value)=="string" and string.find(value,"|h",1,true) and reference.Name(value))
+        return itemLabels[itemId] or (fallback and ("["..fallback.."]") or ("[Item "..itemId.."]"))
     end
     return reference and reference.Name(value) or tostring(value or "None")
 end
@@ -267,27 +268,36 @@ local function ReadSavedMember(key,value,deleted,raidId,revision)
     if not audit or not audit.ResolveSavedMember then return nil,"missing-saved-reference" end
     return audit.ResolveSavedMember(Raider.Database.Ensure(),raidId,value,revision)
 end
+local function SavedDataPending(reason)
+    return reason=="missing-saved-reference" or reason=="checkpoint-required"
+end
 local function ReadFailure(reason)
-    if reason=="missing-saved-reference" or reason=="checkpoint-required" then return "History is still downloading." end
+    if SavedDataPending(reason) then return "History is still downloading." end
     return "Saved data is unavailable. Please send the Sync log."
 end
-function Sync.FormatRecord(key,value,deleted,raidId,revision)
-    local resolved,reason=ReadSavedMember(key,value,deleted,raidId,revision)
-    if reason then return Field("Saved data:")..ReadFailure(reason) end
-    value=resolved
-    if string.sub(key or "",1,8)=="archive:" then key=string.sub(key,9) end
-    if deleted or type(value)~="table" then return Sync.FormatValue(value,deleted) end
-    if string.sub(key or "",1,3)=="sr:" then
-        return Field("Player:")..tostring(value.name or string.sub(key,4)).."\n\n"..Field("Reserved item:")..Item(value.items and value.items[1]).."\n\n"..Field("Loot rights exception:")..(value.exception and "Yes" or "No")
-    elseif string.sub(key or "",1,5)=="loot:" then
-        return Field("Recipient:")..tostring(value.recipient or "Unknown").."\n\n"..Field("Item:")..Item(value.item).."\n\n"..Field("Quantity:")..tostring(value.count or 1)..(value.historyKey and ("\nAward reference: "..tostring(value.historyKey)) or "")
-    elseif string.find(key or "","^saved:member:") then
+local function RecordFields(key,value,deleted)
+    if deleted or type(value)~="table" then return end
+    key=key or ""
+    if string.sub(key,1,8)=="archive:" then key=string.sub(key,9) end
+    if string.sub(key,1,3)=="sr:" then
+        return {{"Player:",value.name or string.sub(key,4)},
+            {"Reserved item:",items={{reference=value.items and value.items[1]}}},
+            {"Loot rights exception:",value.exception and "Yes" or "No"}}
+    elseif string.sub(key,1,5)=="loot:" then
+        local quantity=tostring(value.count or 1)..(value.historyKey and ("\nAward reference: "..tostring(value.historyKey)) or "")
+        return {{"Recipient:",value.recipient or "Unknown"},{"Item:",items={{reference=value.item}}},{"Quantity:",quantity}}
+    elseif string.find(key,"^saved:member:") then
         local reserves,loot={},{}
-        for _,entry in ipairs(value.srItems or {}) do table.insert(reserves,Item(entry.itemId or entry.name)) end
-        for _,entry in ipairs(value.lootItems or {}) do table.insert(loot,Item(entry.itemId or entry.name).." x"..tostring(entry.count or 1)) end
-        return Field("Player:")..tostring(value.name or string.sub(key,14)).."\n\n"..Field("Soft Reserve:")..(table.getn(reserves)>0 and table.concat(reserves,", ") or "None")
-            .."\n\n"..Field("Loot received:")..(table.getn(loot)>0 and table.concat(loot,", ") or "None").."\n\n"..Field("Attendance:")..tostring(value.attendance or 0)
+        for _,entry in ipairs(value.srItems or {}) do table.insert(reserves,{reference=entry.itemId or entry.name,name=entry.name}) end
+        for _,entry in ipairs(value.lootItems or {}) do
+            table.insert(loot,{reference=entry.itemId or entry.name,name=entry.name,suffix=" x"..tostring(entry.count or 1)})
+        end
+        return {{"Player:",value.name or string.sub(key,14)},{"Soft Reserve:",items=reserves},
+            {"Loot received:",items=loot},{"Attendance:",value.attendance or 0}}
     end
+end
+local function FormatPlainRecord(value,deleted)
+    if deleted or type(value)~="table" then return Sync.FormatValue(value,deleted) end
     local labels={name="Player",raidName="Raid",id="Raid ID",startedAt="Started",savedAt="Last saved",endedAt="Ended",exception="Loot rights exception",online="Online",subgroup="Group",raidRank="Raid role",level="Level",class="Class",guildRank="Guild rank"}
     local lines={}
     local function Fields(values,prefix,depth)
@@ -308,17 +318,37 @@ function Sync.FormatRecord(key,value,deleted,raidId,revision)
     return table.getn(lines)>0 and table.concat(lines,"\n\n") or "No values."
 
 end
-local function PaneRecord(pane,key,value,deleted,raidId,revision)
-    pane.key=key;pane.value=value;pane.deleted=deleted;pane.raidId=raidId;pane.revision=revision
+function Sync.FormatRecord(key,value,deleted,raidId,revision)
     local resolved,reason=ReadSavedMember(key,value,deleted,raidId,revision)
+    if reason then return Field("Saved data:")..ReadFailure(reason) end
+    local fields=RecordFields(key,resolved,deleted)
+    if not fields then return FormatPlainRecord(resolved,deleted) end
+    local lines={}
+    for _,field in ipairs(fields) do
+        local value=field[2]
+        if field.items then
+            local names={}
+            for _,entry in ipairs(field.items) do table.insert(names,Item(entry.reference,entry.name)..(entry.suffix or "")) end
+            value=table.getn(names)>0 and table.concat(names,", ") or "None"
+        end
+        table.insert(lines,Field(field[1])..tostring(value))
+    end
+    return table.concat(lines,"\n\n")
+end
+local function PaneRecord(pane,key,value,deleted,raidId,revision)
+    local resolved,reason=ReadSavedMember(key,value,deleted,raidId,revision)
+    local reset=pane.key~=key or pane.deleted~=deleted or pane.raidId~=raidId or pane.revision~=revision or not revision and pane.value~=value
+    pane.key=key;pane.value=value;pane.deleted=deleted;pane.raidId=raidId;pane.revision=revision
     pane.readFailure=reason
-    local item=type(resolved)=="table" and (resolved.item or resolved.items and resolved.items[1]
-        or resolved.srItems and resolved.srItems[1] and (resolved.srItems[1].itemId or resolved.srItems[1].name))
-    pane.host.itemId=Raider.Services.ItemReference.Id(item)
-    pane:SetText(reason and Field("Saved data:")..ReadFailure(reason) or Sync.FormatRecord(key,resolved,deleted))
+    local fields=not reason and RecordFields(key,resolved,deleted)
+    if fields then
+        pane:SetFields(fields,reset)
+    else
+        pane:SetText(reason and Field("Saved data:")..ReadFailure(reason) or FormatPlainRecord(resolved,deleted),reset)
+    end
 end
 local function ClearPane(pane)
-    pane.value=nil;pane.key=nil;pane.deleted=nil;pane.raidId=nil;pane.revision=nil;pane.readFailure=nil;pane.host.itemId=nil;pane:SetText("")
+    pane.value=nil;pane.key=nil;pane.deleted=nil;pane.raidId=nil;pane.revision=nil;pane.readFailure=nil;pane:SetText("",true)
 end
 local function RecordName(record)
     local key=record.key or "Raid data"
@@ -481,23 +511,141 @@ local function TextPane(frame,x,y,width,height,name)
     local host=UI.CreateContainer(nil,frame)
     host:SetPoint("TOPLEFT",frame,"TOPLEFT",x,y);host:SetWidth(width);host:SetHeight(height)
     local canvas=UI.CreateResponsiveCanvas(host,name)
+    local viewport=canvas.layoutViewport
     local text=Label(canvas,"",6,-6,width-12)
     if text.SetWordWrap then text:SetWordWrap(true) end
     if text.SetNonSpaceWrap then text:SetNonSpaceWrap(true) end
-    local pane={host=host,canvas=canvas,text=text}
-    function pane:SetText(value)
-        text:SetText(value);canvas.layoutViewport:SetVerticalScroll(0)
-        UI.LayoutResponsiveCanvas(canvas,function(resolved)
-            text:SetWidth(math.max(1,resolved-12));text:SetHeight(0)
-            return UI.MeasureTextHeight(text,math.max(1,resolved-12),true)+12
-        end,nil,host:GetWidth(),host:GetHeight())
+    local probe=Label(canvas,"",0,0,1)
+    probe:Hide()
+    local _,fontSize=text:GetFont()
+    local lineHeight=math.max(16,(fontSize or 10)+4)
+    local pane={host=host,canvas=canvas,text=text,rows={}}
+
+    local function FitItem(row)
+        local suffixWidth=row.suffix:GetText()~="" and math.ceil(row.suffix:GetStringWidth()) or 0
+        local width=math.max(1,row:GetWidth()-suffixWidth)
+        row.label:SetWidth(width)
+        row.suffix:ClearAllPoints()
+        row.suffix:SetPoint("TOPLEFT",row,"TOPLEFT",math.min(width,math.ceil(row.label:GetStringWidth())),0)
+        if row.target then row.target:Fit(row.itemId,width) end
+    end
+
+    local function Render()
+        local blocks=pane.blocks
+        local used=0
+        if blocks and not pane.layingOut then
+            local top=viewport:GetVerticalScroll()
+            local bottom=top+canvas.layoutHeight
+            local first,last=1,table.getn(blocks)+1
+            while first<last do
+                local middle=math.floor((first+last)/2)
+                local block=blocks[middle]
+                if block.top+block.height<=top then first=middle+1 else last=middle end
+            end
+            for index=first,table.getn(blocks) do
+                local block=blocks[index]
+                if block.top>=bottom then break end
+                used=used+1
+                local row=pane.rows[used]
+                if not row then
+                    row=UI.CreateContainer(nil,canvas)
+                    row.label=Label(row,"",0,0,1)
+                    row.suffix=Label(row,"",0,0,1)
+                    row.suffix:SetWidth(0);row.suffix:SetJustifyV("MIDDLE")
+                    if UI.CreateItemNameTarget then
+                        row.target=UI.CreateItemNameTarget(row,row.label,function(source,target)
+                            UI.ShowItemTooltip(source,target)
+                            source.label:SetText(Item(source.reference,source.target.itemName))
+                            FitItem(source)
+                        end,function(source) UI.HandleItemClick(source.target) end)
+                    end
+                    pane.rows[used]=row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT",canvas,"TOPLEFT",block.item and 14 or 6,-block.top)
+                row:SetWidth(math.max(1,pane.contentWidth-(block.item and 8 or 0)))
+                row:SetHeight(block.height)
+                row.label:SetHeight(block.height)
+                row.label:SetJustifyV(block.item and "MIDDLE" or "TOP")
+                row.suffix:SetHeight(block.height)
+                if row.label.SetWordWrap then row.label:SetWordWrap(not block.item) end
+                if row.label.SetNonSpaceWrap then row.label:SetNonSpaceWrap(not block.item) end
+                row.itemId=block.itemId;row.reference=block.reference
+                if row.target then row.target.itemId=block.itemId;row.target.itemName=block.itemName end
+                row.label:SetText(block.item and Item(block.reference,block.itemName) or block.text)
+                row.suffix:SetText(block.suffix or "")
+                FitItem(row)
+                row:Show()
+            end
+        end
+        for index=used+1,table.getn(pane.rows) do
+            local row=pane.rows[index]
+            if row.target then
+                row.target:Fit(nil);row.target.itemId=nil;row.target.itemName=nil
+            end
+            row.itemId=nil;row.reference=nil
+            row:Hide()
+        end
+    end
+
+    local previousScroll=viewport:GetScript("OnVerticalScroll")
+    viewport:SetScript("OnVerticalScroll",function()
+        if previousScroll then previousScroll() end
+        if not pane.layingOut then Render() end
+    end)
+
+    local function Measure(resolved)
+        pane.contentWidth=math.max(1,resolved-12)
+        if not pane.blocks then
+            text:SetWidth(pane.contentWidth);text:SetHeight(0)
+            return UI.MeasureTextHeight(text,pane.contentWidth,true)+12
+        end
+        local top=6
+        for _,block in ipairs(pane.blocks) do
+            if block.item then
+                block.height=lineHeight
+            else
+                probe:SetText(block.text)
+                block.height=math.max(lineHeight,UI.MeasureTextHeight(probe,pane.contentWidth,true))
+            end
+            top=top+(block.gap or 0)
+            block.top=top
+            top=top+block.height
+        end
+        return top+6
+    end
+    local function Layout(w,h,reset)
+        pane.layingOut=true
+        if reset then viewport:SetVerticalScroll(0) end
+        UI.LayoutResponsiveCanvas(canvas,Measure,nil,w,h)
+        pane.layingOut=false
+        Render()
+    end
+    function pane:SetText(value,reset)
+        self.blocks=nil
+        text:SetText(value);text:Show()
+        Layout(host:GetWidth(),host:GetHeight(),reset)
+    end
+    function pane:SetFields(fields,reset)
+        local blocks={}
+        for index,field in ipairs(fields) do
+            local items=field.items
+            local withItems=items and table.getn(items)>0
+            local value=withItems and "" or field[2] or "None"
+            table.insert(blocks,{text=Field(field[1])..tostring(value),gap=index>1 and 6 or 0})
+            if withItems then
+                for _,entry in ipairs(items) do
+                    table.insert(blocks,{item=true,reference=entry.reference,suffix=entry.suffix,
+                        itemId=Raider.Services.ItemReference.Id(entry.reference),itemName=entry.name})
+                end
+            end
+        end
+        self.blocks=blocks;text:SetText("");text:Hide()
+        Layout(host:GetWidth(),host:GetHeight(),reset)
     end
     function pane:Resize(w,h)
         host:SetWidth(w);host:SetHeight(h)
-        UI.LayoutResponsiveCanvas(canvas,function(resolved)
-            text:SetWidth(math.max(1,resolved-12));text:SetHeight(0)
-            return UI.MeasureTextHeight(text,math.max(1,resolved-12),true)+12
-        end,nil,w,h)
+        Layout(w,h)
     end
     return pane
 end
@@ -711,9 +859,12 @@ function Sync.Create(parent,api)
         for _,pair in ipairs({{conflict.basePane,own},{conflict.pane,incoming}}) do
             local variant=pair[2]
             PaneRecord(pair[1],data.record.key,variant and variant.value,variant and variant.deleted,controller.raidId,variant and (variant.ownerRevision or variant.revision or variant.id))
-            local itemId=pair[1].host.itemId
-            if itemId and not GetItemInfo(itemId) and not conflict.requested[itemId] then
-                conflict.requested[itemId]=true;conflict.loader:SetOwner(conflict,"ANCHOR_NONE");conflict.loader:SetHyperlink("item:"..itemId..":0:0:0");conflict.loader:Hide();conflict.itemWait=2
+            for _,row in ipairs(pair[1].rows) do
+                local itemId=row:IsShown() and row.itemId
+                if itemId and not GetItemInfo(itemId) and not conflict.requested[itemId] then
+                    conflict.requested[itemId]=true;conflict.loader:SetOwner(conflict,"ANCHOR_NONE");conflict.loader:SetHyperlink("item:"..itemId..":0:0:0");conflict.loader:Hide();conflict.itemWait=2
+                    break
+                end
             end
         end
         conflict.heading:SetText(tostring(controller.conflictPosition or 1).." of "..tostring(controller.conflictTotal or 1).." conflicts — "..RecordName(data.record))
@@ -738,12 +889,6 @@ function Sync.Create(parent,api)
             conflict.basePane=TextPane(conflict,12,-102,286,120,"BootyRaidSyncOwn"..id)
             conflict.pane=TextPane(conflict,310,-102,298,120,"BootyRaidSyncIncoming"..id)
             conflict.requested={};conflict.loader=UI.CreateTooltip("BootyRaidSyncItemLoader"..id,conflict)
-            for _,pane in ipairs({conflict.basePane,conflict.pane}) do
-                pane.host:EnableMouse(true)
-                pane.host:SetScript("OnEnter",function() UI.ShowItemTooltip(this);ConflictRefresh() end)
-                pane.host:SetScript("OnLeave",function() GameTooltip:Hide() end)
-                pane.host:SetScript("OnMouseUp",function() UI.HandleItemClick(this) end)
-            end
             conflict.previous=PageArrow(conflict,"left",310,-228,function() conflict.remoteIndex=conflict.remoteIndex-1;conflict.selection=nil;ConflictRefresh() end)
             conflict.next=PageArrow(conflict,"right",338,-228,function() conflict.remoteIndex=conflict.remoteIndex+1;conflict.selection=nil;ConflictRefresh() end)
             conflict.count=Label(conflict,"",370,-231,236,20)
@@ -863,12 +1008,6 @@ function Sync.Create(parent,api)
                         details.rightHeading=Label(details,"",360,-72,330,34)
                         details.leftPane=TextPane(details,10,-110,330,228,"BootyRaidCompareLeft"..id)
                         details.rightPane=TextPane(details,360,-110,330,228,"BootyRaidCompareRight"..id)
-                        for _,pane in ipairs({details.leftPane,details.rightPane}) do
-                            pane.host:EnableMouse(true)
-                            pane.host:SetScript("OnEnter",function() PaneRecord(pane,pane.key,pane.value,pane.deleted,pane.raidId,pane.revision);UI.ShowItemTooltip(this) end)
-                            pane.host:SetScript("OnLeave",function() GameTooltip:Hide() end)
-                            pane.host:SetScript("OnMouseUp",function() UI.HandleItemClick(this) end)
-                        end
                         function details:LayoutContent(w,h)
                             self.heading:SetWidth(w-20);local half=(w-30)/2
                             self.leftHeading:SetWidth(half);self.rightHeading:SetWidth(half)
@@ -931,6 +1070,16 @@ function Sync.Create(parent,api)
         self.tab=tab;self.expanded=nil;self.offset=0;self.selected=nil;Message(self,"")
         if conflict then conflict:Hide() end;if comparison then comparison:Hide() end
         self:Refresh()
+    end
+    function controller:RefreshPendingDetails()
+        if conflict and conflict:IsVisible() and (SavedDataPending(conflict.basePane.readFailure) or SavedDataPending(conflict.pane.readFailure)) then
+            ConflictRefresh()
+        end
+        local details=comparison and comparison.details
+        if not details or not details:IsVisible() then return end
+        for _,pane in ipairs({details.leftPane,details.rightPane}) do
+            if SavedDataPending(pane.readFailure) then PaneRecord(pane,pane.key,pane.value,pane.deleted,pane.raidId,pane.revision) end
+        end
     end
     function controller:RefreshOfficers(status)
         local details={}

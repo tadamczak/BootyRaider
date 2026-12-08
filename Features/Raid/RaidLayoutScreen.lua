@@ -44,7 +44,6 @@ function RaidManagement.CreateSideWarning(page, refreshOnDismiss, dismissText)
         header.title:SetPoint("RIGHT", header.minimize, "LEFT", -4, 0)
         header.minimize:SetScript("OnClick", function()
             warning.userMinimized = not warning.docked
-            warning.forceExpanded = not warning.userMinimized
             refreshOnDismiss()
         end)
         header.close:SetScript("OnClick", function()
@@ -91,7 +90,7 @@ local function UpdateRecordingWarning(warning, attendance)
     local startedAt = attendance and attendance.sessionStartedAt
     if warning.raidId ~= id or warning.raidStartedAt ~= startedAt then
         warning.raidId, warning.raidStartedAt = id, startedAt
-        warning.userDismissed, warning.userMinimized, warning.forceExpanded = nil, nil, nil
+        warning.userDismissed, warning.userMinimized = nil, nil
     end
     if not attendance or warning.userDismissed then warning:Hide(); return end
     UI.SetButtonEnabled(warning.start, Raider.Services.Raid.IsInRaid())
@@ -106,27 +105,29 @@ end
 local function LayoutRaidWarnings(page, lootMasterMode, issues, contentTop, firstRowTop, wrappedRight)
     local warning = page.recordingWarning
     local offset = 0
-    local pageWidth = Roster.GetPageSpan(page)
+    local pageWidth, pageHeight = Roster.GetPageSpan(page)
     local width = math.min(250, math.max(210, math.floor(pageWidth * 0.30)))
     if firstRowTop and wrappedRight + 4 <= pageWidth - width - 2 then
         -- Side cards can share the height of left-aligned wrapped filters.
         contentTop = firstRowTop
     end
     if warning and warning:IsShown() then
+        local top = contentTop or -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0)
         local minimized = warning.userMinimized == true
-        if warning.docked ~= minimized then
+        -- Leave room for the bottom SR dock when wrapped filters occupy the full row.
+        local compact = not minimized and pageHeight + top < 88 + 34
+        local presentation = minimized and "minimized" or compact and "compact" or "expanded"
+        if warning.presentation ~= presentation then
+            warning.presentation = presentation
             warning.docked = minimized
             local header = warning.classicHeader
             UI.SetWindowButtonAction(header.minimize, minimized and "maximize" or "minimize")
-            header.title:SetText(minimized and "Not Recording" or "Warning")
-            warning:SetHeight(minimized and 30 or 88)
-            if minimized then
-                warning.text:Hide(); warning.start:Hide(); header.divider:Hide()
-            else
-                warning.text:Show(); warning.start:Show(); header.divider:Show()
-            end
+            header.title:SetText((minimized or compact) and "Not Recording" or "Warning")
+            warning:SetHeight(minimized and 30 or compact and 58 or 88)
+            if minimized or compact then warning.text:Hide() else warning.text:Show() end
+            if minimized then warning.start:Hide(); header.divider:Hide()
+            else warning.start:Show(); header.divider:Show() end
         end
-        local top = contentTop or -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0)
         warning:ClearAllPoints()
         warning:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, top)
         warning:SetWidth(width)
@@ -394,10 +395,10 @@ function RaidManagement.CreateActionControls(page)
     controls.lootMasterTools.bootyHoverTextColor = {1, 0.82, 0.28}
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.lootMasterTools, "loot_tools", 13, 7, 2)
     Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(controls.lootMasterTools, 2)
-    controls.view = UI.CreateSelectionButton(page, nil, "View", 76, 24, true); controls.view:Hide()
+    controls.view = UI.CreateSelectionButton(page, nil, "View", 76, 24); controls.view:Hide()
     controls.view.bootyHoverTextColor = {1, 0.82, 0.28}
-    UI.SetClassicButtonIcon(controls.view, "view", 13, 7, 2)
-    UI.SetClassicButtonLabelOffset(controls.view, 2)
+    UI.SetClassicButtonIcon(controls.view, "view", 13, 7, 0)
+    UI.SetButtonLabelInsets(controls.view, 24, 4)
     page.viewButton = controls.view
     Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.raidLeaderTools, 0.35, 0.35, 0.35, 1)
     Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.lootMasterTools, 0.35, 0.35, 0.35, 1)
@@ -809,6 +810,7 @@ function RaidManagement.UpdateActionAvailability(page, testRaid)
         local status=page.getRecordingStatus and page.getRecordingStatus()
         local attendance=Raider.Runtime.GetAttendance()
         controls.live:SetText(status=="recording" and "Pause recording" or "Resume recording")
+        UI.SetClassicButtonIcon(controls.live, status=="recording" and "stop" or "start")
         Raider.UI.ComponentsAPI.SetButtonEnabled(controls.live,not testRaid and status~=nil and attendance and not attendance.syncEnded and Raider.Runtime.IsInRaid())
     end
 end
@@ -888,7 +890,14 @@ function RaidManagement.RefreshListView(page, rows, members, selectedName, sortK
         local contentTop, firstRowTop, wrappedRight = Roster.List.LayoutListToolbar(page, lootMasterMode, settings)
         LayoutRaidWarnings(page, lootMasterMode, issues, contentTop, firstRowTop, wrappedRight)
     end
-    local rowStartY, tableLeft, tableWidth = Roster.List.LayoutListHeaders(page, page.listHeaderUI.buttons, sortKey, lootMasterMode, settings.raidListRowWidth, table.getn(members), selectedName)
+    local selectedMember
+    if selectedName then
+        for _, member in ipairs(members) do
+            if member.name == selectedName then selectedMember = member; break end
+        end
+    end
+    local rowStartY, tableLeft, tableWidth, expandedHeight = Roster.List.LayoutListHeaders(page,
+        page.listHeaderUI.buttons, sortKey, lootMasterMode, settings.raidListRowWidth, table.getn(members), selectedMember)
     local warningHeight = 0
     local scrollFrame = page.listScrollFrame
     local listBottom = lootMasterMode and 1.5 or (Raider.UI.ComponentsAPI.IsClassicSkin() and 4 or 11)
@@ -905,15 +914,9 @@ function RaidManagement.RefreshListView(page, rows, members, selectedName, sortK
     local rowAreaHeight = math.max(0, pageHeight + rowStartY - listBottom - warningHeight)
     local availableRows = Roster.List.CalculateVisibleRows(rowAreaHeight, 0, rowStep, table.getn(rows), 3)
     scrollFrame:Show()
-    local expandedHeight, visibleRowCount = nil, availableRows
-    if selectedName then
-        if lootMasterMode then
-            expandedHeight = Roster.List.LootMasterExpandedHeight(rowAreaHeight, table.getn(members))
-            visibleRowCount = math.max(1, math.min(table.getn(rows), 1 + math.floor((rowAreaHeight - expandedHeight) / rowStep)))
-        else
-            expandedHeight = math.min(195, math.max(122, rowAreaHeight))
-            visibleRowCount = math.max(1, math.min(table.getn(rows), 1 + math.floor((rowAreaHeight - expandedHeight) / rowStep)))
-        end
+    local visibleRowCount = availableRows
+    if expandedHeight then
+        visibleRowCount = math.max(1, math.min(table.getn(rows), 1 + math.floor((rowAreaHeight - expandedHeight) / rowStep)))
     end
     if not lootMasterMode or page.bootyLastLootSelection ~= selectedName then
         Roster.List.KeepSelectionVisible(scrollFrame, members, selectedName, visibleRowCount, rowStep)
@@ -924,11 +927,18 @@ function RaidManagement.RefreshListView(page, rows, members, selectedName, sortK
     Roster.List.RenderListRows(page, rows, members, offset, visibleRowCount, rowStep, rowStartY, lootMasterMode, tableLeft, tableWidth, lootMethod, raidLootMasterIndex, selectedName, renderer.shorten, expandedHeight)
 end
 
+local function PlaceConvertRaidButton(page, button)
+    local nextButton = page.sessionButton and page.sessionButton:IsShown() and page.sessionButton
+        or page.raidSyncButton and page.raidSyncButton:IsShown() and page.raidSyncButton or page.raidInfoButton
+    button:ClearAllPoints()
+    button:SetPoint("RIGHT", nextButton, "LEFT", -6, 0)
+end
+
 function RaidManagement.UpdateConvertRaidButton(page, lootMasterMode)
     local button = page.convertRaidButton
     if not button then return end
     if lootMasterMode or Raider.Services.Raid.IsInRaid() or page.syncHistoryControls and page.syncHistoryControls.historyToolbar and page.syncHistoryControls.historyToolbar:IsShown() then button:Hide(); return end
-    button:ClearAllPoints();button:SetPoint("RIGHT",page.raidSyncButton and page.raidSyncButton:IsShown() and page.raidSyncButton or page.raidInfoButton,"LEFT",-6,0)
+    PlaceConvertRaidButton(page, button)
     button:Show()
     Raider.UI.ComponentsAPI.SetButtonEnabled(button, Raider.Services.Raid.CanConvertPartyToRaid())
 end
@@ -947,7 +957,6 @@ function RaidManagement.SetActions(page, raidLeaderToolsButton, lootMasterToolsB
     page.actions = {
         { button = raidLeaderToolsButton, width = 118 },
         { button = lootMasterToolsButton, width = 118 },
-        { button = page.sessionButton, width = 88 },
     }
 end
 
@@ -973,12 +982,12 @@ end
 local function ToolSpecs(page, kind)
     local controls = page.refreshControls
     page.toolActionSpecs = page.toolActionSpecs or {
-        view = {{key="list",caption="List"}, {key="groups",caption="Groups"}},
-        session = {{key="recording",source=controls.live,icon="refresh"},
+        view = {{key="list",caption="List",icon="list"}, {key="groups",caption="Groups",icon="groups"}},
+        session = {{key="recording",source=controls.live,icon="start"},
             {key="save",source=controls.export,caption="Save Raid",icon="save"},
             {key="sync",source=controls.raidSync,caption="Raid Sync",icon="refresh"},
             {key="leave",source=controls.leave,caption="Leave Session",icon="quit"},
-            {key="quit",source=controls.quit,caption="End & Save",icon="save"}},
+            {key="quit",source=controls.quit,caption="End & Save",icon="stop"}},
         leader = {{key = "rl-mode", source = controls.leaderMode, caption = "RL Mode", icon = "raid_tools", openRaid = true},
             {key = "ready-check", source = controls.readyCheck, caption = "Ready Check", icon = "check"},
             {key = "raid-log", source = controls.raidLog, caption = "Raid Log", icon = "rules"}},
@@ -1147,6 +1156,8 @@ function RaidManagement.UpdateToolSubmenu(page)
     local key = page.activeToolMenu
     local toggle = key == "view" and page.viewButton or key == "session" and controls.session
         or key == "leader" and controls.raidLeaderTools or controls.lootMasterTools
+    local iconSize, iconInset, labelRight = 13, 7, 8
+    local labelLeft = iconInset + iconSize + 4
     local panel = page.toolDropdowns[key]
     if not panel then
         local specs = ToolSpecs(page, key)
@@ -1158,11 +1169,11 @@ function RaidManagement.UpdateToolSubmenu(page)
         panel:ClearAllPoints(); panel:SetPoint("TOPRIGHT", toggle, "BOTTOMRIGHT", 0, -2)
         if panel.SetClampedToScreen then panel:SetClampedToScreen(true) end
         for index = 1, table.getn(specs) do
-            local option = UI.CreateButton(panel, nil, "", 222, 24)
+            local option = UI.CreateSelectionButton(panel, nil, "", 222, 24)
             option.toolKey=specs[index].key;option.toolSource=specs[index].source;option.toolCaption=specs[index].caption
-            UI.SetProjectButtonOutline(option, false)
-            option:SetScript("OnEnter", function() UI.SetProjectButtonOutline(this, true) end)
-            option:SetScript("OnLeave", function() UI.SetProjectButtonOutline(this, false) end)
+            option.bootyHoverTextColor = {1, 0.82, 0.28}
+            UI.SetClassicButtonIcon(option, specs[index].icon, iconSize, iconInset, 0)
+            UI.SetButtonLabelInsets(option, labelLeft, labelRight)
             option:SetScript("OnClick", RaidManagement.InvokeToolChoice)
             panel.options[index] = option
         end
@@ -1183,16 +1194,19 @@ function RaidManagement.UpdateToolSubmenu(page)
             local caption = sourceLabel and sourceLabel.GetText and sourceLabel:GetText()
             option:SetText(option.toolCaption or caption)
             option:ClearAllPoints();option:SetPoint("TOPLEFT",panel,"TOPLEFT",4,-4-visible*28)
-            option.label:ClearAllPoints(); option.label:SetPoint("LEFT", option, "LEFT", 4, 0); option.label:SetWidth(0)
-            choiceWidth = math.max(choiceWidth, option.label:GetStringWidth() + 16)
+            if option.toolKey == "recording" then
+                UI.SetClassicButtonIcon(option, option.toolSource.bootyClassicIconKey, iconSize, iconInset, 0)
+            end
             UI.SetButtonEnabled(option, key == "view" or SourceEnabled(option.toolSource))
             if key == "view" then UI.SetClassicButtonSelected(option, option.toolKey == page.raidView) end
+            option.label:ClearAllPoints(); option.label:SetPoint("LEFT", option, "LEFT", labelLeft, 0); option.label:SetWidth(0)
+            choiceWidth = math.max(choiceWidth, math.ceil(option.label:GetStringWidth()) + labelLeft + labelRight + 2)
             option:Show();visible=visible+1
         else option:Hide() end
     end
     for index = 1, table.getn(panel.options) do
         panel.options[index]:SetWidth(choiceWidth)
-        panel.options[index].label:SetWidth(choiceWidth - 8)
+        panel.options[index].label:SetWidth(math.max(1, choiceWidth - labelLeft - labelRight))
         panel.options[index].label:SetJustifyV("MIDDLE")
     end
     panel:SetWidth(choiceWidth + 8)
@@ -1226,6 +1240,14 @@ local function PlaceRaidHeaderLabel(page, control, width, y, left)
     return left + width + 8
 end
 
+local function PlaceSessionButton(page, height)
+    local session = page.sessionButton
+    UI.SizeClassicButton(session, 88, height, 1)
+    session:ClearAllPoints()
+    session:SetPoint("RIGHT", page.raidInfoButton, "LEFT", -6, 0)
+    if page.convertRaidButton:IsShown() then PlaceConvertRaidButton(page, page.convertRaidButton) end
+end
+
 function RaidManagement.LayoutActions(page)
     local tracking=page.refreshControls.trackingStatus
     local trackingWidth=0
@@ -1239,6 +1261,7 @@ function RaidManagement.LayoutActions(page)
         local UI = Raider.UI.ComponentsAPI
         local pageWidth = Roster.GetPageSpan(page)
         local trailing = page.raidInfoButton and page.raidInfoButton:IsShown() and page.raidInfoButton:GetWidth()+8 or 0
+        trailing = trailing + page.sessionButton:GetWidth()+6
         if page.raidSyncButton and page.raidSyncButton:IsShown() then trailing=trailing+page.raidSyncButton:GetWidth()+6 end
         if page.convertRaidButton and page.convertRaidButton:IsShown() then trailing=trailing+page.convertRaidButton:GetWidth()+6 end
         local available = math.max(1, pageWidth - 12 - trailing)
@@ -1300,21 +1323,21 @@ function RaidManagement.LayoutActions(page)
             page.raidInfoButton:ClearAllPoints(); page.raidInfoButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, top - actionOffset)
             page.raidInfoButton:Show()
         end
+        PlaceSessionButton(page, 26)
         local toolbarTop = -48 - sectionOffset - actionOffset
         PlaceToolsToolbar(page, toolbarTop)
-        local toolScale = math.min(1, math.max(1, pageWidth - 32) / (134 + 138 + 88))
-        local leader, loot, session = page.raidLeaderToolsButton, page.lootMasterToolsButton, page.sessionButton
+        local toolScale = math.min(1, math.max(1, pageWidth - 24) / (134 + 138))
+        local leader, loot = page.raidLeaderToolsButton, page.lootMasterToolsButton
         UI.SizeClassicButton(leader, math.floor(134 * toolScale), 26, toolScale)
         UI.SizeClassicButton(loot, math.floor(138 * toolScale), 26, toolScale)
-        UI.SizeClassicButton(session, math.floor(88 * toolScale), 26, toolScale)
-        session:ClearAllPoints(); session:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, toolbarTop - 8)
-        loot:ClearAllPoints(); loot:SetPoint("RIGHT", session, "LEFT", -8, 0)
+        loot:ClearAllPoints(); loot:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, toolbarTop - 8)
         leader:ClearAllPoints(); leader:SetPoint("RIGHT", loot, "LEFT", -8, 0)
         page.classicSummary:Hide()
         local toolbarLevel = page.classicToolbar:GetFrameLevel() + 2
-        leader:SetFrameLevel(toolbarLevel); loot:SetFrameLevel(toolbarLevel); session:SetFrameLevel(toolbarLevel)
+        leader:SetFrameLevel(toolbarLevel); loot:SetFrameLevel(toolbarLevel)
         return
     end
+    PlaceSessionButton(page, 22)
     local actionCount = table.getn(page.actions)
     local baseWidth = math.max(1, (actionCount - 1) * 6)
     local actionIndex

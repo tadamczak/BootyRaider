@@ -24,6 +24,7 @@ function Sync.RefreshVisible()
             if controlsChanged then current:RefreshSyncControls(status) end
             current.renderedStatus=status
         end
+        current:RefreshPendingDetails()
     end
 end
 function Sync.Close() if current then current:Close();current.api=nil end end

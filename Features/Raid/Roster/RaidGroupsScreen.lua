@@ -301,7 +301,7 @@ local function SetGroupFont(fontString, size, settings)
     else SetFontSize(fontString,size) end
 end
 
-local function NativeClassWidth(page, label)
+local function MeasuredClassWidth(page, label)
     local font, size, flags = label:GetFont()
     if page.nativeClassFont ~= font or page.nativeClassSize ~= size or page.nativeClassFlags ~= flags then
         page.nativeClassWidths = nil
@@ -316,8 +316,18 @@ local function NativeClassWidth(page, label)
         measure:SetWidth(0);measure:Hide();page.nativeClassMeasure = measure
     end
     measure:SetFont(font, size, flags);measure:SetText(text)
-    widths[text] = math.max(50, math.ceil(measure:GetStringWidth()) + 2)
+    widths[text] = math.ceil(measure:GetStringWidth()) + 2
     return widths[text]
+end
+
+local function StockSlotColumns(role, loot, showLevel, showClass)
+    -- Stock RaidGroupButton keeps the rank spacer even when there is no icon.
+    -- Its fixed anchors give the name, centered level and class their own space.
+    local nameRight = showLevel and 81 or showClass and 105 or 153
+    return { nameInset = 21, nameWidth = nameRight - 21, levelInset = 86,
+        levelWidth = showLevel and 22 or 0, classInset = 110, classWidth = showClass and 46 or 0,
+        offlineWidth = 0, showRoleIcon = role, showLootIcon = loot,
+        iconInset = 5, iconSize = 14, iconStep = 16 }
 end
 
 function Groups.UpdateDragGhost(page)
@@ -383,7 +393,7 @@ local function OnGroupSlotDragStart()
     if hasLootMaster then ghost.lootMasterIcon:Show() else ghost.lootMasterIcon:Hide() end
     ghost.name:ClearAllPoints(); ghost.name:SetPoint("LEFT", ghost, "LEFT", 5 + (hasRole and 18 or 0) + (hasLootMaster and 18 or 0), 0); ghost.name:SetWidth(this.name:GetWidth())
     ghost.level:SetWidth(this.level:GetWidth()); ghost.level:ClearAllPoints(); ghost.level:SetPoint("RIGHT", ghost, "RIGHT", -6, 0)
-    ghost.level:SetJustifyH("RIGHT")
+    ghost.level:SetJustifyH(this.stockSlotColumns and "CENTER" or "RIGHT")
     ghost.class:ClearAllPoints(); ghost.class:SetPoint("RIGHT", ghost, "RIGHT", -6 - (this.offline:IsVisible() and this.offline:GetWidth() + 4 or 0), 0); ghost.class:SetWidth(this.class:GetWidth())
     if this.class:IsVisible() then ghost.level:SetPoint("RIGHT", ghost.class, "LEFT", -5, 0) end
     if this.level:IsVisible() then ghost.level:Show() else ghost.level:Hide() end
@@ -713,8 +723,16 @@ function Groups.RefreshGroupView(page)
             local showClass = not legacyCompact and settings.raidGroupShowClass
             local slotWidth = slot.bootyGroupWidth
             local showOffline = not online and (not settings.raidGroupShowClass or not (page.nativeRaidLayout or page.getGroupSettings))
-            local nativeClassWidth = page.nativeRaidLayout and showClass and NativeClassWidth(page, slot.class) or nil
-            local columns = Groups.CalculateGroupSlotColumns(slotWidth, showRoleIcon, showLootMasterIcon, showLevel, showClass, showOffline, true, nativeClassWidth, page.nativeRaidLayout)
+            local classTextWidth = page.nativeRaidLayout and showClass and MeasuredClassWidth(page, slot.class) or nil
+            local stockColumns = page.nativeRaidLayout and not compact and slotWidth == 156 and not showOffline
+                and not (showRoleIcon and showLootMasterIcon) and (not classTextWidth or classTextWidth <= 46)
+            local columns
+            if stockColumns then
+                columns = StockSlotColumns(showRoleIcon, showLootMasterIcon, showLevel, showClass)
+            else
+                local nativeClassWidth = classTextWidth and math.max(50, classTextWidth)
+                columns = Groups.CalculateGroupSlotColumns(slotWidth, showRoleIcon, showLootMasterIcon, showLevel, showClass, showOffline, true, nativeClassWidth, page.nativeRaidLayout)
+            end
             showRoleIcon, showLootMasterIcon = columns.showRoleIcon, columns.showLootIcon
             showLevel, showClass = columns.levelWidth > 0, columns.classWidth > 0
             if showRoleIcon and (tonumber(raidRank) or 0) == 2 then
@@ -731,14 +749,23 @@ function Groups.RefreshGroupView(page)
             if showLootMasterIcon then slot.lootMasterIcon:Show() else slot.lootMasterIcon:Hide() end
             local nameInset, nameWidth = columns.nameInset, columns.nameWidth
             local classWidth, levelWidth, offlineWidth = columns.classWidth, columns.levelWidth, columns.offlineWidth
-            slot.name:ClearAllPoints(); slot.name:SetPoint("LEFT", slot, "LEFT", nameInset, 0); slot.name:SetWidth(nameWidth); slot.name:Show(); slot.empty:Hide()
+            local textY = stockColumns and 1 or 0
+            slot.name:ClearAllPoints(); slot.name:SetPoint("LEFT", slot, "LEFT", nameInset, textY); slot.name:SetWidth(nameWidth); slot.name:Show(); slot.empty:Hide()
             local rightInset = columns.rightInset or 6
             slot.offline:ClearAllPoints(); slot.offline:SetPoint("RIGHT", slot, "RIGHT", -rightInset, 0); slot.offline:SetWidth(offlineWidth); slot.offline:SetJustifyH("RIGHT")
             slot.class:ClearAllPoints(); slot.class:SetWidth(classWidth); slot.class:SetJustifyH("LEFT")
-            if showClass then slot.class:SetPoint("RIGHT", slot, "RIGHT", -rightInset - offlineWidth - (offlineWidth > 0 and 4 or 0), 0) end
+            if showClass then
+                if stockColumns then slot.class:SetPoint("LEFT", slot, "LEFT", columns.classInset, textY)
+                else slot.class:SetPoint("RIGHT", slot, "RIGHT", -rightInset - offlineWidth - (offlineWidth > 0 and 4 or 0), 0) end
+            end
             slot.level:ClearAllPoints(); slot.level:SetWidth(levelWidth)
+            if slot.stockSlotColumns ~= stockColumns then
+                slot.level:SetJustifyH(stockColumns and "CENTER" or "RIGHT")
+                slot.stockSlotColumns = stockColumns
+            end
             if showLevel then
-                if showClass then slot.level:SetPoint("RIGHT", slot.class, "LEFT", -5, 0)
+                if stockColumns then slot.level:SetPoint("LEFT", slot, "LEFT", columns.levelInset, textY)
+                elseif showClass then slot.level:SetPoint("RIGHT", slot.class, "LEFT", -5, 0)
                 elseif offlineWidth > 0 then slot.level:SetPoint("RIGHT", slot.offline, "LEFT", -5, 0)
                 else slot.level:SetPoint("RIGHT", slot, "RIGHT", -rightInset, 0) end
             end
@@ -752,7 +779,10 @@ function Groups.RefreshGroupView(page)
             slot.crown:SetAlpha(online and 1 or 0.55); slot.lootMasterIcon:SetAlpha(online and 1 or 0.55)
             local classKey = string.upper(classFile or class or "")
             local color = (RAID_CLASS_COLORS and RAID_CLASS_COLORS[classKey]) or Raider.UI.ComponentsAPI.Theme.classColors[classKey]
-            if online and settings.raidGroupClassColors and color then slot.name:SetTextColor(color.r, color.g, color.b); slot.class:SetTextColor(color.r, color.g, color.b) end
+            if online and settings.raidGroupClassColors and color then
+                slot.name:SetTextColor(color.r, color.g, color.b); slot.class:SetTextColor(color.r, color.g, color.b)
+                if stockColumns then slot.level:SetTextColor(color.r, color.g, color.b) end
+            end
         end
     end
     for groupIndex=1,8 do
