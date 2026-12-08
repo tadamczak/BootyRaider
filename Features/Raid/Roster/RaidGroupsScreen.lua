@@ -6,13 +6,22 @@ local groupMemberArtwork = {path="Interface\\RaidFrame\\UI-RaidFrame-GroupButton
 local groupHoverArtwork = {path="Interface\\RaidFrame\\UI-RaidFrame-GroupButton", width=164, height=14, inset=3, coords={0,0.640625,0.46875,0.90625}}
 local groupOutlineArtwork = {path="Interface\\RaidFrame\\UI-RaidFrame-GroupOutline", width=170, height=80, inset=4, coords={0,0.6640625,0,0.625}}
 
+local stockVerticalFields = {
+    raidGroupTileHeight = true, raidGroupHeaderHeight = true, raidGroupMargin = true,
+    raidGroupGroupPadding = true, raidGroupTileSpacing = true,
+}
+for _, field in ipairs(Raider.Database.NativeRaidGroupFields) do
+    local key = "raidGroup" .. field[1]
+    if stockVerticalFields[key] then stockVerticalFields[key] = field[2] end
+end
+
 local function GroupSettings(page)
     return page and page.groupSettings or BootyRaiderDB
 end
 
 local function OnGroupViewportMouseWheel()
     local page = this.groupPage
-    local maximum = math.max(0, page.groupCanvas:GetHeight() - this:GetHeight())
+    local maximum = math.max(0, page.groupCanvas:GetHeight() - (page.bootyGroupHeight or this:GetHeight()))
     local value = math.max(0, math.min(maximum, this:GetVerticalScroll() - (arg1 * 42)))
     if page.groupScrollBar then page.groupScrollBar:SetValue(value) else this:SetVerticalScroll(value) end
 end
@@ -483,9 +492,30 @@ local function GroupGeometry(page, width, height)
         return Groups.CalculateGroupGeometry(width, height, width < 260 and 1 or 2, width, 20, true, true, 22, 6, db.raidGroupShowBorder)
     end
     local hidden = db.raidGroupHideEmptyGroups
-    return Groups.CalculateGroupGeometry(width, height, db.raidGroupColumns, db.raidGroupTileWidth, db.raidGroupTileHeight, db.raidGroupShowHeader, db.raidGroupAutoTileWidth, db.raidGroupHeaderHeight, db.raidGroupMargin, db.raidGroupShowBorder, true,
+    local geometry = Groups.CalculateGroupGeometry(width, height, db.raidGroupColumns, db.raidGroupTileWidth, db.raidGroupTileHeight, db.raidGroupShowHeader, db.raidGroupAutoTileWidth, db.raidGroupHeaderHeight, db.raidGroupMargin, db.raidGroupShowBorder, true,
         hidden and page.visibleGroupCount or 8, hidden and db.raidGroupAutoAdjustVertically, hidden and db.raidGroupAutoAdjustHorizontally, false,
         db.raidGroupGroupPadding, db.raidGroupTileSpacing, db.raidGroupColumnSpacing)
+    if page.bootyCompactGroupWidth or geometry.columns ~= 2 or geometry.visibleCount ~= 8
+        or geometry.headerHeight == 0 or geometry.contentHeight <= height then return geometry end
+    for key, value in pairs(stockVerticalFields) do
+        if db[key] ~= value then return geometry end
+    end
+    local minimumScale = math.max((db.raidGroupTileTextSize + 1) / geometry.tileHeight,
+        (db.raidGroupHeaderTextSize + 1) / geometry.headerHeight)
+    local contentHeight = math.max(math.floor(height), math.ceil(geometry.contentHeight * minimumScale))
+    if contentHeight >= geometry.contentHeight then return geometry end
+    -- Preserve the proportions of the stock five-slot backdrop and its hit areas.
+    local scale = contentHeight / geometry.contentHeight
+    geometry.groupHeight = geometry.groupHeight * scale
+    geometry.margin = geometry.margin * scale
+    geometry.headerHeight = geometry.headerHeight * scale
+    geometry.tileHeight = geometry.tileHeight * scale
+    geometry.tileSpacing = geometry.tileSpacing * scale
+    geometry.tileTopInset = geometry.tileInset * scale
+    geometry.contentHeight = contentHeight
+    geometry.canvasHeight = math.max(height, contentHeight)
+    geometry.maximumScroll = math.max(0, contentHeight - height)
+    return geometry
 end
 
 function Groups.MeasureGroupHeight(width, page)
@@ -554,11 +584,13 @@ function Groups.RefreshGroupView(page)
     local layoutWidth, xOffset, columnWidth = geometry.layoutWidth, geometry.xOffset, geometry.columnWidth
     local headerHeight, groupHeight = geometry.headerHeight, geometry.groupHeight
     local groupInset = geometry.tileInset
+    local groupTopInset = geometry.tileTopInset or groupInset
     local contentHeight = geometry.contentHeight
     local yOffset = 0
     page.groupCanvas:SetWidth(width); page.groupCanvas:SetHeight(geometry.canvasHeight)
     if compact and page.groupFrame.UpdateScrollChildRect then page.groupFrame:UpdateScrollChildRect() end
     Raider.UI.ComponentsAPI.ApplyScrollRange(page.groupFrame, page.groupScrollBar, maximum)
+    local matches = page.groupFilterMatches
     local groupIndex, slotIndex
     local visibleIndex = 0
     for groupIndex = 1, 8 do
@@ -597,12 +629,13 @@ function Groups.RefreshGroupView(page)
         for slotIndex = 1, 5 do
             local slot = page.groupSlots[groupIndex][slotIndex]
             SetGroupFont(slot.name, tileTextSize, settings); SetGroupFont(slot.level, tileTextSize, settings); SetGroupFont(slot.class, tileTextSize, settings); SetGroupFont(slot.empty, tileTextSize, settings); SetGroupFont(slot.offline, tileTextSize, settings)
-            local slotTop = math.floor(top + headerHeight + groupInset + (slotIndex - 1) * (slotHeight + geometry.tileSpacing) + 0.5)
-            local slotBottom = math.floor(top + headerHeight + groupInset + slotIndex * slotHeight + (slotIndex - 1) * geometry.tileSpacing + 0.5)
+            local slotTop = math.floor(top + headerHeight + groupTopInset + (slotIndex - 1) * (slotHeight + geometry.tileSpacing) + 0.5)
+            local slotBottom = math.floor(top + headerHeight + groupTopInset + slotIndex * slotHeight + (slotIndex - 1) * geometry.tileSpacing + 0.5)
             local slotWidth = math.max(1, panelWidth - groupInset * 2)
             slot:ClearAllPoints(); slot:SetPoint("TOPLEFT", page.groupCanvas, "TOPLEFT", x + groupInset, -slotTop); slot:SetWidth(slotWidth); slot:SetHeight(math.max(1, slotBottom - slotTop))
             slot.bootyGroupWidth = slotWidth
-            if visible then slot:Show() else slot:Hide() end
+            if not visible then slot:Hide()
+            elseif not matches then slot:Show() end
             if page.getGroupSettings then
                 slot.empty.bootyFitFontSize = tileTextSize; Raider.UI.ComponentsAPI.FitButtonLabel(slot.empty, math.max(1, panelWidth - groupInset * 2 - 4)); slot.empty:SetJustifyH("CENTER")
             end
@@ -654,9 +687,14 @@ function Groups.RefreshGroupView(page)
                 end
             end
         end
-        if slot and name then
+        if slot and name and matches and not matches[string.lower(name)] then
+            -- A filter hides the tile without freeing its occupied raid slot.
+            slot.hasMember = true
+            slot:Hide()
+        elseif slot and name then
             local memberIndex = raidIndex
             if renderer.getRaidMemberIndex then memberIndex = renderer.getRaidMemberIndex(raidIndex) end
+            if matches then slot:Show() end
             slot.raidIndex = memberIndex
             slot.hasMember = true; slot.displayedMember.name = name or "Unknown"; slot.displayedMember.raidRank = raidRank or 0
             slot.displayedMember.raidIndex = memberIndex; slot.displayedMember.subgroup = subgroup
@@ -710,7 +748,12 @@ function Groups.RefreshGroupView(page)
         end
     end
     for groupIndex=1,8 do
-        for slotIndex=1,5 do ApplyGroupSlotAppearance(page.groupSlots[groupIndex][slotIndex],settings) end
+        local showEmpty = matches and page.groupPanels[groupIndex]:IsShown()
+        for slotIndex=1,5 do
+            local slot = page.groupSlots[groupIndex][slotIndex]
+            if showEmpty and not slot.hasMember then slot:Show() end
+            ApplyGroupSlotAppearance(slot,settings)
+        end
     end
 end
 

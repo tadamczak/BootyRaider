@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.10 — 2026-12-08
+
+- Keep roster filters available in Groups and fit the default group grid below the filter bar.
+- Extend the Tools bar to the same side rails as the filters.
+- Align the New Raid labels and slightly reduce the title font.
+
 ## 2.1.0-dev.9 — 2026-12-08
 
 - Close View and other Raid tools menus when leaving the Raid screen.

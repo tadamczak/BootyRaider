@@ -144,12 +144,20 @@ local function RestoreHeaderFont(control)
     label:SetHeight(control.bootyFitFontSize + 4); label:SetWidth(0)
 end
 
+local function PlaceToolsToolbar(page, top)
+    local outset = page.bootyStandalone and 0 or 4
+    local toolbar = page.classicToolbar
+    toolbar:ClearAllPoints()
+    toolbar:SetPoint("TOPLEFT", page, "TOPLEFT", -outset, top)
+    toolbar:SetPoint("TOPRIGHT", page, "TOPRIGHT", outset, top)
+    toolbar:SetHeight(42)
+end
+
 function RaidManagement.CreateChrome(page, callbacks)
     local view = {}
     view.classicToolbar = Raider.UI.ComponentsAPI.CreateContainer(nil, page)
     page.classicToolbar = view.classicToolbar
-    local toolbarInset = page.bootyStandalone and 0 or 4
-    view.classicToolbar:SetPoint("TOPLEFT", page, "TOPLEFT", toolbarInset, -48); view.classicToolbar:SetPoint("TOPRIGHT", page, "TOPRIGHT", -toolbarInset, -48); view.classicToolbar:SetHeight(42)
+    PlaceToolsToolbar(page, -48)
     Raider.UI.ComponentsAPI.ApplyInsetSurface(view.classicToolbar, "toolbar"); view.classicToolbar:Hide()
     Raider.UI.ComponentsAPI.SetSurfaceHorizontalBorders(view.classicToolbar, true, true)
     view.classicToolbar:SetFrameLevel(page:GetFrameLevel())
@@ -626,6 +634,15 @@ function RaidManagement.ApplySectionHeaderVisibility(page, raidId, lootMasterMod
     if BootyRaiderDB.raidHideSectionHeader then page.refreshControls.title:Hide() else page.refreshControls.title:Show() end
 end
 
+local function GroupFilterMatches(page, query, members)
+    if query == "" and table.getn(members) == table.getn(page.participantRows) then return nil end
+    local matches = page.groupFilterNames or {}
+    page.groupFilterNames = matches
+    for name in pairs(matches) do matches[name] = nil end
+    for _, member in ipairs(members) do matches[string.lower(member.name or "")] = true end
+    return matches
+end
+
 function RaidManagement.RefreshPage(renderer)
     local page, rows = renderer.page, renderer.rows
     renderer.countRefresh()
@@ -703,9 +720,11 @@ function RaidManagement.RefreshPage(renderer)
     local query = string.lower(renderer.searchBox:GetText() or "")
     Roster.List.PrepareListMembers(page, renderer.visibleMembers, attendance, query, renderer.selectedClasses, renderer.selectedRanks, renderer.getSelectedName())
     if not lootMasterMode and page.raidView == "groups" then
+        page.groupFilterMatches = GroupFilterMatches(page, query, renderer.visibleMembers)
         RaidManagement.ShowGroupView(page, rows, issues)
         return
     end
+    page.groupFilterMatches = nil
     RaidManagement.RefreshListView(page, rows, renderer.visibleMembers, renderer.getSelectedName(), renderer.getSortKey(), lootMasterMode, renderer.getSettings(), issues)
 end
 
@@ -834,12 +853,10 @@ function RaidManagement.ShowReadyState(page, lootMasterMode)
 end
 
 function RaidManagement.ShowGroupView(page, rows, issues)
-    local controls = page.refreshControls
-    controls.classPanel:Hide(); controls.rankPanel:Hide()
     Roster.List.HideListTable(page, rows)
-    local contentTop = Roster.List.LayoutListToolbar(page, false, BootyRaiderDB, true)
+    local contentTop, firstRowTop, wrappedRight = Roster.List.LayoutListToolbar(page, false, BootyRaiderDB)
     page.groupFrame:ClearAllPoints()
-    LayoutRaidWarnings(page, false, issues, contentTop)
+    LayoutRaidWarnings(page, false, issues, contentTop, firstRowTop, wrappedRight)
     local classic = UI.IsClassicSkin()
     page.bootyGroupLayout = true
     page.bootyGroupLeft = classic and 10 or 6
@@ -1278,9 +1295,8 @@ function RaidManagement.LayoutActions(page)
             page.raidInfoButton:ClearAllPoints(); page.raidInfoButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, top - actionOffset)
             page.raidInfoButton:Show()
         end
-        local toolbarInset = page.bootyStandalone and 0 or 4
         local toolbarTop = -48 - sectionOffset - actionOffset
-        page.classicToolbar:ClearAllPoints(); page.classicToolbar:SetPoint("TOPLEFT", page, "TOPLEFT", toolbarInset, toolbarTop); page.classicToolbar:SetPoint("TOPRIGHT", page, "TOPRIGHT", -toolbarInset, toolbarTop); page.classicToolbar:SetHeight(42)
+        PlaceToolsToolbar(page, toolbarTop)
         local toolScale = math.min(1, math.max(1, pageWidth - 32) / (134 + 138 + 88))
         local leader, loot, session = page.raidLeaderToolsButton, page.lootMasterToolsButton, page.sessionButton
         UI.SizeClassicButton(leader, math.floor(134 * toolScale), 26, toolScale)

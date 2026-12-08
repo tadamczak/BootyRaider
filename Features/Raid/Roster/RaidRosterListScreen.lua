@@ -336,7 +336,7 @@ local function FilterCaptionWidth(page, button)
     return width
 end
 
-function List.LayoutListToolbar(page, lootMasterMode, settings, onlyView)
+function List.LayoutListToolbar(page, lootMasterMode, settings)
     local controls = page.listToolbar
     if lootMasterMode then
         page.reyCoinToggle:Show()
@@ -370,8 +370,8 @@ function List.LayoutListToolbar(page, lootMasterMode, settings, onlyView)
     local available = math.max(1, pageWidth - 12)
     local toolbar = page.filterToolbar or page
     local view = page.viewButton
-    local showFilters = not onlyView and settings.raidListShowFilters
-    local showSearch = not onlyView and settings.raidListShowSearch
+    local showFilters = settings.raidListShowFilters
+    local showSearch = settings.raidListShowSearch
     local rowTop, rowHeight, rowGap = 7, 24, 6
     local firstRowWidth = available
     if view then
