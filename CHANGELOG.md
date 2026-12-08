@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.7 — 2026-12-08
+
+- Give Sync status more column space and add icon arrows to page navigation.
+- Use a muted progress edge, equal vertical spacing, and a compact footer with a gold officer count.
+- Show Waiting for officers when synchronization needs a connection.
+
 ## 2.1.0-dev.6 — 2026-12-08
 
 - Use separate Active Raids and Saved Raids tabs.

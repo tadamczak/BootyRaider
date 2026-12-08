@@ -30,16 +30,26 @@ local function SyncButtonState(button,enabled)
     UI.SetTextureSource(button.icon, UI.ClassicAsset("Icons\\"..key..".tga"))
     UI.AttachTooltip(button,enabled and "Raid sync: on" or "Raid sync: off",enabled and "Stop synchronization on this character. Previously shared copies remain with other officers." or "Start synchronization with authorized officers.")
 end
-local function FitColumns(page,controls,headers,values,available,actionWidth)
-    if not controls.columnMeasure then controls.columnMeasure=UI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall");controls.columnMeasure:Hide() end
+local function FitColumns(page,controls,headers,values,available,actionWidth,flexibleColumn)
+    if not controls.columnMeasure then
+        local measure=UI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall")
+        if flexibleColumn then
+            measure:SetPoint("TOPLEFT",page,"TOPLEFT",0,0)
+            measure:SetWidth(0);measure:SetHeight(0);measure:SetAlpha(0)
+        else measure:Hide() end
+        controls.columnMeasure=measure
+    end
     local measure=controls.columnMeasure;local columns={};local total=0
     for index,header in ipairs(headers) do
         measure:SetText(header:GetText());local desired=measure:GetStringWidth()+12
         for _,row in ipairs(values) do measure:SetText(tostring(row[index] or ""));desired=math.max(desired,measure:GetStringWidth()+12) end
         if index==1 then desired=28 elseif index==table.getn(headers) then desired=math.max(actionWidth,desired) end
-        columns[index]={desiredWidth=desired,minimumWidth=index==1 and 28 or math.min(desired,64),growthWeight=0};total=total+desired
+        local minimum=index==1 and 28 or math.min(desired,64)
+        if flexibleColumn and index==table.getn(headers) then minimum=actionWidth end
+        columns[index]={desiredWidth=desired,minimumWidth=minimum,growthWeight=index==flexibleColumn and 1 or 0};total=total+desired
     end
-    UI.Table.AllocateColumnWidths(columns,math.min(available,total))
+    measure:SetText("")
+    UI.Table.AllocateColumnWidths(columns,flexibleColumn and available or math.min(available,total))
     local widths={};for index,column in ipairs(columns) do widths[index]=column.width end
     return widths
 end

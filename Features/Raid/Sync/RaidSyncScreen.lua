@@ -56,6 +56,13 @@ local function SetSyncActionIcon(button,key)
     end
     UI.SetActionButtonIcon(button,key)
 end
+local function PageArrow(parent,direction,x,y,callback)
+    local icon=UI.ClassicAsset("Icons\\chevron_"..direction..".tga")
+    local button=UI.CreateIconButton(parent,nil,icon,22,4,UI.Theme.colors.goldIcon)
+    button:SetPoint("TOPLEFT",parent,"TOPLEFT",x,y);button:SetScript("OnClick",callback)
+    UI.AttachGoldHoverBorder(button,0.35,0.35,0.35,1)
+    return button
+end
 local function Timestamp(value)
     return type(value)=="number" and date("%Y-%m-%d %H:%M:%S",value) or "Unknown time"
 end
@@ -112,7 +119,6 @@ local function OfficerPhase(peer)
     return "Offline"
 end
 local function OfficerSummary(count)
-    if count==0 then return "No other officer connected." end
     return tostring(count)..(count==1 and " officer connected." or " officers connected.")
 end
 local function OfficerHasIssue(peer)
@@ -174,7 +180,7 @@ local function StableSyncStatus(status)
     return syncInProgress[status.syncStatus] and "Synchronizing" or status.syncStatus
 end
 local overallLabels={checking="Checking for changes",syncing="Synchronizing raids",paused="Synchronization paused",
-    waiting="Waiting for another officer",interrupted="Sync interrupted",["up-to-date"]="Up to date",
+    waiting="Waiting for officers",interrupted="Sync interrupted",["up-to-date"]="Up to date",
     disabled="Synchronization off",error="Sync error"}
 local transferLabels={preparing="Preparing data",sending="Sending",receiving="Receiving",
     exchanging="Sending and receiving",applying="Applying updates"}
@@ -234,7 +240,7 @@ end
 local function SetProgressBar(bar,status,name,kind,sent,received)
     local progress=status.overall or emptyProgress
     local caption=progress.state=="syncing" and transferLabels[progress.phase] or overallLabels[progress.state]
-        or StableSyncStatus(status) or "Waiting for another officer"
+        or StableSyncStatus(status) or overallLabels.waiting
     local done,total,unit=ReadProgressMeasurement(status)
     local counter
     if total then
@@ -517,11 +523,17 @@ function Sync.Create(parent,api)
     local controller={frame=frame,api=api or Raider.Runtime and Raider.Runtime.replica,rows={},offset=0,tab="sessions",
         StatusChanged=StatusChanged,RefreshSyncControls=RefreshSyncControls,RefreshProgress=RefreshProgress}
     controller.message=Label(frame,"",10,-432,820,32)
+    controller.message:SetJustifyV("MIDDLE")
+    if controller.message.SetWordWrap then controller.message:SetWordWrap(false) end
+    controller.footer=UI.CreateToolbarSurface(frame,true,false)
+    controller.footer:SetFrameLevel(frame:GetFrameLevel())
+    UI.JoinSurfaceEdges(controller.footer,true,false,0,0)
+    UI.SetSurfaceTransparent(controller.footer,true)
     controller.empty=Label(frame,"No entries.",14,-128,800,28)
     controller.count=Label(frame,"",80,-462,48,22)
     controller.count:SetJustifyH("CENTER");controller.count:SetJustifyV("MIDDLE")
-    controller.previous=Button(frame,"<",10,-458,26,function() controller.offset=math.max(0,controller.offset-(controller.visiblePageSize or pageSize));controller:Refresh() end)
-    controller.next=Button(frame,">",42,-458,26,function()
+    controller.previous=PageArrow(frame,"left",10,-458,function() controller.offset=math.max(0,controller.offset-(controller.visiblePageSize or pageSize));controller:Refresh() end)
+    controller.next=PageArrow(frame,"right",42,-458,function()
         if controller.offset+(controller.visiblePageSize or pageSize)<(controller.total or 0) then controller.offset=controller.offset+(controller.visiblePageSize or pageSize);controller:Refresh() end
     end)
     controller.retry=Button(frame,"Retry Sync",10,-36,100,function()
@@ -542,12 +554,15 @@ function Sync.Create(parent,api)
     for _,button in pairs(controller.tabs) do button.bootyCaptionBottomInset=0;button.bootyLabelInsets={22,4};UI.ApplyButtonCaptionBaseline(button) end
     controller.officers=Label(frame,"",360,-36,470,36)
     controller.officers:SetJustifyH("RIGHT");controller.officers:SetJustifyV("MIDDLE")
+    controller.officers:SetTextColor(unpack(UI.Theme.colors.goldText))
+    if controller.officers.SetWordWrap then controller.officers:SetWordWrap(false) end
     controller.officersTooltip=UI.AttachLabelTooltip(frame,controller.officers,"Officer RTT",
-        function() return controller.officersText or "No other officer connected." end,{live=true})
+        function() return controller.officersText or OfficerSummary(0) end,{live=true})
     controller.progress=Label(frame,"Sync progress",14,0,100,22)
     controller.progress:SetJustifyV("MIDDLE")
     controller.progress:SetTextColor(unpack(UI.Theme.colors.goldText))
     controller.progressBar=UI.ProgressBar.Create(frame,410,22,true)
+    UI.ApplyInsetSurface(controller.progressBar,"inset")
     controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progressBar,"Sync progress",
         function() return controller.progressDetail or "" end,{live=true})
     controller.progressTooltip:Hide()
@@ -714,8 +729,8 @@ function Sync.Create(parent,api)
                 pane.host:SetScript("OnLeave",function() GameTooltip:Hide() end)
                 pane.host:SetScript("OnMouseUp",function() UI.HandleItemClick(this) end)
             end
-            conflict.previous=Button(conflict,"<",310,-228,24,function() conflict.remoteIndex=conflict.remoteIndex-1;conflict.selection=nil;ConflictRefresh() end)
-            conflict.next=Button(conflict,">",338,-228,24,function() conflict.remoteIndex=conflict.remoteIndex+1;conflict.selection=nil;ConflictRefresh() end)
+            conflict.previous=PageArrow(conflict,"left",310,-228,function() conflict.remoteIndex=conflict.remoteIndex-1;conflict.selection=nil;ConflictRefresh() end)
+            conflict.next=PageArrow(conflict,"right",338,-228,function() conflict.remoteIndex=conflict.remoteIndex+1;conflict.selection=nil;ConflictRefresh() end)
             conflict.count=Label(conflict,"",370,-231,236,20)
             conflict.progress=Label(conflict,"",12,-264,300,20)
             conflict.message=Label(conflict,"",12,-288,596,32)
@@ -800,8 +815,8 @@ function Sync.Create(parent,api)
             comparison.message=Label(comparison,"",10,-384,820,42)
             comparison.progress=Label(comparison,"",10,-434,400,22)
             comparison.count=Label(comparison,"",80,-358,250,20)
-            comparison.previous=Button(comparison,"<",10,-354,26,function() comparison.offset=math.max(0,comparison.offset-pageSize);CompareRefresh() end)
-            comparison.next=Button(comparison,">",42,-354,26,function()
+            comparison.previous=PageArrow(comparison,"left",10,-354,function() comparison.offset=math.max(0,comparison.offset-pageSize);CompareRefresh() end)
+            comparison.next=PageArrow(comparison,"right",42,-354,function()
                 if comparison.offset+pageSize<(comparison.total or 0) then comparison.offset=comparison.offset+pageSize;CompareRefresh() end
             end)
             comparison.merge=Button(comparison,"Merge raids",670,-430,160,function()
@@ -903,13 +918,11 @@ function Sync.Create(parent,api)
         self:Refresh()
     end
     function controller:RefreshOfficers(status)
-        local details,issues={},{}
+        local details={}
         self.officerCount=0;self.interruptedCount=0
         for _,peer in ipairs(status.peers or {}) do
             if peer.available then self.officerCount=self.officerCount+1 end
             if peer.syncState=="interrupted" then self.interruptedCount=self.interruptedCount+1 end
-            local phase=OfficerPhase(peer)
-            if phase~="Offline" and phase~="Connected" then table.insert(issues,peer.name.." - "..phase) end
             if peer.available and peer.compatible~=false then
                 local mean=peer.rtt and peer.rtt.meanMs
                 local value=type(mean)=="number" and string.format("%.0f ms",mean) or "No RTT sample"
@@ -917,13 +930,8 @@ function Sync.Create(parent,api)
             end
         end
         local summary=OfficerSummary(self.officerCount)
-        if issues[1] then
-            local other=table.getn(issues)-1
-            summary=summary.."  "..issues[1]..(other>0 and ("  +"..other) or "")
-        end
-        self.officerNoticeCount=table.getn(issues)
-        self.officersSummary=summary
-        local text=details[1] and table.concat(details,"\n") or "No other officer connected."
+        if self.officers:GetText()~=summary then self.officers:SetText(summary) end
+        local text=details[1] and table.concat(details,"\n") or summary
         if text~=self.officersText then
             self.officersText=text
             local tooltip=self.officersTooltip
@@ -940,7 +948,7 @@ function Sync.Create(parent,api)
         if retryEnabled~=self.retryEnabled then
             self.retryEnabled=retryEnabled;UI.SetButtonEnabled(self.retry,retryEnabled)
         end
-        for _,widget in ipairs({self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
+        for _,widget in ipairs({self.footer,self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
             self.progressBar}) do SetVisible(widget,not self.private) end
         if self.officersTooltip then SetVisible(self.officersTooltip,not self.private) end
         if self.private then
@@ -1008,7 +1016,10 @@ function Sync.Create(parent,api)
         if self.visiblePageSize<visiblePageSize then return self:Refresh(status,statuses) end
     end
     function frame:LayoutContent(w,h)
-        local progressY=-36
+        local _,_,_,_,dividerTop=self.projectDivider:GetPoint(1)
+        local toolbarTop=dividerTop-self.projectDivider:GetHeight()
+        local progressGap=6
+        local progressY=toolbarTop-progressGap
         local retryX=w-14-controller.retry:GetWidth()
         LayoutPoint(controller.retry,"TOPLEFT",self,"TOPLEFT",retryX,progressY)
         local barLeft,barRight=10,retryX-6
@@ -1033,7 +1044,8 @@ function Sync.Create(parent,api)
         end
         LayoutPoint(controller.progressBar,"TOPLEFT",self,"TOPLEFT",barLeft,progressY)
         LayoutWidth(controller.progressBar,math.max(1,barRight-barLeft))
-        local separatorBottom=-progressY+controller.progressBar:GetHeight()+6
+        local toolbarHeight=controller.progressBar:GetHeight()+progressGap*2
+        local separatorBottom=toolbarHeight-toolbarTop
         local tabsTop=separatorBottom+4
         LayoutPoint(controller.tabs.sessions,"TOPLEFT",self,"TOPLEFT",10,-tabsTop)
         LayoutPoint(controller.tabs.log,"LEFT",controller.tabs.sessions,"RIGHT",6,0)
@@ -1042,30 +1054,10 @@ function Sync.Create(parent,api)
             toolbar:SetFrameLevel(self:GetFrameLevel())
             toolbar.bootyBorderOutsetLeft=0;toolbar.bootyBorderOutsetRight=0
             UI.SetSurfaceHorizontalBorders(toolbar,false,true)
-            toolbar:SetPoint("TOPLEFT",self,"TOPLEFT",4,-30);toolbar:SetPoint("TOPRIGHT",self,"TOPRIGHT",-4,-30)
+            toolbar:SetPoint("TOPLEFT",self,"TOPLEFT",4,toolbarTop);toolbar:SetPoint("TOPRIGHT",self,"TOPRIGHT",-4,toolbarTop)
         end
-        LayoutHeight(controller.toolbar,separatorBottom-30);SetVisible(controller.toolbar,true)
+        LayoutHeight(controller.toolbar,toolbarHeight);SetVisible(controller.toolbar,true)
         local tableY=tabsTop+controller.tabs.sessions:GetHeight()+15
-        local footerInset,footerHeight,pagerGap=10,30,4
-        local officers=controller.officers
-        local officerWidth=math.floor((w-38)*0.55)
-        local summary=controller.officersSummary or ""
-        if controller.layoutOfficerWidth~=officerWidth or controller.layoutOfficerSummary~=summary then
-            LayoutWidth(officers,officerWidth)
-            officers:SetText(summary)
-            if UI.MeasureTextHeight(officers,officerWidth,true)>22 then
-                local noticeCount=controller.officerNoticeCount or 0
-                local count=controller.officerCount or 0
-                local compact=noticeCount>0 and count.." online · "..noticeCount..(noticeCount==1 and " notice" or " notices")
-                    or OfficerSummary(count)
-                officers:SetText(compact)
-            end
-            controller.layoutOfficerWidth=officerWidth;controller.layoutOfficerSummary=summary
-        end
-        LayoutHeight(officers,22)
-        LayoutPoint(officers,"BOTTOMRIGHT",self,"BOTTOMRIGHT",-28,footerInset)
-        LayoutPoint(controller.message,"BOTTOMLEFT",self,"BOTTOMLEFT",10,footerInset)
-        LayoutWidth(controller.message,w-48-officerWidth);LayoutHeight(controller.message,footerHeight)
         local tableMode=controller.tab~="log" and not controller.expanded
         local description=controller.raidStatusDescription
         local widths
@@ -1078,7 +1070,7 @@ function Sync.Create(parent,api)
             tableY=tableY+descriptionHeight+6
             local values={}
             for i,row in ipairs(controller.rows) do values[i]={};for c,cell in ipairs(row.cells) do values[i][c]=cell:GetText() end end
-            widths=Raider.Modules.RaidSession.FitRaidColumns(self,controller,controller.headings,values,w-20,88)
+            widths=Raider.Modules.RaidSession.FitRaidColumns(self,controller,controller.headings,values,w-20,88,5)
         end
         SetVisible(description,tableMode)
         local x=10
@@ -1117,13 +1109,23 @@ function Sync.Create(parent,api)
             rowY=rowY+height+2;maxHeight=math.max(maxHeight,height)
         end
         controller.tableMode=tableMode
+        local pagerGap,footerHeight=4,26
         local pagerTop=lastRowBottom+pagerGap
         if controller.total==0 then pagerTop=tableY+headingSpace+controller.empty:GetHeight()+pagerGap end
         LayoutPoint(controller.count,"TOP",self,"TOP",0,-pagerTop)
         LayoutPoint(controller.previous,"RIGHT",controller.count,"LEFT",-4,0)
         LayoutPoint(controller.next,"LEFT",controller.count,"RIGHT",4,0)
+        local pagerHeight=controller.previous:GetHeight()
+        local footer=controller.footer
+        LayoutPoint(footer,"TOPLEFT",self,"TOPLEFT",4,-pagerTop-pagerHeight-pagerGap)
+        LayoutWidth(footer,w-8);LayoutHeight(footer,footerHeight)
+        local officerWidth=math.floor((w-38)*0.45)
+        LayoutPoint(controller.message,"LEFT",footer,"LEFT",6,0)
+        LayoutPoint(controller.officers,"RIGHT",footer,"RIGHT",-24,0)
+        LayoutWidth(controller.officers,officerWidth);LayoutWidth(controller.message,w-48-officerWidth)
+        LayoutHeight(controller.officers,22);LayoutHeight(controller.message,22)
         local previous=controller.visiblePageSize
-        local reserved=footerInset+footerHeight+pagerGap*2+controller.previous:GetHeight()
+        local reserved=8+footerHeight+pagerGap*2+pagerHeight
         local capacity=math.max(1,math.min(pageSize,math.floor((h-tableY-headingSpace-reserved)/(maxHeight+2))))
         -- A shorter final page cannot change the size used to navigate back to it.
         if previous and controller.pageWidth==w and controller.pageHeight==h and controller.pageTab==controller.tab
@@ -1151,7 +1153,7 @@ function Sync.Create(parent,api)
         if comparison then comparison:Hide() end
         for _,row in ipairs(controller.rows) do row.entry=nil;row.fullText=nil;row.label:SetText("") end
         controller.selected=nil;controller.raidId=nil;controller.raidName=nil;controller.revision=nil;controller.renderedStatus=nil
-        controller.progressDetail=nil;controller.officersText=nil;controller.officersSummary=nil
+        controller.progressDetail=nil;controller.officersText=nil
         controller.progress:Hide();controller.progressBar:Hide();controller.progressTooltip:Hide();controller.raidStatusDescription:Hide()
     end)
     return controller

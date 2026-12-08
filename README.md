@@ -21,7 +21,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Configure rank points and archive days in **Settings → BootyRaider → Addon UI → CSR → Rules**.
 - New raids retain their rules; **Apply current rules to existing CSR** temporarily recalculates history.
 - CSR includes archived and awarded history by default; awarded entries have no expiry countdown.
-- Officer synchronization, session recovery and Raid Log. Open **Sync** for transfer progress, measured speed and the Sync log. Hover over the officer status in the bottom right for each officer's live average round-trip time.
+- Officer synchronization, session recovery and Raid Log. Open **Sync** for transfer progress, measured speed and the Sync log. Use the arrows below the table to page. Hover over the gold officer count for each officer's live average round-trip time.
 - Choose **Stop Sync** to stop sending and receiving on this character and notify connected officers. Use **Start Sync** to resume. **Retry Sync** sits beside this switch and is disabled until a retry is available.
 - Choose **Turbo 1.5×** or **Turbo 2×** to the right of the progress bar. Each officer opts in on their own client. The connection uses the lower chosen limit, and other officers can stay on **Normal**. Hover over the picker to see the agreed rates. Your choice lasts up to five minutes. Choose **Normal** to end it early.
 - After seven unchanged days, completed raids use smaller technical history; saved raids, SR/CSR and officer actions remain available.

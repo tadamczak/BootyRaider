@@ -2032,7 +2032,7 @@ function Replica.Create(options)
     end
     local syncActivityLabels={checking="Checking…",queued="Queued",sending="Sending…",receiving="Receiving…",
         applying="Applying…",transferring="Syncing…",retrying="Retrying…",waiting="Waiting for transfer",paused="Sync paused"}
-    local overallSyncLabels={checking="Checking for changes",syncing="Syncing…",paused="Sync paused",waiting="Waiting for officer",
+    local overallSyncLabels={checking="Checking for changes",syncing="Syncing…",paused="Sync paused",waiting="Waiting for officers",
         interrupted="Sync interrupted",disabled="Sync off",error="Sync error! Send log"}
     local turboOffline={mode=0,state="unavailable",reason="no-peer"}
     function api.GetStatus(id)
@@ -2052,7 +2052,7 @@ function Replica.Create(options)
         local waitingForSource=catchingUp and (not state.transport or transport.availableCount==0) and not transport.paused
         local conflicts=id and table.getn(state.conflictCache and state.conflictCache[Canonical(id)] or publishedConflicts[Canonical(id)] or {}) or 0
         local blocked=id and state.aliasBlocked[Canonical(id)]
-        local message=blocked and "Overlapping raid recordings: CSR is withheld until their identities are resolved." or id and state.waiting[Canonical(id)] or transport.message or "Waiting for another officer."
+        local message=blocked and "Overlapping raid recordings: CSR is withheld until their identities are resolved." or id and state.waiting[Canonical(id)] or transport.message or "Waiting for officers."
         local recordingGap
         if id and options.recorderAvailable and not api.IsSessionDeleted(id) and Record(Canonical(id),"raid:lifecycle")~="ended" then
             local found=false
@@ -2094,7 +2094,7 @@ function Replica.Create(options)
         if transport.hasError or transport.lastError and not transport.interrupted then syncStatus="Sync error! Send log"
         elseif transport.paused then syncStatus="Sync paused"
         elseif transport.availableCount==0 and (transport.connectingCount or 0)>0 then syncStatus="Connecting…"
-        elseif transport.availableCount==0 and transport.enabled and not transport.interrupted then syncStatus="Waiting for officer"
+        elseif transport.availableCount==0 and transport.enabled and not transport.interrupted then syncStatus="Waiting for officers"
         elseif syncActivityLabels[transport.phase] then syncStatus=syncActivityLabels[transport.phase]
         elseif transport.interrupted or waitingForSource then syncStatus="Sync interrupted"
         elseif transport.phase and catchingUp then syncStatus="Waiting for updates"

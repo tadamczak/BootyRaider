@@ -2018,7 +2018,7 @@ function Sync.New(options)
         elseif lastError and self.lastErrorMessage then message=self.lastErrorMessage
         elseif lastError and messages[lastError] then message=messages[lastError]
         elseif lastError then message="Received data was rejected. Review the blocked officer and retry."
-        elseif available==0 then message=connectingCount>0 and "Connecting to another officer." or "Waiting for another officer. Your raid is kept on this character."
+        elseif available==0 then message=connectingCount>0 and "Connecting to another officer." or "Waiting for officers. Your raid is kept on this character."
         elseif phase=="checking" then message="Comparing available raid data."
         elseif phase=="paused" then message="Background synchronization is paused during raid activity."
         elseif phase=="queued" or phase=="waiting" then message="Waiting for the next transfer or officer confirmation."
