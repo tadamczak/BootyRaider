@@ -415,12 +415,15 @@ local function ColoredHistoryLine(line)
 end
 local function ShowItemTooltip(owner, slot, link)
     if not link then return end
-    Raider.UI.ComponentsAPI.AnchorTooltip(owner)
+    local itemId = Raider.Services.ItemReference.Id(link)
+    local anchor = UI.AnchorTooltip
+    if slot or itemId then anchor = UI.AnchorItemTooltip or anchor end
+    anchor(owner)
     local shown = false
     if slot and GameTooltip.SetLootItem then
         shown = pcall(GameTooltip.SetLootItem, GameTooltip, slot)
     end
-    if not shown and not Raider.Services.ItemReference.Id(link) then
+    if not shown and not itemId then
         GameTooltip:SetText(link); shown = true
     end
     if not shown and GameTooltip.SetHyperlink then

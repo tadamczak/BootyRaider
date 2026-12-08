@@ -15,13 +15,15 @@ local function IsTest()
     return Raider.Services.TestRaid and Raider.Services.TestRaid.IsActive()
 end
 function Audit.IsLogRecording(id,db)
+    if type(id)~="string" or id=="" then return false end
     db=db or Raider.Database.Ensure()
-    return type(db.raidLogRecording)=="table" and db.raidLogRecording[id]==true or false
+    local preferences=db.raidLogRecording
+    return type(preferences)~="table" or preferences[id]~=false
 end
 function Audit.StartLogRecording(id)
     if type(id)~="string" or id=="" or string.len(id)>300 then return false,"Select a raid session first." end
     local db=Store()
-    db.raidLogRecording=db.raidLogRecording or {}
+    if type(db.raidLogRecording)~="table" then db.raidLogRecording={} end
     db.raidLogRecording[id]=true
     return true
 end

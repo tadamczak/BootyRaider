@@ -14,14 +14,14 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Editable raid auto-loot presets; default inclusions cover MC cores and BWL Elementium Ore.
 - Rank checkboxes grant extra rights; ordinary MS / OS / eligible Tmog rolls do not require them.
 - Tmog uses equipment slots, including all main-hand, off-hand and ranged items.
-- Soft Reserve import, matching for late arrivals, manual edits and item names without links.
+- Soft Reserve import, matching for late arrivals and manual edits. Use **Add Item** to enter a reserve by name.
 - SR-only roll invitations list players with valid reserves, including explicit loot-rights exceptions.
 - Raid Stats and CSR points from saved, ended raids.
 - CSR can be read outside WoW from existing saved data using the shared Lua calculation.
 - Configure rank points and archive days in **Settings → BootyRaider → Addon UI → CSR → Rules**.
 - New raids retain their rules; **Apply current rules to existing CSR** temporarily recalculates history.
 - CSR includes archived and awarded history by default; awarded entries have no expiry countdown.
-- Officer synchronization, session recovery and Raid Log. Open **Sync** for transfer progress, measured speed and the Sync log. Use the arrows below the table to page. Hover over the gold officer count to see **Connection status** with each officer's live average round-trip time.
+- Officer synchronization, session recovery and Raid Log. Open **Sync** for transfer progress, measured speed and the Sync log. Resize Sync to show more rows. Hover over the gold officer count beside the tabs to see **Connection status** with each officer's live average round-trip time.
 - Choose **Stop Sync** to stop sending and receiving on this character and notify connected officers. Use **Start Sync** to resume. **Retry Sync** sits beside this switch and is disabled until a retry is available.
 - Choose **Turbo 1.5×** or **Turbo 2×** to the right of the progress bar. Each officer opts in on their own client. The connection uses the lower chosen limit, and other officers can stay on **Normal**. Hover over the picker to see the agreed rates. Your choice lasts up to five minutes. Choose **Normal** to end it early.
 - After seven unchanged days, completed raids use smaller technical history; saved raids, SR/CSR and officer actions remain available.
@@ -52,6 +52,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Use **View** beside the shared roster filters to switch between **List** and **Groups**. Class, guild rank and search apply in both views. Groups use 2 × 4 by default. Change the grid in **Settings → BootyRaider → Addon UI → Raid → Layout → Group view**.
 - Find **Session** beside **Loot Master Tools**.
 - New raids record roster changes and loot once the raid group is ready. The header shows **Recording** or **Not Recording**.
+- **Raid Log** records officer actions by default, starting with the creation of a new raid.
 - Use **Session → Resume recording** or **Start Recording** in the warning to refresh the roster and record with your current group.
 - Minimize the recording warning to keep its header, or close it for the current pause.
 - Reloading or rejoining an active raid offers **Resume recording** once the raid group is ready.

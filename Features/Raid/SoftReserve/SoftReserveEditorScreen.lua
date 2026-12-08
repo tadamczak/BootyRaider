@@ -2,9 +2,10 @@ local Raider = BootyRaider
 local UI = Raider.UI.ComponentsAPI
 local SoftReserve = Raider.Modules.SoftReserve
 
-local function Dialog(name, title, page)
+local function Dialog(name, title, page, height)
     local frame = UI.CreateContainer(name, UIParent)
-    frame:SetWidth(640); frame:SetHeight(410); frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    local width, inset, gap = 640, 12, 12
+    frame:SetWidth(width); frame:SetHeight(height); frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     frame:EnableMouse(true); frame:Hide()
     if frame.SetClampedToScreen then frame:SetClampedToScreen(true) end
     UI.Window.ApplyProjectSurface(frame)
@@ -13,11 +14,25 @@ local function Dialog(name, title, page)
     frame.close = UI.CreateWindowButton(frame, nil, "close")
     frame.close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -8)
     frame.close:SetScript("OnClick", function() frame:Hide() end)
-    frame.message = UI.CreateLabel(frame, nil, "OVERLAY", "GameFontHighlightSmall")
-    frame.message:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 12, 42)
-    frame.message:SetWidth(610); frame.message:SetHeight(32); frame.message:SetJustifyH("LEFT")
     frame.save = UI.CreateButton(frame, nil, "Save", 130, 22)
-    frame.save:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -12, 12)
+    frame.save:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, inset)
+    local messageWidth = width - 2*inset - gap - frame.save:GetWidth()
+    frame.message = UI.CreateLabel(frame, nil, "OVERLAY", "GameFontHighlightSmall")
+    frame.message:SetPoint("RIGHT", frame.save, "LEFT", -gap, 0)
+    frame.message:SetWidth(messageWidth)
+    frame.message:SetJustifyH("LEFT"); frame.message:SetJustifyV("MIDDLE")
+    if frame.message.SetWordWrap then frame.message:SetWordWrap(true) end
+    if frame.message.SetNonSpaceWrap then frame.message:SetNonSpaceWrap(true) end
+    function frame:SetMessage(text)
+        self.message:SetText(text or "")
+        local buttonHeight = self.save:GetHeight()
+        local footerHeight = math.ceil(math.max(buttonHeight, UI.MeasureTextHeight(self.message, messageWidth, true)))
+        self.message:SetHeight(footerHeight)
+        local extra = footerHeight - buttonHeight
+        self:SetHeight(height + extra)
+        self.save:ClearAllPoints()
+        self.save:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -inset, inset + extra/2)
+    end
     UI.Window.StyleProjectDialog(frame, "raids")
     if UI.WindowStack then UI.WindowStack.SetOwner(frame, page) end
     return frame
@@ -25,35 +40,44 @@ end
 
 -- Fixed-size row pools with explicit pages avoid hidden overflowing rows and
 -- never allocate new controls while filtering or paging.
-local function PagedList(frame, x, width, render, clicked)
+local function PageArrow(frame, direction)
+    local icon = UI.ClassicAsset("Icons\\chevron_" .. direction .. ".tga")
+    local button = UI.CreateIconButton(frame, nil, icon, 22, 4, UI.Theme.colors.goldIcon)
+    UI.AttachGoldHoverBorder(button, 0.35, 0.35, 0.35, 1)
+    return button
+end
+
+local function PagedList(frame, x, width, top, render, clicked)
+    local pageSize, rowHeight, rowStep = 9, 22, 23
     local list = {offset=0, values={}, rows={}}
-    list.previous = UI.CreateButton(frame, nil, "<", 26, 20)
-    list.previous:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -286)
-    list.next = UI.CreateButton(frame, nil, ">", 26, 20)
-    list.next:SetPoint("LEFT", list.previous, "RIGHT", 8, 0)
+    list.previous = PageArrow(frame, "left")
+    list.previous:SetPoint("TOPLEFT", frame, "TOPLEFT", x, top-(pageSize-1)*rowStep-rowHeight-4)
     list.count = UI.CreateLabel(frame, nil, "OVERLAY", "GameFontHighlightSmall")
-    list.count:SetPoint("LEFT", list.next, "RIGHT", 8, 0)
+    list.count:SetPoint("LEFT", list.previous, "RIGHT", 8, 0)
+    list.next = PageArrow(frame, "right")
+    list.next:SetPoint("LEFT", list.count, "RIGHT", 8, 0)
     function list:Refresh()
-        self.offset = math.max(0, math.min(self.offset, math.max(0, math.floor((table.getn(self.values)-1)/9)*9)))
-        for index = 1, 9 do
+        local total = table.getn(self.values)
+        self.offset = math.max(0, math.min(self.offset, math.floor((total-1)/pageSize)*pageSize))
+        for index = 1, pageSize do
             local row, value = self.rows[index], self.values[self.offset+index]
             row.value, row.valueIndex = value, self.offset+index
             if value then render(row, value); row:Show() else row:Hide() end
         end
-        self.count:SetText(table.getn(self.values) .. " entries")
-        if self.offset == 0 then self.previous:Disable() else self.previous:Enable() end
-        if self.offset+9 >= table.getn(self.values) then self.next:Disable() else self.next:Enable() end
+        self.count:SetText(total .. (total==1 and " entry" or " entries"))
+        UI.SetButtonEnabled(self.previous, self.offset>0)
+        UI.SetButtonEnabled(self.next, self.offset+pageSize<total)
     end
-    for index = 1, 9 do
-        local row = UI.CreateSelectionButton(frame, nil, "", width, 22)
-        row:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -78-(index-1)*23)
+    for index = 1, pageSize do
+        local row = UI.CreateSelectionButton(frame, nil, "", width, rowHeight)
+        row:SetPoint("TOPLEFT", frame, "TOPLEFT", x, top-(index-1)*rowStep)
         UI.SetButtonLabelInsets(row, 6, 6); row.label:SetJustifyH("LEFT")
         row:SetScript("OnClick", function() if this.value then clicked(this.value, this.valueIndex) end end)
         UI.AttachTooltip(row, "Soft Reserve", function() return row.fullText or "" end)
         list.rows[index] = row
     end
-    list.previous:SetScript("OnClick", function() list.offset=math.max(0,list.offset-9); list:Refresh() end)
-    list.next:SetScript("OnClick", function() if list.offset+9<table.getn(list.values) then list.offset=list.offset+9; list:Refresh() end end)
+    list.previous:SetScript("OnClick", function() list.offset=math.max(0,list.offset-pageSize); list:Refresh() end)
+    list.next:SetScript("OnClick", function() if list.offset+pageSize<table.getn(list.values) then list.offset=list.offset+pageSize; list:Refresh() end end)
     return list
 end
 
@@ -62,13 +86,13 @@ local function ItemText(id)
 end
 
 function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
-    local frame = Dialog("BootyRaiderReserveEditor", "Edit Soft Reserves", page)
+    local frame = Dialog("BootyRaiderReserveEditor", "Edit Soft Reserves", page, 366)
     local selected, allItems, originalIds, originalException = {}, {}, {}, false
     frame.search = UI.CreateFramedEditBox(frame, nil, 197)
-    frame.search:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -42); frame.search:SetAutoFocus(false)
+    frame.search:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -62); frame.search:SetAutoFocus(false)
     UI.AttachPlaceholder(frame.search, "Search or type item name...")
     frame.selectedTitle = UI.CreateLabel(frame, nil, "OVERLAY", "GameFontNormalSmall")
-    frame.selectedTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 330, -48)
+    frame.selectedTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 330, -68)
     frame.selectedTitle:SetText("Selected SR (click to remove)")
     local available, chosen
     local itemLoader = UI.CreateTooltip("BootyRaiderReserveItemLoader", frame)
@@ -117,10 +141,10 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         end
         available.offset=0; available:Refresh()
     end
-    available = PagedList(frame, 12, 295, RenderItem, function(id)
+    available = PagedList(frame, 12, 295, -94, RenderItem, function(id)
         selected={id}; chosen.values=selected; chosen:Refresh(); available:Refresh()
     end)
-    chosen = PagedList(frame, 330, 298, RenderItem, function(_, index)
+    chosen = PagedList(frame, 330, 298, -94, RenderItem, function(_, index)
         table.remove(selected,index); chosen:Refresh(); available:Refresh()
     end)
     for _, list in ipairs({available, chosen}) do
@@ -138,19 +162,19 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
             row:SetScript("OnLeave", function() GameTooltip:Hide();if leave then leave() end end)
         end
     end
-    frame.addName = UI.CreateButton(frame, nil, "Add name", 90, 22)
-    frame.addName:SetPoint("TOPLEFT", frame, "TOPLEFT", 217, -42)
+    frame.addName = UI.CreateButton(frame, nil, "Add Item", 90, 22)
+    frame.addName:SetPoint("TOPLEFT", frame, "TOPLEFT", 217, -62)
     frame.addName:SetScript("OnClick", function()
         local name = Raider.Services.ItemReference.NormalizeName(frame.search:GetText())
-        if not name then frame.message:SetText("Enter an item name (up to 120 characters)."); return end
+        if not name then frame:SetMessage("Enter an item name (up to 120 characters)."); return end
         selected={name}; chosen.values=selected; chosen:Refresh(); available:Refresh()
-        frame.message:SetText("Added by name: " .. name)
+        frame:SetMessage("Added by name: " .. name)
     end)
     frame.available, frame.chosen = available, chosen
     frame.search:SetScript("OnTextChanged", Filter)
     frame.exception = UI.CreateCheckButton(nil, frame, "UICheckButtonTemplate")
     frame.exception:SetWidth(22); frame.exception:SetHeight(22)
-    frame.exception:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -314)
+    frame.exception:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -34)
     frame.exceptionLabel = UI.CreateLabel(frame, nil, "OVERLAY", "GameFontHighlightSmall")
     frame.exceptionLabel:SetPoint("LEFT", frame.exception, "RIGHT", 4, 0)
     frame.exceptionLabel:SetText("Allow to SR without loot rights")
@@ -164,14 +188,14 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         local audit=Raider.Services.RaidAudit
         if audit and audit.CheckEditBase then
             local current,reason=audit.CheckEditBase(frame.editBase)
-            if not current then frame.message:SetText(reason);return end
+            if not current then frame:SetMessage(reason);return end
         end
-        if getAttendance() ~= frame.attendance then frame.message:SetText("The session roster changed. Reopen the editor."); return end
+        if getAttendance() ~= frame.attendance then frame:SetMessage("The session roster changed. Reopen the editor."); return end
         local member=CurrentMember()
-        if not member then frame.message:SetText("This player is no longer in the session. Reopen the editor.");return end
+        if not member then frame:SetMessage("This player is no longer in the session. Reopen the editor.");return end
         local hasRights=Raider.Services.Raid.HasSoftReserveRights(member)
         local allowed = not hasRights and frame.exception:GetChecked() and true or false
-        if allowed and table.getn(selected)==0 then frame.message:SetText("Select an SR before enabling an exception."); return end
+        if allowed and table.getn(selected)==0 then frame:SetMessage("Select an SR before enabling an exception."); return end
         if not hasRights and not allowed and table.getn(selected)>0 and not confirmed then
             if not frame.confirm then
                 frame.confirm=UI.Window.CreateProjectConfirmation("BootyRaiderReserveRightsConfirm","No SR loot rights","Save anyway","raids")
@@ -192,7 +216,7 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         for index, id in ipairs(selected) do if id ~= originalIds[index] then changed = true end end
         if changed or allowed ~= originalException then
             local ok, failure = Raider.Services.RaidRes.SetMemberReservations(frame.attendance,frame.memberName,selected,allowed)
-            if not ok then frame.message:SetText(failure); return end
+            if not ok then frame:SetMessage(failure); return end
         end
         frame:Hide(); refresh()
     end
@@ -212,8 +236,11 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         local hasRights=Raider.Services.Raid.HasSoftReserveRights(member)
         UI.SetButtonEnabled(self.exception,not hasRights)
         self.exceptionLabel:SetAlpha(hasRights and 0.45 or 1)
-        self.exception:SetChecked(not hasRights and originalException); self.message:SetText(failure and "No catalogue for this raid. Type the item name and click Add name." or "Choose one item, or type its name and click Add name. A new choice replaces the previous SR.")
-        if table.getn(originalIds)>1 then self.message:SetText("This editor saves one SR. Choose the item to keep; Cancel by closing this window to keep the imported reservations.") end
+        self.exception:SetChecked(not hasRights and originalException)
+        local notice = failure and "No catalogue for this raid. Type the item name and click Add Item."
+            or "Choose one item, or type its name and click Add Item. A new choice replaces the previous SR."
+        if table.getn(originalIds)>1 then notice="This editor saves one SR. Choose the item to keep or close this window to keep the imported reservations." end
+        self:SetMessage(notice)
         chosen.values=selected; chosen.offset=0; chosen:Refresh(); self.search:SetText(""); Filter(); self:Show()
         if selected[1] then
             for index,id in ipairs(available.values) do if id==selected[1] then available.offset=math.floor((index-1)/9)*9;break end end
@@ -230,12 +257,12 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
 end
 
 function SoftReserve.CreateReserveReview(page, getAttendance, refresh)
-    local frame=Dialog("BootyRaiderReserveReview", "Reapply custom SR changes", page)
+    local frame=Dialog("BootyRaiderReserveReview", "Reapply custom SR changes", page, 410)
     frame.help=UI.CreateLabel(frame,nil,"OVERLAY","GameFontHighlightSmall")
     frame.help:SetPoint("TOPLEFT",frame,"TOPLEFT",12,-45)
     frame.help:SetText("Select changes to apply to the new import. Unchecked changes will be discarded.")
     frame.selected={}
-    frame.list=PagedList(frame,12,616,function(row,change)
+    frame.list=PagedList(frame,12,616,-78,function(row,change)
         local detail
         if change.kind=="exception" then detail=change.allowed and "Allow SR exception" or "Remove SR exception"
         elseif change.optOut then detail="No Soft Reserve"
@@ -252,7 +279,7 @@ function SoftReserve.CreateReserveReview(page, getAttendance, refresh)
         local attendance=getAttendance()
         if not frame.attendance or not attendance or attendance~=frame.attendance and
             (not frame.raidId or attendance.syncRaidId~=frame.raidId) then
-            frame.message:SetText("The raid session changed. Reopen Import SR.");return
+            frame:SetMessage("The raid session changed. Reopen Import SR.");return
         end
         local audit=Raider.Services.RaidAudit
         if frame.editBase then
@@ -265,12 +292,12 @@ function SoftReserve.CreateReserveReview(page, getAttendance, refresh)
             end
             for _,key in ipairs(baseline.keys) do baseline.heads[key]=frame.editBase.heads[key] end
             if not audit.CheckEditBase(baseline) then
-                frame.message:SetText("SR data changed. Your selections are kept.\nReopen Import SR to review the latest changes.");return
+                frame:SetMessage("SR data changed. Your selections are kept.\nReopen Import SR to review the latest changes.");return
             end
         end
         local importInfo=attendance.softReserveImport
         if not importInfo or not Raider.Services.RaidJournal.Equal(frame.importValue,audit.ImportValue(importInfo)) then
-            frame.message:SetText("The import changed. Reopen Import SR to review the latest changes.");return
+            frame:SetMessage("The import changed. Reopen Import SR to review the latest changes.");return
         end
         if frame.editBase then
             -- A remote operation can arrive before Open, while its projection
@@ -288,10 +315,10 @@ function SoftReserve.CreateReserveReview(page, getAttendance, refresh)
                     end
                 end
             end
-            if not ready then frame.message:SetText("New SR updates are loading. Try Apply selected again.");return end
+            if not ready then frame:SetMessage("New SR updates are loading. Try Apply selected again.");return end
         end
         local ok,failure=Raider.Services.RaidRes.ReapplyCustomChanges(attendance,importInfo,frame.selected)
-        if not ok then frame.message:SetText(failure); return end
+        if not ok then frame:SetMessage(failure); return end
         frame:Hide(); refresh()
     end)
     function frame:Open()
@@ -305,7 +332,7 @@ function SoftReserve.CreateReserveReview(page, getAttendance, refresh)
         self.editBase=audit.CaptureEditBase(self.attendance,keys)
         self.importValue=audit.ImportValue(self.importInfo)
         self.selected={}; self.list.values=self.importValue.review; self.list.offset=0; self.list:Refresh()
-        self.message:SetText("Closing this window keeps the review pending. Reopen it from Import SR.")
+        self:SetMessage("Closing this window keeps the review pending. Reopen it from Import SR.")
         if UI.WindowStack then UI.WindowStack.WithOwner(page, function() self:Show() end) else self:Show() end
         return true
     end

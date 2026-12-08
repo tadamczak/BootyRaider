@@ -1,7 +1,9 @@
 local Raider = BootyRaider
 local UI = Raider.UI.ComponentsAPI
 local Sync = Raider.Modules.RaidSync
-local pageSize, serial = 8, 0
+local comparisonPageSize, serial = 8, 0
+local minimumRowHeight, rowGap = 26, 2
+local raidPageLimit = 50 -- RaidReplicaService accepts up to 50 records per read.
 
 local function Label(parent,text,x,y,width,height)
     local label=UI.CreateLabel(parent,nil,"OVERLAY","GameFontHighlightSmall")
@@ -331,7 +333,13 @@ local function RecordName(record)
     return names[key] or "Raid record: "..key
 end
 local function Message(controller,text)
-    controller.message:SetText(tostring(text or ""))
+    local value=tostring(text or "")
+    if controller.message:GetText()==value then return end
+    controller.message:SetText(value)
+    if controller.messageTooltip and not controller.private then
+        SetVisible(controller.messageTooltip,value~="")
+        if controller.messageTooltip.RefreshTooltip then controller.messageTooltip:RefreshTooltip() end
+    end
 end
 local function StatusChanged(self,status)
     local previous=self.renderedStatus
@@ -525,9 +533,9 @@ function Sync.Create(parent,api)
     controller.message=Label(frame,"",10,-432,820,32)
     controller.message:SetJustifyV("MIDDLE")
     if controller.message.SetWordWrap then controller.message:SetWordWrap(false) end
-    controller.footer=UI.CreateToolbarSurface(frame,true,false)
-    controller.footer:SetFrameLevel(frame:GetFrameLevel())
-    UI.JoinSurfaceEdges(controller.footer,true,false,0,0)
+    controller.messageTooltip=UI.AttachLabelTooltip(frame,controller.message,"Raid synchronization",
+        function() return controller.message:GetText() end,{live=true})
+    controller.messageTooltip:Hide()
     controller.toolbarDivider=UI.CreateToolbarSurface(frame,true,false)
     controller.toolbarDivider:SetFrameLevel(frame:GetFrameLevel())
     UI.JoinSurfaceEdges(controller.toolbarDivider,true,false,0,0)
@@ -535,9 +543,12 @@ function Sync.Create(parent,api)
     controller.empty=Label(frame,"No entries.",14,-128,800,28)
     controller.count=Label(frame,"",80,-462,48,22)
     controller.count:SetJustifyH("CENTER");controller.count:SetJustifyV("MIDDLE")
-    controller.previous=PageArrow(frame,"left",10,-458,function() controller.offset=math.max(0,controller.offset-(controller.visiblePageSize or pageSize));controller:Refresh() end)
+    controller.previous=PageArrow(frame,"left",10,-458,function()
+        if controller.offset>0 then controller.offset=math.max(0,controller.offset-controller.visiblePageSize);controller:Refresh() end
+    end)
     controller.next=PageArrow(frame,"right",42,-458,function()
-        if controller.offset+(controller.visiblePageSize or pageSize)<(controller.total or 0) then controller.offset=controller.offset+(controller.visiblePageSize or pageSize);controller:Refresh() end
+        local nextOffset=controller.offset+controller.visiblePageSize
+        if nextOffset<controller.total then controller.offset=nextOffset;controller:Refresh() end
     end)
     controller.retry=Button(frame,"Retry Sync",10,-36,100,function()
         if not controller.retryEnabled or controller.api.IsSyncEnabled and not controller.api.IsSyncEnabled() then return end
@@ -651,14 +662,15 @@ function Sync.Create(parent,api)
         elseif kind=="compare" then controller.selected=entry;controller:ShowCompare(entry.id) end
         controller:Refresh()
     end
-    for index=1,pageSize do
+    local function CreateRow(index)
         local row=UI.CreateControl(nil,frame)
-        row:SetPoint("TOPLEFT",frame,"TOPLEFT",10,-130-(index-1)*32);row:SetWidth(820);row:SetHeight(30)
         row.label=Label(row,"",6,-7,260,20);row.typeLabel=Label(row,"",280,-7,190,20);row.stateLabel=Label(row,"",480,-7,120,20);row.actions={}
         row.number=Label(row,"",0,-7,28,20);row.lifecycle=Label(row,"",0,-7,72,20);row.syncState=Label(row,"",0,-7,160,20)
         row.cells={row.number,row.label,row.typeLabel,row.lifecycle,row.syncState,row.stateLabel}
-        if row.typeLabel.SetWordWrap then row.typeLabel:SetWordWrap(false);row.stateLabel:SetWordWrap(false) end
-        if row.label.SetWordWrap then row.label:SetWordWrap(false) end
+        for _,cell in ipairs(row.cells) do
+            cell:SetJustifyV("MIDDLE");cell:SetHeight(0)
+            if cell.SetWordWrap then cell:SetWordWrap(true) end
+        end
         for actionIndex,spec in ipairs({{"stop","refresh","Stop Sync on this character"},{"join","start","Join active raid"},{"reopen","refresh","Reopen and join raid"},{"conflicts","warning","Review conflicting changes"},{"compare","raids","Compare with the open raid"},{"resolve","fix","Resolve this conflict"}}) do
             local kind=spec[1];local button=Button(row,"",600+(actionIndex-1)*32,-3,26,function() RowAction(row,kind) end)
             UI.SetClassicButtonIcon(button,spec[2],14,6,0);UI.AttachTooltip(button,spec[3],spec[3]);row.actions[kind]=button
@@ -780,11 +792,11 @@ function Sync.Create(parent,api)
     end
     local function CompareRefresh()
         if not comparison or not comparison:IsShown() then return end
-        local data,reason=controller.api.CompareRaids(controller.raidId,comparison.sourceId,comparison.offset,pageSize)
+        local data,reason=controller.api.CompareRaids(controller.raidId,comparison.sourceId,comparison.offset,comparisonPageSize)
         if not data then Message(comparison,reason or "These raids cannot be merged.");UI.SetButtonEnabled(comparison.merge,false);return end
         if not comparison.token then comparison.token=Copy(data.token) end
         comparison.total=data.total
-        local maximum=math.max(0,math.floor(math.max(0,data.total-1)/pageSize)*pageSize)
+        local maximum=math.max(0,math.floor(math.max(0,data.total-1)/comparisonPageSize)*comparisonPageSize)
         if comparison.offset>maximum then comparison.offset=maximum;return CompareRefresh() end
         for index,row in ipairs(comparison.rows) do
             local entry=data.rows[index];row.entry=entry
@@ -801,9 +813,9 @@ function Sync.Create(parent,api)
         end
         comparison.empty:SetText("No conflicting values. Merge preserves both histories and their original authors.")
         if data.total==0 then comparison.empty:Show() else comparison.empty:Hide() end
-        comparison.count:SetText(data.total==0 and "No differences" or "Differences "..(comparison.offset+1).."–"..math.min(comparison.offset+pageSize,data.total).." of "..data.total)
+        comparison.count:SetText(data.total==0 and "No differences" or "Differences "..(comparison.offset+1).."–"..math.min(comparison.offset+comparisonPageSize,data.total).." of "..data.total)
         UI.SetButtonEnabled(comparison.previous,comparison.offset>0)
-        UI.SetButtonEnabled(comparison.next,comparison.offset+pageSize<data.total)
+        UI.SetButtonEnabled(comparison.next,comparison.offset+comparisonPageSize<data.total)
         CompareProgress()
     end
     function controller:ShowCompare(sourceId)
@@ -818,16 +830,16 @@ function Sync.Create(parent,api)
             comparison.message=Label(comparison,"",10,-384,820,42)
             comparison.progress=Label(comparison,"",10,-434,400,22)
             comparison.count=Label(comparison,"",80,-358,250,20)
-            comparison.previous=PageArrow(comparison,"left",10,-354,function() comparison.offset=math.max(0,comparison.offset-pageSize);CompareRefresh() end)
+            comparison.previous=PageArrow(comparison,"left",10,-354,function() comparison.offset=math.max(0,comparison.offset-comparisonPageSize);CompareRefresh() end)
             comparison.next=PageArrow(comparison,"right",42,-354,function()
-                if comparison.offset+pageSize<(comparison.total or 0) then comparison.offset=comparison.offset+pageSize;CompareRefresh() end
+                if comparison.offset+comparisonPageSize<(comparison.total or 0) then comparison.offset=comparison.offset+comparisonPageSize;CompareRefresh() end
             end)
             comparison.merge=Button(comparison,"Merge raids",670,-430,160,function()
                 local ok,reason=controller.api.MergeRaids(controller.raidId,comparison.sourceId,{token=comparison.token,choices=comparison.choices})
                 if not ok then Message(comparison,reason or "The raids changed. Reopen the comparison before merging.");return end
                 comparison:Hide();controller.selected=nil;Message(controller,"Raids merged. Original actions remain in Raid Log.");controller:Refresh()
             end)
-            for index=1,pageSize do
+            for index=1,comparisonPageSize do
                 local row=UI.CreateControl(nil,comparison)
                 row:SetPoint("TOPLEFT",comparison,"TOPLEFT",10,-100-(index-1)*34)
                 row:SetWidth(820);row:SetHeight(32)
@@ -951,16 +963,15 @@ function Sync.Create(parent,api)
         if retryEnabled~=self.retryEnabled then
             self.retryEnabled=retryEnabled;UI.SetButtonEnabled(self.retry,retryEnabled)
         end
-        for _,widget in ipairs({self.footer,self.toolbarDivider,self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
+        for _,widget in ipairs({self.toolbarDivider,self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
             self.progressBar}) do SetVisible(widget,not self.private) end
         if self.officersTooltip then SetVisible(self.officersTooltip,not self.private) end
         if self.private then
             self.officersText=nil;self.renderedStatus=nil
-            for _,widget in ipairs({self.message,self.empty,self.selection,self.inspect,self.recover,self.raidStatusDescription,
+            for _,widget in ipairs({self.message,self.messageTooltip,self.empty,self.selection,self.inspect,self.recover,self.raidStatusDescription,
                 self.progress,self.progressTooltip}) do SetVisible(widget,false) end
             for _,row in ipairs(self.rows) do SetVisible(row,false) end
             for _,heading in ipairs(self.headings) do SetVisible(heading,false) end
-            if self.toolbar then SetVisible(self.toolbar,false) end
             frame:LayoutContent(frame:GetWidth(),frame:GetHeight())
             LayoutPoint(self.startSync,"CENTER",frame,"CENTER",0,0);SetVisible(self.startSync,true)
             self.refreshing=false;return
@@ -972,7 +983,7 @@ function Sync.Create(parent,api)
         self:RefreshOfficers(status)
         self:RefreshProgress(status)
         frame:LayoutContent(frame:GetWidth(),frame:GetHeight())
-        local visiblePageSize=self.visiblePageSize or pageSize
+        local visiblePageSize=self.visiblePageSize
         self.offset=math.floor(self.offset/visiblePageSize)*visiblePageSize
         local all,total={},0
         if self.tab=="log" then
@@ -991,6 +1002,8 @@ function Sync.Create(parent,api)
         local maximum=math.max(0,math.floor(math.max(0,total-1)/visiblePageSize)*visiblePageSize)
         if self.offset>maximum then self.offset=maximum;return self:Refresh(status,statuses) end
         SetVisible(self.inspect,self.expanded and self.tab~="log")
+        self.pageRowCount=table.getn(all)
+        for index=table.getn(self.rows)+1,table.getn(all) do CreateRow(index) end
         for index,row in ipairs(self.rows) do
             local entry=all[index];row.entry=entry
             row.fullText=entry and (entry.name..(not entry.log and not entry.conflict and ("  |  "..tostring(entry.raidType).."  |  "..(entry.state=="ended" and "Ended" or "Active").."  |  "..tostring(entry.conflicts or 0).." conflicts") or "")) or ""
@@ -1017,8 +1030,10 @@ function Sync.Create(parent,api)
         self:UpdateSelection();frame:LayoutContent(frame:GetWidth(),frame:GetHeight());self.refreshing=false
         self.renderedStatus=status
         if self.visiblePageSize<visiblePageSize then return self:Refresh(status,statuses) end
+        self.pageCapacitySettled=true
     end
     function frame:LayoutContent(w,h)
+        if not self:IsShown() then return end
         local _,_,_,_,dividerTop=self.projectDivider:GetPoint(1)
         local dividerHeight=self.projectDivider:GetHeight()
         local progressGap=6
@@ -1042,7 +1057,8 @@ function Sync.Create(parent,api)
         SetVisible(controller.progress,showCaption)
         if controller.turboMode then
             local modeX=barRight-controller.turboMode:GetWidth()
-            LayoutPoint(controller.turboMode,"TOPLEFT",self,"TOPLEFT",modeX,progressY+1)
+            LayoutPoint(controller.turboMode,"TOPLEFT",self,"TOPLEFT",modeX,progressY)
+            LayoutHeight(controller.turboMode,controller.retry:GetHeight())
             barRight=modeX-8
         end
         LayoutPoint(controller.progressBar,"TOPLEFT",self,"TOPLEFT",barLeft,progressY)
@@ -1055,7 +1071,19 @@ function Sync.Create(parent,api)
         local tabsTop=-separatorY+dividerHeight+progressGap
         LayoutPoint(controller.tabs.sessions,"TOPLEFT",self,"TOPLEFT",10,-tabsTop)
         LayoutPoint(controller.tabs.log,"LEFT",controller.tabs.sessions,"RIGHT",6,0)
-        local tableY=tabsTop+controller.tabs.sessions:GetHeight()+15
+        LayoutPoint(controller.inspect,"LEFT",controller.tabs.log,"RIGHT",6,0)
+        local tabsHeight=controller.tabs.sessions:GetHeight()
+        local navWidth=10+controller.tabs.sessions:GetWidth()+6+controller.tabs.log:GetWidth()
+        if controller.inspect:IsShown() then navWidth=navWidth+6+controller.inspect:GetWidth() end
+        LayoutPoint(controller.officers,"TOPRIGHT",self,"TOPRIGHT",-14,-tabsTop)
+        LayoutWidth(controller.officers,w-navWidth-24)
+        LayoutHeight(controller.officers,tabsHeight)
+        local tableY=tabsTop+tabsHeight+15
+        local previous=controller.visiblePageSize
+        local sameLayout=previous and controller.pageWidth==w and controller.pageHeight==h
+            and controller.pageTab==controller.tab and controller.pageExpanded==controller.expanded
+        if not sameLayout then controller.pageCapacitySettled=nil end
+        local settled=controller.pageCapacitySettled
         local tableMode=controller.tab~="log" and not controller.expanded
         local description=controller.raidStatusDescription
         local widths
@@ -1067,77 +1095,104 @@ function Sync.Create(parent,api)
             LayoutHeight(description,descriptionHeight)
             tableY=tableY+descriptionHeight+6
             local values={}
-            for i,row in ipairs(controller.rows) do values[i]={};for c,cell in ipairs(row.cells) do values[i][c]=cell:GetText() end end
+            for _,row in ipairs(controller.rows) do
+                if row:IsShown() then
+                    local cells={}
+                    for c,cell in ipairs(row.cells) do cells[c]=cell:GetText() end
+                    table.insert(values,cells)
+                end
+            end
             widths=Raider.Modules.RaidSession.FitRaidColumns(self,controller,controller.headings,values,w-20,88,5)
+            for c,heading in ipairs(controller.headings) do
+                headingHeight=math.max(headingHeight,UI.MeasureTextHeight(heading,widths[c]-6,true))
+            end
+            if settled then
+                -- A later page may fit its values into different column widths,
+                -- provided its headings still leave the same height for rows.
+                if headingHeight>controller.pageHeadingHeight then widths=controller.pageColumnWidths end
+                headingHeight=controller.pageHeadingHeight
+            else
+                controller.pageHeadingHeight,controller.pageColumnWidths=headingHeight,widths
+            end
         end
         SetVisible(description,tableMode)
         local x=10
         for c,heading in ipairs(controller.headings) do
             if tableMode then
                 LayoutPoint(heading,"TOPLEFT",self,"TOPLEFT",x,-tableY);LayoutWidth(heading,widths[c]-6);x=x+widths[c]
-                headingHeight=math.max(headingHeight,UI.MeasureTextHeight(heading,widths[c]-6,true))
             end
             SetVisible(heading,tableMode)
         end
         if tableMode then for _,heading in ipairs(controller.headings) do LayoutHeight(heading,headingHeight) end end
         local headingSpace=tableMode and headingHeight+6 or 0
-        local rowY=tableY+headingSpace;local maxHeight,lastRowBottom=26,rowY
-        for index,row in ipairs(controller.rows) do
-            local height=26;local cellX=4
-            LayoutPoint(row,"TOPLEFT",self,"TOPLEFT",10,-rowY);LayoutWidth(row,w-20)
-            for c,cell in ipairs(row.cells) do
-                if tableMode then
-                    LayoutPoint(cell,"LEFT",row,"LEFT",cellX,0);LayoutWidth(cell,math.max(1,widths[c]-6));SetVisible(cell,true)
-                    if not controller.tableMode then cell:SetJustifyV("MIDDLE");LayoutHeight(cell,0);if cell.SetWordWrap then cell:SetWordWrap(true) end end
-                    height=math.max(height,UI.MeasureTextHeight(cell,widths[c]-6,true)+10);cellX=cellX+widths[c]
-                elseif cell~=row.label then SetVisible(cell,false) end
-            end
-            if not tableMode then
-                local actionWidth=0;for _,button in pairs(row.actions) do if button:IsShown() then actionWidth=actionWidth+28 end end
-                LayoutPoint(row.label,"LEFT",row,"LEFT",4,0);LayoutWidth(row.label,w-28-actionWidth)
-                if controller.tableMode~=false then
-                    row.label:SetJustifyV("MIDDLE");LayoutHeight(row.label,0)
-                    if row.label.SetWordWrap then row.label:SetWordWrap(true) end
+        local pagerGap,pagerHeight=4,controller.previous:GetHeight()
+        local rowBottomLimit=h-8-pagerHeight-pagerGap
+        local rowY=tableY+headingSpace
+        local longestRow=math.max(minimumRowHeight,rowBottomLimit-rowY)
+        local remaining=controller.pageRowCount or 0
+        local lastRowBottom,measuredRows,fit=rowY,0,0
+        for _,row in ipairs(controller.rows) do
+            if row:IsShown() then
+                local height,cellX=minimumRowHeight,4
+                LayoutPoint(row,"TOPLEFT",self,"TOPLEFT",10,-rowY);LayoutWidth(row,w-20)
+                for c,cell in ipairs(row.cells) do
+                    if tableMode then
+                        LayoutPoint(cell,"LEFT",row,"LEFT",cellX,0);LayoutWidth(cell,math.max(1,widths[c]-6));SetVisible(cell,true)
+                        height=math.max(height,UI.MeasureTextHeight(cell,widths[c]-6,true)+10);cellX=cellX+widths[c]
+                    elseif cell~=row.label then SetVisible(cell,false) end
                 end
-                height=math.max(26,UI.MeasureTextHeight(row.label,w-28-actionWidth,true)+10);cellX=w-24-actionWidth
+                if not tableMode then
+                    local actionWidth=0
+                    for _,button in pairs(row.actions) do if button:IsShown() then actionWidth=actionWidth+28 end end
+                    LayoutPoint(row.label,"LEFT",row,"LEFT",4,0);LayoutWidth(row.label,w-28-actionWidth)
+                    height=math.max(height,UI.MeasureTextHeight(row.label,w-28-actionWidth,true)+10);cellX=w-24-actionWidth
+                end
+                for _,key in ipairs({"stop","join","reopen","conflicts","compare","resolve"}) do
+                    local button=row.actions[key]
+                    if button:IsShown() then LayoutPoint(button,"LEFT",row,"LEFT",cellX,0);cellX=cellX+28 end
+                end
+                remaining=remaining-1
+                -- Once measured, the page size defines stable offsets. Reserve one
+                -- short row for each of the remaining entries before wrapping a
+                -- long entry. Its hover tooltip still shows the complete text.
+                local rowLimit=settled and math.max(minimumRowHeight,rowBottomLimit-rowY-remaining*(minimumRowHeight+rowGap)) or longestRow
+                height=math.min(height,rowLimit)
+                LayoutHeight(row,height)
+                for _,cell in ipairs(row.cells) do
+                    if cell:IsShown() then LayoutHeight(cell,height-10) end
+                end
+                lastRowBottom=rowY+height
+                if lastRowBottom<=rowBottomLimit then fit=fit+1 end
+                measuredRows=measuredRows+1
+                rowY=lastRowBottom+rowGap
             end
-            for _,key in ipairs({"stop","join","reopen","conflicts","compare","resolve"}) do local button=row.actions[key];if button:IsShown() then LayoutPoint(button,"LEFT",row,"LEFT",cellX,0);cellX=cellX+28 end end
-            LayoutHeight(row,height)
-            if row:IsShown() then lastRowBottom=rowY+height end
-            rowY=rowY+height+2;maxHeight=math.max(maxHeight,height)
         end
-        controller.tableMode=tableMode
-        local pagerGap,footerHeight=4,26
         local pagerTop=lastRowBottom+pagerGap
         if controller.total==0 then pagerTop=tableY+headingSpace+controller.empty:GetHeight()+pagerGap end
         LayoutPoint(controller.count,"TOP",self,"TOP",0,-pagerTop)
         LayoutPoint(controller.previous,"RIGHT",controller.count,"LEFT",-4,0)
         LayoutPoint(controller.next,"LEFT",controller.count,"RIGHT",4,0)
-        local pagerHeight=controller.previous:GetHeight()
-        local footer=controller.footer
-        LayoutPoint(footer,"TOPLEFT",self,"TOPLEFT",4,-pagerTop-pagerHeight-pagerGap)
-        LayoutWidth(footer,w-8);LayoutHeight(footer,footerHeight)
-        local officerWidth=math.floor((w-38)*0.45)
-        LayoutPoint(controller.message,"LEFT",footer,"LEFT",6,0)
-        LayoutPoint(controller.officers,"RIGHT",footer,"RIGHT",-24,0)
-        LayoutWidth(controller.officers,officerWidth);LayoutWidth(controller.message,w-48-officerWidth)
-        LayoutHeight(controller.officers,22);LayoutHeight(controller.message,22)
-        local previous=controller.visiblePageSize
-        local reserved=8+footerHeight+pagerGap*2+pagerHeight
-        local capacity=math.max(1,math.min(pageSize,math.floor((h-tableY-headingSpace-reserved)/(maxHeight+2))))
-        -- A shorter final page cannot change the size used to navigate back to it.
-        if previous and controller.pageWidth==w and controller.pageHeight==h and controller.pageTab==controller.tab
-            and controller.pageExpanded==controller.expanded then capacity=math.min(capacity,previous) end
+        LayoutPoint(controller.message,"TOPLEFT",self,"TOPLEFT",10,-pagerTop)
+        LayoutWidth(controller.message,math.floor(w/2)-66)
+        LayoutHeight(controller.message,pagerHeight)
+        SetVisible(controller.messageTooltip,controller.message:GetText()~="")
+        if fit==measuredRows then
+            fit=fit+math.max(0,math.floor((rowBottomLimit-rowY+rowGap)/(minimumRowHeight+rowGap)))
+        end
+        local capacity=settled and previous or math.max(1,math.min(raidPageLimit,fit))
+        if sameLayout then capacity=math.min(capacity,previous) end
         controller.visiblePageSize=capacity
         controller.pageWidth,controller.pageHeight,controller.pageTab,controller.pageExpanded=w,h,controller.tab,controller.expanded
         LayoutPoint(controller.empty,"TOPLEFT",self,"TOPLEFT",14,-tableY-headingSpace);LayoutWidth(controller.empty,w-28)
-        if previous~=controller.visiblePageSize and not controller.refreshing and controller:IsVisible() then controller:Refresh() end
+        if not controller.refreshing and controller:IsVisible() then
+            if previous~=capacity then controller:Refresh() else controller.pageCapacitySettled=true end
+        end
     end
     function controller:Open(raidId,tab)
         if conflict then conflict:Hide() end
         if comparison then comparison:Hide() end
         self.raidId=raidId;self.conflictTotal=nil;self.raidName=nil;self.offset=0;self.selected=nil;self.tab=tab=="log" and "log" or "sessions";self.expanded=nil
-        self.visiblePageSize=nil
+        self.visiblePageSize=nil;self.pageCapacitySettled=nil;self.pageRowCount=nil
         Message(self,"");frame:Show();self:Refresh()
         if tab=="conflicts" then self:ShowNextConflict() end
         if UI.WindowStack then UI.WindowStack.Raise(frame,parent) end
@@ -1149,10 +1204,15 @@ function Sync.Create(parent,api)
         if controller.reopenDialog then controller.reopenDialog:Hide() end
         if conflict then conflict:Hide() end
         if comparison then comparison:Hide() end
-        for _,row in ipairs(controller.rows) do row.entry=nil;row.fullText=nil;row.label:SetText("") end
+        for _,row in ipairs(controller.rows) do
+            row.entry=nil;row.fullText=nil
+            for _,cell in ipairs(row.cells) do cell:SetText("") end
+            SetVisible(row,false)
+        end
         controller.selected=nil;controller.raidId=nil;controller.raidName=nil;controller.revision=nil;controller.renderedStatus=nil
         controller.progressDetail=nil;controller.officersText=nil
         controller.progress:Hide();controller.progressBar:Hide();controller.progressTooltip:Hide();controller.raidStatusDescription:Hide()
+        controller.messageTooltip:Hide()
     end)
     return controller
 end

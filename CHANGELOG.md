@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.11 — 2026-12-08
+
+- Rearrange the Soft Reserves editor and rename its item action to Add Item.
+- Record Raid Log by default and use the shared item comparison tooltip in Loot Master Mode.
+- Let Sync tables use the available window height and move the officer count beside the tabs.
+
 ## 2.1.0-dev.10 — 2026-12-08
 
 - Keep roster filters available in Groups and fit the default group grid below the filter bar.
