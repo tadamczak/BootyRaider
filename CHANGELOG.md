@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.4 — 2026-12-08
+
+- Show raid transfer speed and place the officer status with live average RTT in the Sync footer.
+- Explain stalled transfers and notify connected officers when someone turns Sync off.
+- Let a late officer consent complete an outstanding Turbo agreement.
+
 ## 2.1.0-dev.3 — 2026-12-08
 
 - Require both officers to opt in to Turbo and keep active agreements when a Normal officer joins.

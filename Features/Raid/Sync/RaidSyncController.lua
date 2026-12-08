@@ -80,9 +80,12 @@ end
 local function DirectoryReady()
     return BootyLib.GuildDirectory and BootyLib.GuildDirectory.GetSnapshot()~=nil
 end
-local function Authority(name,scope)
-    if not Raider.active or not runtime or Raider.Database.GetSetting("raidSyncEnabled")==false or scope~=Scope() then return false end
+local function NoticeAuthority(name,scope)
+    if not Raider.active or not runtime or scope~=Scope() then return false end
     return Raider.Services.RankPolicy.HasOfficerAuthority(name)
+end
+local function Authority(name,scope)
+    return Raider.Database.GetSetting("raidSyncEnabled")~=false and NoticeAuthority(name,scope)
 end
 local function LocalAuthority()
     return Raider.Services.RankPolicy.CanManageHistory()
@@ -320,8 +323,11 @@ end
 function SyncRuntime.RefreshAuthority()
     if not runtime or not runtime.replica then return false end
     local scope=Scope()
-    if not Raider.active or type(SendAddonMessage)~="function" or Raider.Database.GetSetting("raidSyncEnabled")==false then
-        if runtime.raidSync then runtime.raidSync:Stop(Raider.Database.GetSetting("raidSyncEnabled")==false and "disabled" or "officer-authority-or-messaging-unavailable") end
+    local enabled=Raider.Database.GetSetting("raidSyncEnabled")~=false
+    if not Raider.active or type(SendAddonMessage)~="function" or not enabled then
+        if runtime.raidSync then
+            if not enabled then runtime.raidSync:StopByChoice() else runtime.raidSync:Stop("officer-authority-or-messaging-unavailable") end
+        end
         worldReadyPending=nil;ForgetTransfers();statusChanged=true;SyncRuntime.Wake();return false
     end
     if runtime.raidSync and runtime.raidSync.scope~=scope then
@@ -339,7 +345,7 @@ function SyncRuntime.RefreshAuthority()
     if not runtime.raidSync then
         runtime.raidSync=Raider.Services.RaidSync.Create({db=Raider.Database.Ensure(),journal=Raider.Services.RaidJournal,
             codec=Raider.Services.RaidSyncCodec,now=Now,actor=function() return UnitName("player") end,scope=Scope,authorize=Authority,
-            rttClock=type(GetTime)=="function" and GetTime or nil,
+            rttClock=type(GetTime)=="function" and GetTime or nil,authorizeNotice=NoticeAuthority,
             isDirectoryReady=DirectoryReady,
             isOnline=function(name) local member=BootyLib.GuildDirectory.Find(name);return member and member.online~=false end,
             presenceRevision=BootyLib.GuildDirectory.GetGeneration,
@@ -378,6 +384,9 @@ function SyncRuntime.RefreshAuthority()
                 if reason=="source-timeout" or reason=="transfer-timeout" or reason=="send-failed" then ForgetTransfers(name) end
                 runtime.replica.LogSync(message);statusChanged=true;SyncRuntime.Wake()
             end,
+            onPeerStopped=function(name)
+                ForgetTransfers(name);runtime.replica.LogSync(name.." turned off raid synchronization.")
+            end,
             onRaidTransfer=LogTransfer,
             onRaidDelivered=function(name,id,count,lastOperationId)
                 ArmMaintenance()
@@ -413,7 +422,8 @@ function SyncRuntime.RefreshAuthority()
     SyncRuntime.Wake();return ok,reason
 end
 function SyncRuntime.Receive(prefix,text,channel,sender)
-    if prefix~=Raider.Services.RaidSync.PREFIX and prefix~=Raider.Services.RaidSync.TURBO_PREFIX then return end
+    local protocol=Raider.Services.RaidSync
+    if prefix~=protocol.PREFIX and prefix~=protocol.TURBO_PREFIX and prefix~=protocol.NOTICE_PREFIX then return end
     if runtime and runtime.raidSync then
         local accepted=runtime.raidSync:Receive(prefix,text,channel,sender)
         -- Rejected input reports errors through onFailure/onStatus; unrelated input must

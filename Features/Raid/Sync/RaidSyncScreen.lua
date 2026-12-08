@@ -95,29 +95,39 @@ local pauseLabels={
 }
 local emptyProgress={}
 local function OfficerPhase(peer)
-    if peer.compatible==false then return "Incompatible addon" end
-    if peer.syncState=="interrupted" then return "Sync interrupted" end
-    if peer.syncState=="error" then return "Sync error" end
+    local reason=peer.reasonLabel
+    if peer.compatible==false then return reason or "Incompatible addon" end
+    if peer.syncState=="stopped" then return reason or "Sync turned off" end
+    if peer.syncState=="interrupted" then return reason or "Sync interrupted" end
+    if peer.syncState=="error" then return reason or "Sync error" end
     if peer.status=="Connecting" then return "Connecting" end
     if peer.available then return "Connected" end
     return "Offline"
 end
 local function OfficerSummary(count)
     if count==0 then return "No other officer connected." end
-    return tostring(count)..(count==1 and " officer connected" or " officers connected").." · Officer RTT"
+    return tostring(count)..(count==1 and " officer connected." or " officers connected.")
+end
+local function OfficerHasIssue(peer)
+    return peer.compatible==false or peer.syncState=="interrupted" or peer.syncState=="error" or peer.syncState=="stopped"
+end
+local function OfficerDiagnostic(peer)
+    return OfficerHasIssue(peer) and type(peer.message)=="string" and peer.message~="" and peer.message or nil
 end
 local emptyRtt={}
 local function OfficerRttChanged(peer,previous)
     if not peer.available or peer.compatible==false then return false end
     local rtt,old=peer.rtt or emptyRtt,previous.rtt or emptyRtt
-    return rtt.medianMs~=old.medianMs or rtt.p95Ms~=old.p95Ms
-        or (rtt.samples or 0)~=(old.samples or 0) or (rtt.retries or 0)~=(old.retries or 0)
+    return rtt.meanMs~=old.meanMs
 end
 local turboChoices={{value=0,text="Normal"},{value=1,text="Turbo 1.5×",rate="1,536 B/s"},{value=2,text="Turbo 2×",rate="2,048 B/s"}}
 local emptyTurbo={}
 local turboReasons={ ["no-peer"]="A compatible officer must be online.",
     ["no-reply"]="The officer did not respond.",declined="The officer declined Turbo.",expired="The Turbo agreement expired.",
-    connection="The Turbo agreement ended.",retry="Three transfer retries restored the normal limit.",paused="Waiting for the guild roster." }
+    connection="The Turbo agreement ended.",retry="Three transfer retries restored the normal limit.",paused="Waiting for the guild roster.",
+    ["awaiting-response"]="Waiting for the officer's reply.",
+    ["awaiting-peer-opt-in"]="Waiting for the officer to select Turbo.",
+    ["awaiting-ack"]="Waiting for confirmation of the Turbo limit." }
 local function TurboChanged(status,previous)
     local turbo,old=status.turbo or emptyTurbo,previous.turbo or emptyTurbo
     if turbo.mode~=old.mode or turbo.requested~=old.requested or turbo.state~=old.state
@@ -125,31 +135,31 @@ local function TurboChanged(status,previous)
     local peers,before=turbo.peers or emptyTurbo,old.peers or emptyTurbo
     if table.getn(peers)~=table.getn(before) then return true end
     for index,peer in ipairs(peers) do
-        if peer.name~=before[index].name or peer.mode~=before[index].mode then return true end
+        if peer.name~=before[index].name or peer.mode~=before[index].mode or peer.state~=before[index].state
+            or peer.reason~=before[index].reason then return true end
     end
     return false
 end
 local function DescribeTurbo(turbo)
+    local lines={}
     if turbo.state=="active" then
         local count=turbo.activeCount or 0
-        local lines={tostring(count)..(count==1 and " Turbo link" or " Turbo links")}
-        for _,peer in ipairs(turbo.peers or emptyTurbo) do
-            local choice=turboChoices[peer.mode+1]
-            if choice and choice.rate then table.insert(lines,peer.name.." · "..choice.rate) end
-        end
-        return table.concat(lines,"\n")
-    end
-    local reason=turboReasons[turbo.reason]
-    if turbo.state=="pending" then
-        local waiting="Waiting for another officer to opt into Turbo."
+        table.insert(lines,tostring(count)..(count==1 and " Turbo link" or " Turbo links"))
+    elseif turbo.state=="pending" then
+        local waiting=turboReasons[turbo.reason] or "Waiting for another officer to opt into Turbo."
         local requested=turboChoices[(turbo.requested or 0)+1]
-        return requested and requested.value>0 and requested.text.." selected. "..waiting or waiting
-    end
-    if turbo.state=="unavailable" and (turbo.requested or 0)>0 then
+        table.insert(lines,requested and requested.value>0 and requested.text.." selected. "..waiting or waiting)
+    elseif turbo.state=="unavailable" and (turbo.requested or 0)>0 then
         local instruction="Choose Normal to clear your selection."
-        return reason and reason.." "..instruction or instruction
+        local reason=turboReasons[turbo.reason]
+        table.insert(lines,reason and reason.." "..instruction or instruction)
+    else return turboReasons[turbo.reason] end
+    for _,peer in ipairs(turbo.peers or emptyTurbo) do
+        local choice=turboChoices[peer.mode+1]
+        local detail=choice and choice.rate or turboReasons[peer.reason]
+        if detail then table.insert(lines,peer.name.." · "..detail) end
     end
-    return reason
+    return table.concat(lines,"\n")
 end
 local syncInProgress={["Checking…"]=true,Queued=true,["Sending…"]=true,["Receiving…"]=true,["Applying…"]=true,
     ["Syncing…"]=true,["Retrying…"]=true,["Waiting for transfer"]=true,["Waiting for updates"]=true}
@@ -202,7 +212,19 @@ local function ReadProgressMeasurement(status)
     if transfer and HasMeasurement(transfer.done,transfer.total) then return transfer.done,transfer.total end
     if measured then return done,total,"raids" end
 end
-local function SetProgressBar(bar,status,name,kind)
+local function PositiveRate(value)
+    return type(value)=="number" and value>0 and value-value==0 and value or nil
+end
+local function ReadThroughput(status)
+    local throughput=status.throughput or emptyProgress
+    return PositiveRate(throughput.sent),PositiveRate(throughput.received)
+end
+local function FormatRate(rate)
+    if rate>=1024 then return string.format("%.1f KiB/s",rate/1024) end
+    if rate<1 then return "<1 B/s" end
+    return string.format("%.0f B/s",rate)
+end
+local function SetProgressBar(bar,status,name,kind,sent,received)
     local progress=status.overall or emptyProgress
     local caption=progress.state=="syncing" and transferLabels[progress.phase] or overallLabels[progress.state]
         or StableSyncStatus(status) or "Waiting for another officer"
@@ -215,6 +237,7 @@ local function SetProgressBar(bar,status,name,kind)
     if kind=="history" and (progress.phase=="sending" or progress.phase=="receiving") then caption=caption.." history" end
     if name then caption=caption.." · "..name
     elseif kind=="snapshot" and progress.state=="syncing" then caption=caption.." · Raid snapshot" end
+    if sent or received then caption=FormatRate((sent or 0)+(received or 0)).." · "..caption end
     local value,maximum=done or 0,total or 1
     if UI.ProgressBar.SetStatus then
         UI.ProgressBar.SetStatus(bar,caption,counter,value,maximum,progressTones[progress.state] or "neutral")
@@ -305,17 +328,22 @@ local function StatusChanged(self,status)
     local peers,before=status.peers or {},previous.peers or {}
     if table.getn(peers)~=table.getn(before) then return true end
     local officersChanged=false
+    local diagnosticsChanged=false
     for index,peer in ipairs(peers) do
         local old=before[index]
         if peer.name~=old.name or peer.available~=old.available or OfficerPhase(peer)~=OfficerPhase(old) then return true end
         if OfficerRttChanged(peer,old) then officersChanged=true end
+        if OfficerDiagnostic(peer)~=OfficerDiagnostic(old) then diagnosticsChanged=true end
     end
     local progress,oldProgress=status.overall or emptyProgress,previous.overall or emptyProgress
     local done,total,unit=ReadProgressMeasurement(status)
     local oldDone,oldTotal,oldUnit=ReadProgressMeasurement(previous)
     local name,kind=ProgressRaid(status)
     local oldName,oldKind=ProgressRaid(previous)
-    local progressChanged=progress.state~=oldProgress.state or progress.phase~=oldProgress.phase or progress.done~=oldProgress.done or progress.total~=oldProgress.total
+    local sent,received=ReadThroughput(status)
+    local oldSent,oldReceived=ReadThroughput(previous)
+    local progressChanged=diagnosticsChanged or sent~=oldSent or received~=oldReceived
+        or progress.state~=oldProgress.state or progress.phase~=oldProgress.phase or progress.done~=oldProgress.done or progress.total~=oldProgress.total
         or progress.kind~=oldProgress.kind or progress.direction~=oldProgress.direction or progress.pauseReason~=oldProgress.pauseReason
         or done~=oldDone or total~=oldTotal or unit~=oldUnit or name~=oldName or kind~=oldKind
         or not progress.state and StableSyncStatus(status)~=StableSyncStatus(previous)
@@ -329,6 +357,36 @@ local function StatusChanged(self,status)
         end
     end
     return false,statuses,progressChanged,officersChanged,TurboChanged(status,previous)
+end
+local function RefreshProgress(self,status)
+    local progress=status.overall or emptyProgress
+    local name,kind=ProgressRaid(status)
+    local scope=kind=="snapshot" and "Raid snapshot" or kind=="history" and "Raid history"
+        or kind=="updates" and "Raid updates" or overallKinds[progress.kind]
+    local direction=overallDirections[progress.direction]
+    local lines={}
+    if scope then table.insert(lines,direction and direction.." · "..scope or scope) end
+    if name then table.insert(lines,name) end
+    local pause=pauseLabels[progress.pauseReason]
+    if pause then table.insert(lines,pause) end
+    local sent,received=ReadThroughput(status)
+    if sent then table.insert(lines,"Sending payload · "..FormatRate(sent)) end
+    if received then table.insert(lines,"Receiving payload · "..FormatRate(received)) end
+    for _,peer in ipairs(status.peers or emptyProgress) do
+        if OfficerHasIssue(peer) then
+            local reason=OfficerPhase(peer)
+            table.insert(lines,peer.name.." · "..reason)
+            local message=OfficerDiagnostic(peer)
+            if message and message~=reason then table.insert(lines,message) end
+        end
+    end
+    local detail=lines[1] and table.concat(lines,"\n") or nil
+    if self.progressDetail~=detail then
+        self.progressDetail=detail
+        SetVisible(self.progressTooltip,detail)
+        if detail and self.progressTooltip.RefreshTooltip then self.progressTooltip:RefreshTooltip() end
+    end
+    SetProgressBar(self.progressBar,status,name,kind,sent,received)
 end
 local function RefreshSyncControls(self,status)
     local frame=self.frame
@@ -448,7 +506,8 @@ function Sync.Create(parent,api)
     local id=serial
     local frame=Dialog(parent,"Raid synchronization",680,330)
     UI.SetHeadingIcon(frame.title,"refresh")
-    local controller={frame=frame,api=api or Raider.Runtime and Raider.Runtime.replica,rows={},offset=0,tab="sessions",StatusChanged=StatusChanged,RefreshSyncControls=RefreshSyncControls}
+    local controller={frame=frame,api=api or Raider.Runtime and Raider.Runtime.replica,rows={},offset=0,tab="sessions",
+        StatusChanged=StatusChanged,RefreshSyncControls=RefreshSyncControls,RefreshProgress=RefreshProgress}
     controller.message=Label(frame,"",10,-432,820,32)
     controller.empty=Label(frame,"No entries.",14,-128,800,28)
     controller.count=Label(frame,"",80,-462,250,18)
@@ -472,13 +531,16 @@ function Sync.Create(parent,api)
     end
     for _,button in pairs(controller.tabs) do button.bootyCaptionBottomInset=0;button.bootyLabelInsets={22,4};UI.ApplyButtonCaptionBaseline(button) end
     controller.officers=Label(frame,"",360,-36,470,36)
+    controller.officers:SetJustifyV("MIDDLE")
     controller.officersTooltip=UI.AttachLabelTooltip(frame,controller.officers,"Officer RTT",
         function() return controller.officersText or "No other officer connected." end,{live=true})
     controller.progress=Label(frame,"Sync progress",14,0,100,22)
     controller.progress:SetJustifyV("MIDDLE")
     controller.progress:SetTextColor(unpack(UI.Theme.colors.goldText))
     controller.progressBar=UI.ProgressBar.Create(frame,410,22,true)
-    controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progressBar,"Sync progress",function() return controller.progressDetail or "" end)
+    controller.progressTooltip=UI.AttachLabelTooltip(frame,controller.progressBar,"Sync progress",
+        function() return controller.progressDetail or "" end,{live=true})
+    controller.progressTooltip:Hide()
     controller.raidStatusDescription=Label(frame,raidStatusDescription,14,0,638)
     controller.headings={}
     for _,title in ipairs({"#","Raid ID","Raid","Status","Sync status","Conflicts","Actions"}) do table.insert(controller.headings,Label(frame,title,10,-112,100,18)) end
@@ -832,27 +894,16 @@ function Sync.Create(parent,api)
     end
     function controller:RefreshOfficers(status)
         local details,issues={},{}
-        local waitingForRtt=false
         self.officerCount=0;self.interruptedCount=0
         for _,peer in ipairs(status.peers or {}) do
             if peer.available then self.officerCount=self.officerCount+1 end
             if peer.syncState=="interrupted" then self.interruptedCount=self.interruptedCount+1 end
             local phase=OfficerPhase(peer)
-            if phase~="Offline" then
-                local label=peer.name.." - "..phase
-                if phase~="Connected" then table.insert(issues,label) end
-                if peer.available and peer.compatible~=false then
-                    local rtt=peer.rtt or emptyRtt
-                    local samples,retries=rtt.samples or 0,rtt.retries or 0
-                    if samples>0 then
-                        label=label..string.format(" · Median %.0f ms · p95 %.0f ms · %d %s",rtt.medianMs,rtt.p95Ms,
-                            samples,samples==1 and "sample" or "samples")
-                    else
-                        label=label.." · Waiting for RTT";waitingForRtt=true
-                    end
-                    if samples>0 or retries>0 then label=label.." · "..retries..(retries==1 and " retry" or " retries") end
-                end
-                table.insert(details,label)
+            if phase~="Offline" and phase~="Connected" then table.insert(issues,peer.name.." - "..phase) end
+            if peer.available and peer.compatible~=false then
+                local mean=peer.rtt and peer.rtt.meanMs
+                local value=type(mean)=="number" and string.format("%.0f ms",mean) or "No RTT sample"
+                table.insert(details,peer.name.." · "..value)
             end
         end
         local summary=OfficerSummary(self.officerCount)
@@ -860,28 +911,14 @@ function Sync.Create(parent,api)
             local other=table.getn(issues)-1
             summary=summary.."  "..issues[1]..(other>0 and ("  +"..other) or "")
         end
-        if waitingForRtt then table.insert(details,"Waiting for acknowledgement of locally sent data.") end
+        self.officerNoticeCount=table.getn(issues)
         self.officersSummary=summary
-        local text=details[1] and table.concat(details,"\n") or summary
+        local text=details[1] and table.concat(details,"\n") or "No other officer connected."
         if text~=self.officersText then
             self.officersText=text
             local tooltip=self.officersTooltip
             if tooltip and tooltip.RefreshTooltip then tooltip:RefreshTooltip() end
         end
-    end
-    function controller:RefreshProgress(status)
-        local progress=status.overall or emptyProgress
-        local name,kind=ProgressRaid(status)
-        local scope=kind=="snapshot" and "Raid snapshot" or kind=="history" and "Raid history"
-            or kind=="updates" and "Raid updates" or overallKinds[progress.kind]
-        local direction=overallDirections[progress.direction]
-        local detail=scope and direction and direction.." · "..scope or scope
-        if name then detail=detail and (detail.."\n"..name) or name end
-        local pause=pauseLabels[progress.pauseReason]
-        if pause then detail=detail and detail.."\n"..pause or pause end
-        self.progressDetail=detail
-        SetVisible(self.progressTooltip,detail)
-        SetProgressBar(self.progressBar,status,name,kind)
     end
     function controller:Refresh(status,statuses)
         if not self:IsVisible() then return end
@@ -957,25 +994,7 @@ function Sync.Create(parent,api)
     end
     function frame:LayoutContent(w,h)
         if controller.private then return end
-        local officerWidth=math.max(1,w-28)
-        local officers=controller.officers
-        local summary=controller.officersSummary or ""
-        if controller.layoutOfficerWidth~=officerWidth or controller.layoutWindowHeight~=h
-            or controller.layoutOfficerSummary~=summary or controller.layoutInterruptedCount~=controller.interruptedCount then
-            LayoutPoint(officers,"TOPLEFT",self,"TOPLEFT",14,-36);LayoutWidth(officers,officerWidth)
-            officers:SetText(summary)
-            local height=math.max(22,UI.MeasureTextHeight(officers,officerWidth,true))
-            if height>math.max(32,h-180) or w<600 and height>32 then
-                officers:SetText(OfficerSummary(controller.officerCount or 0)..((controller.interruptedCount or 0)>0 and (" "..controller.interruptedCount.." sync interrupted.") or ""))
-                height=math.max(22,UI.MeasureTextHeight(officers,officerWidth,true))
-            end
-            LayoutHeight(officers,height)
-            controller.layoutOfficerWidth=officerWidth;controller.layoutWindowHeight=h
-            controller.layoutOfficerSummary=summary;controller.layoutOfficerHeight=height
-            controller.layoutInterruptedCount=controller.interruptedCount
-        end
-        local headerHeight=controller.layoutOfficerHeight
-        local progressY=-41-headerHeight
+        local progressY=-36
         local barLeft,barRight=10,w-14
         local showCaption=w>=620 or not controller.toggleSync
         if showCaption then
@@ -997,9 +1016,10 @@ function Sync.Create(parent,api)
         end
         LayoutPoint(controller.progressBar,"TOPLEFT",self,"TOPLEFT",barLeft,progressY)
         LayoutWidth(controller.progressBar,math.max(1,barRight-barLeft))
-        LayoutPoint(controller.tabs.sessions,"TOPLEFT",self,"TOPLEFT",10,progressY-27)
+        local separatorBottom=-progressY+controller.progressBar:GetHeight()+6
+        local tabsTop=separatorBottom+4
+        LayoutPoint(controller.tabs.sessions,"TOPLEFT",self,"TOPLEFT",10,-tabsTop)
         LayoutPoint(controller.tabs.log,"LEFT",controller.tabs.sessions,"RIGHT",6,0)
-        headerHeight=headerHeight+52
         if not controller.toolbar then
             local toolbar=UI.CreateToolbarSurface(self,false,true);controller.toolbar=toolbar
             toolbar:SetFrameLevel(self:GetFrameLevel())
@@ -1007,13 +1027,33 @@ function Sync.Create(parent,api)
             UI.SetSurfaceHorizontalBorders(toolbar,false,true)
             toolbar:SetPoint("TOPLEFT",self,"TOPLEFT",4,-30);toolbar:SetPoint("TOPRIGHT",self,"TOPRIGHT",-4,-30)
         end
-        LayoutHeight(controller.toolbar,headerHeight+18);SetVisible(controller.toolbar,true)
-        local tableY=30+headerHeight+18+10
+        LayoutHeight(controller.toolbar,separatorBottom-30);SetVisible(controller.toolbar,true)
+        local tableY=tabsTop+controller.tabs.sessions:GetHeight()+15
         LayoutPoint(controller.message,"BOTTOMLEFT",self,"BOTTOMLEFT",10,40);LayoutWidth(controller.message,w-20)
         LayoutPoint(controller.previous,"BOTTOMLEFT",self,"BOTTOMLEFT",10,10)
         LayoutPoint(controller.next,"LEFT",controller.previous,"RIGHT",6,0)
-        LayoutPoint(controller.retry,"BOTTOMRIGHT",self,"BOTTOMRIGHT",-30,10)
         LayoutPoint(controller.count,"LEFT",controller.next,"RIGHT",10,0)
+        LayoutWidth(controller.count,108)
+        local officers=controller.officers
+        local retryWidth=controller.retry:IsShown() and controller.retry:GetWidth()+8 or 0
+        local leftWidth=10+controller.previous:GetWidth()+6+controller.next:GetWidth()+10+controller.count:GetWidth()+12
+        local officerWidth=math.max(1,w-leftWidth-28-retryWidth)
+        local summary=controller.officersSummary or ""
+        if controller.layoutOfficerWidth~=officerWidth or controller.layoutOfficerSummary~=summary then
+            officers:SetText(summary)
+            if UI.MeasureTextHeight(officers,officerWidth,true)>22 then
+                local noticeCount=controller.officerNoticeCount or 0
+                local count=controller.officerCount or 0
+                local compact=noticeCount>0 and count.." online · "..noticeCount..(noticeCount==1 and " notice" or " notices")
+                    or OfficerSummary(count)
+                officers:SetText(compact)
+            end
+            LayoutWidth(officers,math.min(officerWidth,math.max(1,math.ceil(officers:GetStringWidth()))))
+            controller.layoutOfficerWidth=officerWidth;controller.layoutOfficerSummary=summary
+        end
+        LayoutHeight(officers,22)
+        LayoutPoint(officers,"BOTTOMRIGHT",self,"BOTTOMRIGHT",-28,10)
+        LayoutPoint(controller.retry,"BOTTOMRIGHT",officers,"BOTTOMLEFT",-8,0)
         local tableMode=controller.tab~="log" and not controller.expanded
         local description=controller.raidStatusDescription
         local widths

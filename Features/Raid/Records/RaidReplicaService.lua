@@ -2106,11 +2106,13 @@ function Replica.Create(options)
             if overallState=="up-to-date" then syncStatus=state.receivedSinceLoad and "New data received. Please reload!" or "Up to date"
             else syncStatus=overallSyncLabels[overallState] or syncStatus end
         end
+        if syncStatus=="Sync interrupted" and transport.reasonLabel then syncStatus=transport.reasonLabel end
         local syncEnabled=api.IsSyncEnabled()
         if not syncEnabled or id and not api.IsRaidSyncEnabled(id) then syncStatus="Sync off" end
         return {syncStatus=syncStatus,dataRevision=state.revision,revision=state.revision+(transport.revision or 0),localOnly=transport.localOnly~=false,pending=transport.pending or 0,catchingUp=catchingUp or nil,
             conflicts=conflicts,compatible=transport.compatible~=false,peers=type(transport.peers)=="table" and transport.peers or {},overall=transport.overall,
             syncEnabled=syncEnabled,turbo=transport.turbo or (not transport.enabled and turboOffline or nil),
+            throughput=transport.throughput,reasonLabel=transport.reasonLabel,
             raidName=raidName,retryAvailable=syncEnabled and (transport.interrupted or waitingForSource or transport.lastError~=nil),lifecycle=lifecycle,lifecycleRevision=lifecycleRevision,
             endedBy=endedBy,savedAndEnded=savedAndEnded,recordingGap=recordingGap,csrWithheld=blocked and true or false,needsAttention=localFailure and true or false,message=message}
     end

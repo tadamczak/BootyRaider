@@ -31,7 +31,7 @@ function Turbo.Create(options)
         self.sequence = self.sequence + 1
         link.localMode, link.localRevision = mode, self.sequence
         link.activeMode, link.retries = nil, 0
-        link.reason = nil
+        link.reason, link.quiet = nil, nil
         link.waitUntil = mode > 0 and now + linkTimeout or nil
         link.sendAt, link.revokeUntil = now, nil
     end
@@ -52,7 +52,7 @@ function Turbo.Create(options)
     end
 
     local function ConfirmedMode(link, now)
-        if IsOffered(link.localMode, now) and link.remoteMode and link.remoteMode > 0
+        if not link.quiet and IsOffered(link.localMode, now) and link.remoteMode and link.remoteMode > 0
             and link.remoteSeen == link.localRevision and link.sentRevision == link.localRevision
             and link.sentSeen == link.remoteRevision and link.receivedAt and now < link.receivedAt + linkTimeout then
             return math.min(link.localMode, link.remoteMode)
@@ -115,9 +115,14 @@ function Turbo.Create(options)
             elseif not peer or not options.eligible(peer) then
                 if link.localMode > 0 then RevokeLink(link, now, "connection"); changed = true end
                 link.revokeUntil, link.sendAt = nil, nil
-            elseif link.waitUntil and now >= link.waitUntil
-                or link.activeMode and now >= link.receivedAt + linkTimeout then
-                RevokeLink(link, now, link.activeMode and "expired" or "no-reply")
+            elseif link.activeMode and now >= link.receivedAt + linkTimeout then
+                RevokeLink(link, now, "expired")
+                changed = true
+            elseif link.waitUntil and now >= link.waitUntil then
+                -- A first offer can run out of retries before a compatible
+                -- officer makes their choice. Stop probing without withdrawing
+                -- the user's still-valid choice or giving this link a grant.
+                link.waitUntil, link.sendAt, link.quiet, link.reason = nil, nil, true, "no-reply"
                 changed = true
             elseif link.revokeUntil and now >= link.revokeUntil then
                 link.revokeUntil, link.sendAt = nil, nil
@@ -159,12 +164,24 @@ function Turbo.Create(options)
         if seen > link.localRevision or link.remoteRevision and revision < link.remoteRevision then return false, "stale-turbo-packet" end
         local newChoice = revision ~= link.remoteRevision
         if not newChoice and link.remoteMode ~= mode then return false, "invalid-turbo-choice" end
+        local resumed = false
+        if link.quiet then
+            if mode > 0 then
+                -- The other officer is now asking for Turbo. A fresh local
+                -- revision requires fresh acknowledgement after the gap.
+                SetLinkMode(link, link.localMode, now)
+                resumed = true
+            elseif seen == link.localRevision then
+                link.quiet, link.reason = nil, nil
+                resumed = true
+            end
+        end
         link.remoteRevision, link.remoteMode, link.receivedAt = revision, mode, now
         link.remoteSeen = newChoice and seen or math.max(seen, link.remoteSeen)
         if link.revokeUntil and link.remoteSeen == link.localRevision then
             link.revokeUntil, link.sendAt = nil, nil
         end
-        if newChoice then
+        if newChoice and not link.quiet then
             link.sendAt = now
             if link.localMode > 0 then link.waitUntil = now + linkTimeout end
         elseif link.localMode == 0 and mode > 0 and link.remoteSeen ~= link.localRevision
@@ -177,7 +194,7 @@ function Turbo.Create(options)
             link.waitUntil = nil
             if link.sentRevision == link.localRevision and link.sentSeen == revision then link.sendAt = nil end
         end
-        if RefreshLinkMode(link, now) or newChoice and link.localMode > 0 then Notify() end
+        if RefreshLinkMode(link, now) or resumed or newChoice and link.localMode > 0 then Notify() end
         return true
     end
 
@@ -278,26 +295,31 @@ function Turbo.Create(options)
         end
         local status = { requested = self.mode, mode = 0, activeCount = 0, peers = {} }
         local session, peers = options.session(), options.peers()
-        local pending, fallback, fallbackPeer
+        local pendingReason, pendingPeer, fallback, fallbackPeer
         for name, link in pairs(self.links) do
             if UsableLink(link, peers[name], session) then
                 local mode = not paused and ConfirmedMode(link, now) or 0
                 local peerState = "unavailable"
+                local reason
                 if mode > 0 then
                     status.mode = math.max(status.mode, mode)
                     status.activeCount = status.activeCount + 1
                     peerState = "active"
-                elseif not paused and not link.blocked then
-                    pending = true
+                elseif not paused and not link.blocked and not link.quiet then
                     peerState = "pending"
-                elseif link.reason and (not fallbackPeer or name < fallbackPeer) then
-                    fallback, fallbackPeer = link.reason, name
+                    reason = link.remoteMode == nil and "awaiting-response"
+                        or link.remoteMode == 0 and "awaiting-peer-opt-in" or "awaiting-ack"
+                    if not pendingPeer or name < pendingPeer then pendingReason, pendingPeer = reason, name end
+                else
+                    reason = paused and "paused" or link.reason
+                    if reason and (not fallbackPeer or name < fallbackPeer) then fallback, fallbackPeer = reason, name end
                 end
-                table.insert(status.peers, { name = name, mode = mode, state = peerState })
+                table.insert(status.peers, { name = name, mode = mode, state = peerState, reason = reason })
             end
         end
         table.sort(status.peers, function(left, right) return left.name < right.name end)
-        status.state = status.activeCount > 0 and "active" or pending and "pending" or "unavailable"
+        status.state = status.activeCount > 0 and "active" or pendingPeer and "pending" or "unavailable"
+        if status.state == "pending" then status.reason = pendingReason end
         if status.state == "unavailable" then
             status.reason = paused and "paused" or availableCount == 0 and "no-peer" or fallback
         end

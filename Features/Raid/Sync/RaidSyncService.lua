@@ -1,6 +1,6 @@
 local Raider=BootyRaider
 Raider.Services=Raider.Services or {}
-local Sync={PREFIX="BRSYNC1",TURBO_PREFIX=Raider.Services.RaidSyncTurbo.PREFIX,protocol=7,policy=4}
+local Sync={PREFIX="BRSYNC1",TURBO_PREFIX=Raider.Services.RaidSyncTurbo.PREFIX,NOTICE_PREFIX="BRSYNCCTL1",protocol=7,policy=4}
 Raider.Services.RaidSync=Sync
 -- Accommodate one incoming stream per supported peer while retaining the
 -- aggregate byte cap and incremental single-job codec budget.
@@ -117,6 +117,10 @@ local failureReasons={
     ["invalid-ack"]="The officer acknowledged data that was not sent.",
     ["operation-outside-range"]="The received change is outside the requested range."
 }
+local interruptionLabels={
+    offline="Went offline",request="No response",receive="Transfer stalled",acknowledgement="No acknowledgement"
+}
+local requestLabels={snapshot="the raid snapshot request",history="the raid history request",updates="the raid updates request"}
 local function LogText(value)
     -- Error details may include remote labels; never interpret chat escapes.
     return string.gsub(string.sub(tostring(value),1,120),"[%c|]","?")
@@ -134,7 +138,7 @@ function Sync.New(options)
     local rttClock=options.rttClock
     local rttWindow=32
     local function Latency(peer)
-        if not peer.rtt then peer.rtt={values={},nextIndex=1,retries=0} end
+        if not peer.rtt then peer.rtt={values={},nextIndex=1,retries=0,sum=0} end
         return peer.rtt
     end
     local function RoundTripSummary(peer)
@@ -143,16 +147,7 @@ function Sync.New(options)
         if rtt.summary then return rtt.summary end
         local count=Count(rtt.values)
         local summary={samples=count,retries=rtt.retries}
-        if count>0 then
-            local sorted=self.rttScratch or {}
-            self.rttScratch=sorted
-            for index=Count(sorted),count+1,-1 do sorted[index]=nil end
-            for index=1,count do sorted[index]=rtt.values[index] end
-            table.sort(sorted)
-            local low,high=math.floor((count+1)/2),math.ceil((count+1)/2)
-            summary.medianMs=math.floor((sorted[low]+sorted[high])/2+0.5)
-            summary.p95Ms=sorted[math.ceil(0.95*count)]
-        end
+        if count>0 then summary.meanMs=math.floor(rtt.sum/count+0.5) end
         rtt.summary=summary
         return summary
     end
@@ -178,7 +173,9 @@ function Sync.New(options)
         -- A peer can replay its ACK after the retry interval, even before our next tick.
         if elapsed<0 or elapsed>=Sync.limits.retry then return end
         local rtt=Latency(peer)
-        rtt.values[rtt.nextIndex]=math.floor(elapsed*1000+0.5)
+        local sample=math.floor(elapsed*1000+0.5)
+        rtt.sum=rtt.sum-(rtt.values[rtt.nextIndex] or 0)+sample
+        rtt.values[rtt.nextIndex]=sample
         rtt.nextIndex=math.mod(rtt.nextIndex,rttWindow)+1
         rtt.summary=nil
     end
@@ -189,6 +186,27 @@ function Sync.New(options)
         rtt.retries=rtt.retries+1
         rtt.summary=nil
         self.statusDirty=true
+    end
+    function self:TrackPayload(direction,bytes)
+        if bytes<=0 then return end
+        if not self.throughputAt then
+            self.throughputSince=Now();self.throughputAt=self.throughputSince+1
+        end
+        self[direction]=(self[direction] or 0)+bytes
+    end
+    function self:ClearThroughput()
+        if self.throughput then self.statusDirty=true end
+        self.throughput=nil;self.throughputAt=nil;self.throughputSince=nil;self.payloadSent=nil;self.payloadReceived=nil
+    end
+    function self:UpdateThroughput(now)
+        if not self.throughputAt or now<self.throughputAt then return end
+        local sent,received=self.payloadSent or 0,self.payloadReceived or 0
+        local duration=now-self.throughputSince
+        if sent>0 or received>0 then
+            self.throughput={sent=math.floor(sent/duration+0.5),received=math.floor(received/duration+0.5)}
+            self.throughputSince=now;self.throughputAt=now+1
+        else self:ClearThroughput() end
+        self.payloadSent=nil;self.payloadReceived=nil;self.statusDirty=true
     end
     local function Status(reason)
         self.reason=reason;self.revision=self.revision+1;self.statusDirty=nil
@@ -473,9 +491,13 @@ function Sync.New(options)
         owner.failureKey=key
         local who=name and LogText(name) or "client"
         local scope=raidId and options.describeTransfer and options.describeTransfer(raidId,kind)
+        local inventoryLabel=raidId and InventoryRaidLabel(self.peers[name or ""],raidId)
+        if inventoryLabel and requestLabels[kind] and (not scope or scope=="raid "..kind) then
+            scope="raid "..inventoryLabel.." ("..kind..")"
+        end
         local message
         if stage=="offline" then message="Sync paused: "..who.." went offline."
-        elseif stage=="request" then message="No reply from "..who.." to "..(scope and "the transfer request" or detail).."."
+        elseif stage=="request" then message="No reply from "..who.." to "..(scope and requestLabels[kind] or detail).."."
         elseif stage=="receive" then message="Stopped receiving data from "..who.." ("..detail.." parts received)."
         elseif stage=="acknowledgement" then message=who.." did not acknowledge sent data after 3 retries ("..detail.." parts confirmed)."
         elseif stage=="completion" then message=who.." did not confirm synchronization of raid "..detail.."."
@@ -483,7 +505,7 @@ function Sync.New(options)
         elseif stage=="encode" then message="Could not prepare data for "..who.."."
         elseif stage=="send" then message="Client could not send a synchronization message: "..detail.."."
         else message="Sync with "..who..": "..(failureReasons[reason] or messages[reason] or "Data was rejected during validation.") end
-        if scope then message=string.gsub(scope,"^%l",string.upper).." · "..message end
+        if scope then message=string.gsub(LogText(scope),"^%l",string.upper).." · "..message end
         message=message.." ["..LogText(reason).."]"
         owner.failureMessage=message
         if not incompatible then self.lastErrorMessage=message end
@@ -902,6 +924,24 @@ function Sync.New(options)
         if established and options.onDisconnected then options.onDisconnected(peer.name,reason,reported) end
         peer.connected=false
     end
+    function self:ReceiveStopNotice(text,channel,sender)
+        if channel~="GUILD" or sender==self.actor or not Text(sender,96) or not Ready() or not Authority(sender)
+            or type(text)~="string" or string.len(text)>38 then return false,"invalid-stop-notice" end
+        local _,_,session=string.find(text,"^STOP~([^~]+)$")
+        local peer=self.peers[sender]
+        if not peer or peer.stopped or not Session(session) or peer.session~=session then return false,"stale-stop-notice" end
+        ClearPeerWork(sender)
+        Disconnect(peer,"peer-stopped",true)
+        peer.stopped=true;peer.unavailable=true;peer.recovery=nil
+        peer.interrupted=nil;peer.interruptedRaids=nil;peer.needsSummary=nil;peer.summary=nil
+        if self.recoveryPeer==sender then self.recoveryPeer=nil end
+        if self.lastFailurePeer==sender then
+            self.lastError=nil;self.lastErrorMessage=nil;self.lastFailurePeer=nil;self.lastErrorRaids=nil;self.lastErrorGlobal=nil
+        end
+        self.revision=self.revision+1;self.statusDirty=true
+        if options.onPeerStopped then options.onPeerStopped(sender) end
+        return true
+    end
     local function RecoveryOnline(peer)
         if not Authority(peer.name) or not options.isOnline then return false end
         if options.isOnline(peer.name) then return true end
@@ -983,6 +1023,9 @@ function Sync.New(options)
         end
         Failure(reason,name,stage,detail,raidId,kind)
         peer.interruptedRaids=peer.failureRaids
+        peer.interruptedLabel=interruptionLabels[stage]
+        peer.interruptedMessage=peer.failureMessage
+        peer.interruptedRevision=self.revision
         local recovery=peer.recovery or {raids={}}
         for id in pairs(peer.failureRaids or emptyValues) do
             if recovery.raids[id]==nil then
@@ -1004,7 +1047,7 @@ function Sync.New(options)
     local function RemovePeer(name,reason)
         local peer=self.peers[name]
         reason=reason or "peer-authority-lost"
-        if reason~="incompatible-peer" then Failure(reason,name) end
+        if reason~="incompatible-peer" and not (reason=="peer-session-changed" and peer and peer.stopped) then Failure(reason,name) end
         if peer then Disconnect(peer,reason,true) end
         ClearPeerWork(name);self.peers[name]=nil
         if self.recoveryPeer==name then self.recoveryPeer=nil end
@@ -1795,7 +1838,7 @@ function Sync.New(options)
         elseif not directory or self.pausedAt then status.state="paused";status.pauseReason="directory-not-ready"
         else
             local work={available={}}
-            local available,interrupted=0,false
+            local available,interrupted=0,nil
             for name,peer in pairs(self.peers) do
                 if PeerAvailable(name,peer,now,presenceRevision) then
                     available=available+1;work.available[name]=true
@@ -1805,7 +1848,8 @@ function Sync.New(options)
                         expires=math.min(expires,(peer.seen or 0)+120.001)
                     end
                 elseif peer.recovery and peer.recovery.probing then work.checking=true
-                elseif peer.interrupted then interrupted=true end
+                elseif peer.interrupted and (not interrupted
+                    or (peer.interruptedRevision or 0)>(interrupted.interruptedRevision or 0)) then interrupted=peer end
             end
             activities=StatusActivities(nil,work)
             for name in pairs(work.available) do
@@ -1845,7 +1889,8 @@ function Sync.New(options)
             elseif work.checking then
                 if self.overallWork or run and not run.finished then status.state="syncing"
                 else status.state="checking" end
-            elseif interrupted then status.state="interrupted"
+            elseif interrupted then
+                status.state="interrupted";status.reasonLabel=interrupted.interruptedLabel;status.message=interrupted.interruptedMessage
             elseif pendingReceive or available==0 then
                 status.state="waiting";status.pauseReason=pendingReceive and "officer-unavailable" or "no-officer"
             else status.state="up-to-date" end
@@ -1868,6 +1913,7 @@ function Sync.New(options)
         local overall,globalActivities=self:GetOverallStatus()
         local activities=raidId and StatusActivities(raidId) or globalActivities
         local connectingCount,phase,phaseRank=0,"idle",0
+        local interruptedPeer
         local paused=self.pausedAt~=nil or self.enabled and not DirectoryReady()
         local lastError
         if not raidId or self.lastErrorGlobal or self.lastErrorRaids and self.lastErrorRaids[raidId] then lastError=self.lastError end
@@ -1918,14 +1964,20 @@ function Sync.New(options)
             local failedHere=not raidId or peer.failureRaids and peer.failureRaids[raidId]
             local interruptedHere=not reconnecting and peer.interrupted and (not raidId or peer.interruptedRaids and peer.interruptedRaids[raidId])
             local blockedHere=peer.blocked and failedHere
-            if interruptedHere then interrupted=true end
+            if interruptedHere then
+                interrupted=true
+                if authorized and not paused and (not interruptedPeer
+                    or (peer.interruptedRevision or 0)>(interruptedPeer.interruptedRevision or 0)) then interruptedPeer=peer end
+            end
             if blockedHere then hasError=true end
-            local status=paused and "Checking officer access" or not authorized and "No officer access" or blockedHere and "Blocked" or interruptedHere and "Sync interrupted" or connecting and "Connecting" or peer.unavailable and "Unavailable" or stale and "Possibly stale"
+            local stoppedHere=peer.stopped and authorized and not paused
+            local status=paused and "Checking officer access" or not authorized and "No officer access" or stoppedHere and "Sync turned off" or blockedHere and "Blocked" or interruptedHere and "Sync interrupted" or connecting and "Connecting" or peer.unavailable and "Unavailable" or stale and "Possibly stale"
                 or activity and "Synchronizing" or received and "Received changes" or "Available"
-            local syncState=blockedHere and "error" or interruptedHere and "interrupted" or paused and "pending" or connecting and "pending" or not fresh and "offline" or activity and "pending" or "synced"
+            local syncState=stoppedHere and "stopped" or blockedHere and "error" or interruptedHere and "interrupted" or paused and "pending" or connecting and "pending" or not fresh and "offline" or activity and "pending" or "synced"
             table.insert(peers,{name=name,status=status,syncState=syncState,activeRaidId=peer.activeRaidId,available=fresh,compatible=true,lastSeen=peer.seen,confirmed=received,activity=activity,requestedRaidCount=requestedRaidCount,
-                 rtt=authorized and RoundTripSummary(peer) or nil,
-                 message=interruptedHere and "Sync interrupted. Stored changes are safe; retry when the officer is available."
+                 rtt=authorized and RoundTripSummary(peer) or nil,reasonLabel=stoppedHere and "Sync turned off" or interruptedHere and authorized and not paused and peer.interruptedLabel or nil,
+                 message=stoppedHere and "This officer turned off raid synchronization."
+                    or interruptedHere and (peer.interruptedMessage or "Sync interrupted. Stored changes are safe; retry when the officer is available.")
                     or received and "This officer holds some raid data. Check Synchro Log for individual deliveries." or blockedHere and "Received data was rejected. Retry after reviewing the cause." or nil})
         end
         for name,peer in pairs(self.incompatiblePeers) do
@@ -1957,9 +2009,12 @@ function Sync.New(options)
                 for id in pairs(peer.dirtyRaids or emptyValues) do if Allowed(id) and (not raidId or id==raidId) then pending=pending+1 end end
             end
         end
-        local message
+        local message,reasonLabel
+        if raidId then reasonLabel=interruptedPeer and interruptedPeer.interruptedLabel
+        elseif overall.state=="interrupted" then reasonLabel=overall.reasonLabel end
         if not self.enabled then message=messages[self.reason] or "Synchronization is stopped."
         elseif paused then message=messages["directory-not-ready"]
+        elseif reasonLabel then message=raidId and interruptedPeer.interruptedMessage or overall.message
         elseif lastError and self.lastErrorMessage then message=self.lastErrorMessage
         elseif lastError and messages[lastError] then message=messages[lastError]
         elseif lastError then message="Received data was rejected. Review the blocked officer and retry."
@@ -1970,10 +2025,11 @@ function Sync.New(options)
         elseif phase~="idle" then message="Transferring raid updates."
         elseif confirmed>0 then table.sort(confirmedNames);message="Raid updates checked with "..table.concat(confirmedNames,", ")..". See Sync log for received changes."
         else message="No transfer is in progress." end
-        return {enabled=self.enabled,localOnly=confirmed==0,compatible=available>0 or CountMap(self.incompatiblePeers)==0,reason=self.reason,message=message,
+        return {enabled=self.enabled,localOnly=confirmed==0,compatible=available>0 or CountMap(self.incompatiblePeers)==0,reason=self.reason,reasonLabel=reasonLabel,message=message,
             historyPending=historyPending,stateReceiving=self.stateImport and self.stateImport.raidId or nil,lastError=lastError,interrupted=interrupted,hasError=hasError,paused=paused or nil,scope=self.scope,revision=self.revision,
             peers=peers,peerCount=Count(peers),availableCount=available,connectingCount=connectingCount,phase=phase,overall=overall,confirmedCount=confirmed,pending=pending,queued=Count(self.outbox),receiving=CountMap(self.incoming),
              bufferBytes=self.bufferBytes,request=self.request and self.request.payload.type or nil,turbo=self.turbo:GetStatus(paused,available),
+             throughput=self.throughput,
             sentBytes=self.stats.sentBytes,receivedBytes=self.stats.receivedBytes,applied=self.stats.applied,
             duplicates=self.stats.duplicates,conflicts=self.stats.conflicts,retries=self.stats.retries,rejected=self.stats.rejected}
     end
@@ -2036,7 +2092,17 @@ function Sync.New(options)
         self.syncRun=nil;self.overallCache=nil;self.overallWork=nil;self.overallPhase=nil
         self.lastOverallDirection=nil;self.lastOverallKind=nil;self.lastOverallPeer=nil
         self.recoveryPeer=nil;self.pathAnnouncementAt=nil
+        self:ClearThroughput()
         Status(reason or "disabled")
+    end
+    function self:StopByChoice()
+        local authorize=options.authorizeNotice or options.authorize
+        if self.enabled and next(self.peers) and DirectoryReady() and Value(options.scope)==self.scope
+            and authorize and authorize(self.actor,self.scope) then
+            -- One best-effort notice. Stopping never depends on the send budget, a reply or recovery.
+            pcall(options.send,Sync.NOTICE_PREFIX,"STOP~"..self.session,"GUILD")
+        end
+        self:Stop("disabled")
     end
     function self:RefreshRaidPolicy(changedId)
         if not self.enabled then return true end
@@ -2129,7 +2195,8 @@ function Sync.New(options)
         self.overallCache=nil
         self.recoveryPeer=nil
         for _,peer in pairs(self.peers) do
-            peer.failureKey=nil;peer.needsSummary=true;peer.offset=0;peer.cooldown=nil;peer.unavailable=nil;peer.blocked=nil;peer.interrupted=nil;peer.recovery=nil
+            peer.failureKey=nil;peer.needsSummary=not peer.stopped;peer.offset=0;peer.cooldown=nil
+            peer.unavailable=peer.stopped or nil;peer.blocked=nil;peer.interrupted=nil;peer.recovery=nil
             self:MarkRecoveryProgress(peer)
         end
         self.lastError=nil;self.lastErrorMessage=nil;self.statusDirty=true
@@ -2142,8 +2209,8 @@ function Sync.New(options)
         self:Stop("retrying")
         self.peers=peers;self.syncRun=run
         for _,peer in pairs(peers) do
-            peer.summary=nil;peer.offset=0;peer.cooldown=nil;peer.unavailable=nil;peer.blocked=nil;peer.interrupted=nil
-            peer.failureKey=nil;peer.contactConfirmed=nil;peer.connected=false;peer.needsSummary=true
+            peer.summary=nil;peer.offset=0;peer.cooldown=nil;peer.unavailable=peer.stopped or nil;peer.blocked=nil;peer.interrupted=nil
+            peer.failureKey=nil;peer.contactConfirmed=nil;peer.connected=false;peer.needsSummary=not peer.stopped
             peer.advertised=nil;peer.completionPending=nil;peer.inventory=nil;peer.liveSummaries=nil;peer.deltaCursors=nil;peer.urgentRanges=nil;peer.deltaSnapshots=nil;peer.dirtyRaids=nil;peer.redirty=nil;peer.historyActive=nil
             peer.receiveProgress=nil;peer.receiveProgressPacket=nil;peer.reportedReceiveProgress=nil
             peer.snapshotProgress=nil
@@ -2189,6 +2256,7 @@ function Sync.New(options)
             self.incompatiblePeers[sender]=nil
             for _,session in ipairs(self.retiredSessions[sender] or emptyValues) do if session==fields[3] then return false,"stale-session" end end
             local peer=self.peers[sender]
+            if peer and peer.stopped and peer.session==fields[3] then return false,"peer-stopped" end
             if peer and peer.session==fields[3] and (tonumber(peer.generation) or 0)>tonumber(fields[7]) then return false,"stale-generation" end
             if peer and peer.session and peer.session~=fields[3] then
                 RetireSession(sender,peer.session)
@@ -2310,6 +2378,12 @@ function Sync.New(options)
             if acknowledged>(outgoing.everSent or 0) then return Reject("invalid-ack",sender) end
             if acknowledged>outgoing.ack then
                 self:RecordRoundTrip(outgoing,peer,acknowledged)
+                local measured=outgoing.measuredAck or 0
+                if acknowledged>measured and outgoing.size and outgoing.text then
+                    local totalBytes=string.len(outgoing.text)
+                    self:TrackPayload("payloadSent",math.min(acknowledged*outgoing.size,totalBytes)-math.min(measured*outgoing.size,totalBytes))
+                    outgoing.measuredAck=acknowledged
+                end
                 outgoing.ack=acknowledged
                 if outgoing.sent<acknowledged then outgoing.sent=acknowledged end
                 outgoing.activity=Now();outgoing.attempts=0
@@ -2395,6 +2469,7 @@ function Sync.New(options)
                 local reserved=priority<=1 and 0 or self.codec.limits.bytes
                 if self.bufferBytes+(self.pendingBytes or 0)+bytes>Sync.limits.bufferBytes-reserved then transfer.activity=Now();return Pressure() end
                 transfer.chunks[index]=fields[8];transfer.bytes=transfer.bytes+bytes;self.bufferBytes=self.bufferBytes+bytes;transfer.received=transfer.received+1
+                self:TrackPayload("payloadReceived",bytes)
             end
             local previous,previousPrimary=transfer.contiguous,transfer.ackPeer
             transfer.activity=Now();transfer.ackPeer=ackPeer
@@ -2417,6 +2492,7 @@ function Sync.New(options)
 
     function self:Receive(prefix,text,channel,sender)
         if prefix==Sync.TURBO_PREFIX then return self:ReceiveTurbo(text,channel,sender) end
+        if prefix==Sync.NOTICE_PREFIX then return self:ReceiveStopNotice(text,channel,sender) end
         local accepted,reason=ReceivePacket(prefix,text,channel,sender)
         if reason=="cancelled-local-transfer" then return accepted,reason end
         local peer=self.peers[sender]
@@ -3033,6 +3109,7 @@ function Sync.New(options)
             break
         end
         local now=Now()
+        self:UpdateThroughput(now)
         RefreshPauses()
         self.turbo:Tick(now)
         self:RefillTokens(now)
@@ -3290,7 +3367,9 @@ function Sync.New(options)
                 if peer.summary and RunnableSummary(peer,peer.summary) then return true end
             end
         end
-        return false
+        -- Publish a cleared rate once when there is no runnable transfer work.
+        self:ClearThroughput()
+        return self.statusDirty==true
     end
     function self:GetConfirmedFrontiers(raidId)
         if not Ready() or not Text(raidId,300) then return {} end
@@ -3343,6 +3422,7 @@ function Sync.New(options)
         for _,entry in ipairs(self.exports) do if Runnable(entry.priority,entry.raidId or entry.operation and entry.operation.raidId) and Count(self.outbox)<Sync.limits.outbox then return now end end
         if not self.outgoing then for _,entry in ipairs(self.outbox) do if Runnable(entry.priority,entry.raidId or entry.payload and (entry.payload.raidId or entry.payload.operation and entry.payload.operation.raidId)) then return now end end end
         local wake=self.discoveryAt
+        if self.throughputAt and (not wake or self.throughputAt<wake) then wake=self.throughputAt end
         local turboWake=self.turbo:NextWake(now)
         local turboReady=self.turbo:PacketReady(now)
         if turboWake and (not turboReady or turboWake>now) and (not wake or turboWake<wake) then wake=turboWake end
