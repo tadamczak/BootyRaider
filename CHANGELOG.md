@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.14 — 2026-12-08
+
+- Keep dragged Group tiles under the cursor and align View on wrapped filter rows.
+- Put Raid Sync ahead of Save Raid and show the pause icon when recording.
+- Add Give Item to LM after an empty loot roll and support Shift-click links in the Reycoin list.
+- Align Soft Reserve import messages and use a smaller Reycoin status.
+
 ## 2.1.0-dev.13 — 2026-12-08
 
 - Match the native Group slot columns and keep View beside Search on narrow windows.

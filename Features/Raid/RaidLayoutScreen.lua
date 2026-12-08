@@ -810,7 +810,7 @@ function RaidManagement.UpdateActionAvailability(page, testRaid)
         local status=page.getRecordingStatus and page.getRecordingStatus()
         local attendance=Raider.Runtime.GetAttendance()
         controls.live:SetText(status=="recording" and "Pause recording" or "Resume recording")
-        UI.SetClassicButtonIcon(controls.live, status=="recording" and "stop" or "start")
+        UI.SetClassicButtonIcon(controls.live, status=="recording" and "pause" or "start")
         Raider.UI.ComponentsAPI.SetButtonEnabled(controls.live,not testRaid and status~=nil and attendance and not attendance.syncEnded and Raider.Runtime.IsInRaid())
     end
 end
@@ -984,8 +984,8 @@ local function ToolSpecs(page, kind)
     page.toolActionSpecs = page.toolActionSpecs or {
         view = {{key="list",caption="List",icon="list"}, {key="groups",caption="Groups",icon="groups"}},
         session = {{key="recording",source=controls.live,icon="start"},
-            {key="save",source=controls.export,caption="Save Raid",icon="save"},
             {key="sync",source=controls.raidSync,caption="Raid Sync",icon="refresh"},
+            {key="save",source=controls.export,caption="Save Raid",icon="save"},
             {key="leave",source=controls.leave,caption="Leave Session",icon="quit"},
             {key="quit",source=controls.quit,caption="End & Save",icon="stop"}},
         leader = {{key = "rl-mode", source = controls.leaderMode, caption = "RL Mode", icon = "raid_tools", openRaid = true},

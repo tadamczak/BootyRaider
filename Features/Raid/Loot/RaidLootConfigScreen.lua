@@ -2,6 +2,15 @@ local Raider = BootyRaider
 local Loot = Raider.Modules.RaidLoot
 local Match = Raider.Core and Raider.Core.Compatibility and Raider.Core.Compatibility.Match or string.match
 
+local function ClassColoredName(name, member)
+    if not name or name == "" then return "Unknown" end
+    local class = member and string.upper(member.classFile or member.class or "")
+    local color = class and ((RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]) or Raider.UI.ComponentsAPI.Theme.classColors[class])
+    if not color then return name end
+    return string.format("|cff%02x%02x%02x%s|r", math.floor(color.r * 255 + 0.5),
+        math.floor(color.g * 255 + 0.5), math.floor(color.b * 255 + 0.5), name)
+end
+
 local function AttachReyCoinAdd(view, refresh)
     local function Submit()
         local name = string.gsub(view.reyCoinInput:GetText() or "", "^%s*(.-)%s*$", "%1")
@@ -115,11 +124,16 @@ function Loot.CreateSidePanels(page, view)
     page.reyCoinScroll = view.reyCoinScroll
     page.reyCoinCanvas = view.reyCoinCanvas
     page.reyCoinRows = view.reyCoinRows
+    local membersByName = {}
     local function RefreshReyCoinList()
         local attendance = Raider.Services.Raid.GetReyCoinAttendance()
         local members = attendance and attendance.members
-        local count = 0
         local transfers = Raider.Services.Raid.GetPendingReyCoinTransfers()
+        if attendance and transfers[1] then
+            for _, member in ipairs(attendance.departedMembers or {}) do membersByName[string.lower(member.name or "")] = member end
+            for _, member in ipairs(members or {}) do membersByName[string.lower(member.name or "")] = member end
+        end
+        local count = 0
         local transferIndex
         for transferIndex = 1, table.getn(transfers) do
             local transfer = transfers[transferIndex]
@@ -127,11 +141,13 @@ function Loot.CreateSidePanels(page, view)
                 count = count + 1
                 local row = view.reyCoinRows[count]
                 row.pendingTransfer = transfer; row.playerName = nil
-                row.label:SetText((transfer.winner or "Unknown") .. (transfer.state == "awaiting_trade" and " - awaiting trade" or " - awaiting item"))
+                local winner = ClassColoredName(transfer.winner, membersByName[string.lower(transfer.winner or "")])
+                row.label:SetText(winner .. (transfer.state == "awaiting_trade" and " - awaiting trade" or " - awaiting item"))
                 row.remove.text:SetText("X")
                 row:Show()
             end
         end
+        for key in pairs(membersByName) do membersByName[key] = nil end
         local memberIndex
         for memberIndex = 1, table.getn(members or {}) do
             local member = members[memberIndex]
@@ -140,7 +156,7 @@ function Loot.CreateSidePanels(page, view)
                 count = count + 1
                 local row = view.reyCoinRows[count]
                 row.pendingTransfer = nil; row.playerName = member.name
-                row.label:SetText((member.name or "Unknown") .. " - " .. (member.reyCoinItemLink and (Match(member.reyCoinItemLink, "%[([^%]]+)%]") or member.reyCoinItemLink) or "Manual"))
+                row.label:SetText(ClassColoredName(member.name, member) .. " - " .. (member.reyCoinItemLink and (Match(member.reyCoinItemLink, "%[([^%]]+)%]") or member.reyCoinItemLink) or "Manual"))
                 row.remove.text:SetText("X")
                 row:Show()
             end
@@ -193,12 +209,17 @@ function Loot.CreateSidePanels(page, view)
     view.reyCoinItem:SetScript("OnEscapePressed", function() this:ClearFocus() end)
     Raider.UI.ComponentsAPI.AttachPlaceholder(view.reyCoinInput, "Player name")
     Raider.UI.ComponentsAPI.AttachPlaceholder(view.reyCoinItem, "Item")
+    if Raider.UI.ComponentsAPI.AttachItemLinkInput then
+        Raider.UI.ComponentsAPI.AttachItemLinkInput(view.reyCoinPanel, view.reyCoinItem,
+            function(link) return Raider.Services.LootRollRequest.Normalize({link=link}) end)
+    end
     page.reyCoinItem = view.reyCoinItem
     view.reyCoinAdd = Raider.UI.ComponentsAPI.CreateButton(view.reyCoinPanel, nil, "Add", 40, 22)
     page.reyCoinInput = view.reyCoinInput; page.reyCoinAdd = view.reyCoinAdd
     view.reyCoinAdd:SetPoint("LEFT", view.reyCoinItem, "RIGHT", 4, 0)
     view.reyCoinInput:SetFrameLevel(view.reyCoinPanel:GetFrameLevel() + 3); view.reyCoinAdd:SetFrameLevel(view.reyCoinPanel:GetFrameLevel() + 3)
-    view.reyCoinFeedback = Raider.UI.ComponentsAPI.CreateComponentLabel(view.reyCoinPanel, "", "gold")
+    view.reyCoinFeedback = Raider.UI.ComponentsAPI.CreateLabel(view.reyCoinPanel, nil, "OVERLAY", "GameFontHighlightSmall")
+    view.reyCoinFeedback:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
     view.reyCoinFeedback:SetPoint("BOTTOMLEFT", view.reyCoinPanel, "BOTTOMLEFT", 8, 43)
     view.reyCoinFeedback:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -8, 43)
     view.reyCoinFeedback:SetHeight(16); view.reyCoinFeedback:SetJustifyH("LEFT")

@@ -561,6 +561,14 @@ local function CanGive(roll, name)
     return candidate, slot
 end
 
+local function NoRollLootMaster(roll)
+    if not roll or not roll.slot or roll.manual or roll.raidRoll or roll.awarded
+        or activeRoll or raidRollPending or lastRollBySource[currentLootSession] ~= roll
+        or not roll.results or table.getn(roll.results) ~= 0
+        or not RaidService.IsPlayerLootMaster() then return end
+    return UnitName("player")
+end
+
 function MasterLootWindow.ResolveTies(roll)
     roll.tieGroups=Raider.Services.LootRollRequest.GetTieGroups(roll)
     if Raider.Services.LootRollRequest.HasBlockingTie(roll,roll.tieGroups) then
@@ -702,6 +710,16 @@ local function FindMatchingLootSlot(link)
     for slot = 1, lootCount do
         if LootSlotIsItem(slot) and GetLootSlotLink(slot) == link then return slot end
     end
+end
+
+local function ShowNoRollAward(row, roll)
+    local name = NoRollLootMaster(roll)
+    if not name or not FindMatchingLootSlot(roll.link) then return end
+    local button = row.noRollAward
+    button.roll = roll
+    UI.SetButtonEnabled(button, FindCandidate(name) ~= nil)
+    button:Show()
+    row.text:SetPoint("RIGHT", button, "LEFT", -6, 0)
 end
 
 local function FindHistoryForItem(source, slot, link)
@@ -999,6 +1017,7 @@ RefreshResults = function()
     for index = 1, MAX_LIVE_ROWS do
         local row = liveRows[index]
         row.rerollRange = nil; if row.rerollButton then row.rerollButton:Hide() end
+        if row.noRollAward then row.noRollAward.roll = nil; row.noRollAward:Hide() end
         local result = liveResults and liveResults[firstLiveResult + index - 1]
         if result then
             -- This renderer already uses Lua 5.0's full allowance of upvalues.
@@ -1053,6 +1072,7 @@ RefreshResults = function()
             row.text:ClearAllPoints(); row.text:SetPoint("LEFT", row, "LEFT", 5, 0); row.text:SetPoint("RIGHT", row, "RIGHT", -85, 0)
             row.text:SetText(liveRoll.raidRollResult or (raidRollPending == liveRoll and "Raid roll in progress..." or (activeRoll == liveRoll and "Waiting for rolls..." or "No rolls")))
             row.text:SetTextColor(activeRoll == liveRoll and 1 or 0.48, activeRoll == liveRoll and 1 or 0.48, activeRoll == liveRoll and 1 or 0.48)
+            row:ShowNoRollAward(liveRoll)
             row.giveButton:Hide(); row:Show()
         else row.playerName = nil; row.roll = nil; row.result = nil; row.itemHit:Hide(); row.valueText:Hide(); row:Hide() end
     end
@@ -1817,6 +1837,17 @@ for index = 1, MAX_LIVE_ROWS do
     row.rerollButton:SetPoint("RIGHT",row,"RIGHT",-5,-1)
     row.rerollButton:SetScript("OnClick",function() local owner=this:GetParent();MasterLootWindow.Reroll(owner.roll,owner.rerollRange) end)
     row.rerollButton:Hide()
+    if index == 1 then
+        row.ShowNoRollAward = ShowNoRollAward
+        row.noRollAward = UI.CreateButton(row, nil, "Give Item to LM", 108, 16)
+        row.noRollAward:SetPoint("RIGHT", row, "RIGHT", -5, -1)
+        row.noRollAward:SetScript("OnClick", function()
+            local roll = this.roll
+            local name = this:IsEnabled() and NoRollLootMaster(roll)
+            if name then AwardToPlayer(roll, name) end
+        end)
+        row.noRollAward:Hide()
+    end
     row:Hide(); liveRows[index] = row
 end
 

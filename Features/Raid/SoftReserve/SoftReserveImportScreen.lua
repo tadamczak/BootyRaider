@@ -26,6 +26,10 @@ local function IsCursorOverFrame(frame)
 end
 
 function SoftReserve.CreateSoftReserveImportDialog(options)
+    local inset, footerHeight, statusHeight = 8, 22, 16
+    local statusBottom = inset + footerHeight + inset
+    local exportTop, editorInset = 97, 6
+    local exportBottom = statusBottom + statusHeight + inset
     local dialog
     dialog = Raider.UI.ComponentsAPI.CreateTextEditor("BootyRaiderSoftReserveImport", "Import Soft Reserves", 16000, function(value)
         if options.isTestRaid and options.isTestRaid() then
@@ -52,11 +56,23 @@ function SoftReserve.CreateSoftReserveImportDialog(options)
     dialog.exportLabel = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormalSmall")
     dialog.exportLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -80); dialog.exportLabel:SetText("RollFor export")
     dialog.exportFrame = Raider.UI.ComponentsAPI.CreateContainer(nil, dialog)
-    dialog.exportFrame:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -97)
-    dialog.exportFrame:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -28, 38)
+    dialog.exportFrame:SetPoint("TOPLEFT", dialog, "TOPLEFT", inset, -exportTop)
+    dialog.exportFrame:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -28, exportBottom)
+    dialog.bootyEditorTopInset = exportTop + editorInset
+    dialog.bootyEditorBottomInset = exportBottom + editorInset
     Raider.UI.ComponentsAPI.MoveEditorSurface(dialog.scroll, dialog.exportFrame)
-    dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint("TOPLEFT", dialog.exportFrame, "TOPLEFT", 6, -6)
-    dialog.scroll:SetPoint("BOTTOMRIGHT", dialog.exportFrame, "BOTTOMRIGHT", -6, 6)
+    dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint("TOPLEFT", dialog.exportFrame, "TOPLEFT", editorInset, -editorInset)
+    dialog.scroll:SetPoint("BOTTOMRIGHT", dialog.exportFrame, "BOTTOMRIGHT", -editorInset, editorInset)
+    dialog.counter:ClearAllPoints()
+    dialog.counter:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", inset, statusBottom)
+    dialog.counter:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -inset, statusBottom)
+    dialog.counter:SetHeight(statusHeight)
+    dialog.counter:SetJustifyH("LEFT"); dialog.counter:SetJustifyV("MIDDLE")
+    local setMessage = dialog.SetMessage
+    function dialog:SetMessage(message, isError)
+        setMessage(self, message, isError)
+        self.counter:Show()
+    end
     local openEditor = dialog.Open
     dialog.Open = function(self, value)
         local testMode = options.isTestRaid and options.isTestRaid()
@@ -69,13 +85,13 @@ function SoftReserve.CreateSoftReserveImportDialog(options)
         openEditor(self, testMode and "" or (options.getRollForExport() or value or ""))
         if testMode then self.url:SetFocus() end
     end
-    dialog.cancel:ClearAllPoints(); dialog.cancel:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -86, 8)
-    dialog.review = Raider.UI.ComponentsAPI.CreateButton(dialog, nil, "Review custom changes", 180, 22)
-    dialog.review:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 8, 8)
+    dialog.cancel:ClearAllPoints(); dialog.cancel:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -86, inset)
+    dialog.review = Raider.UI.ComponentsAPI.CreateButton(dialog, nil, "Review custom changes", 180, footerHeight)
+    dialog.review:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", inset, inset)
     dialog.review:SetScript("OnClick", function()
         if options.page and options.page.OpenSRReview and not options.page.OpenSRReview() then dialog:SetMessage("No custom changes are awaiting review.", false) end
     end)
-    dialog.save:ClearAllPoints(); dialog.save:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -8, 8)
+    dialog.save:ClearAllPoints(); dialog.save:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -inset, inset)
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(dialog, options.page) end
     return dialog
 end

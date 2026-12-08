@@ -395,12 +395,12 @@ function List.LayoutListToolbar(page, lootMasterMode, settings)
     local baseHeight = toolbarTop + 130 + submenuOffset
     local rowHeight, rowGap = 24, 6
     local rowTop = (baseHeight - rowHeight - bottomBevel) / 2
-    local viewWidth = 0
+    local viewWidth, viewGap = 0, 8
     local firstRowWidth = available
     if view then
         view.bootyFlowWidth = view.bootyFlowWidth or view:GetWidth()
         viewWidth = math.min(available, view.bootyFlowWidth)
-        firstRowWidth = math.max(0, available - viewWidth - 8)
+        firstRowWidth = math.max(0, available - viewWidth - viewGap)
     end
     controls.filterLabel:Hide()
     local filterBottom, filterWidth = rowTop + rowHeight, 0
@@ -455,17 +455,27 @@ function List.LayoutListToolbar(page, lootMasterMode, settings)
     end
     local bottom = filterBottom
     if showSearch then bottom = math.max(bottom, searchTop + rowHeight) end
+    page.classicSearchWidth = math.max(1, math.min(178, searchWidth))
+    local searchRight = 6 + page.classicSearchWidth + refreshWidth
     if view then
-        view:ClearAllPoints(); view:SetPoint("TOPRIGHT", toolbar, "TOPRIGHT", -6, -viewTop)
+        local besideSearch = showSearch and searchTop > rowTop and viewTop == searchTop
+        view:ClearAllPoints()
+        if besideSearch then
+            view:SetPoint("LEFT", controls.refreshButton, "RIGHT", viewGap, 0)
+        else
+            view:SetPoint("TOPRIGHT", toolbar, "TOPRIGHT", -6, -viewTop)
+        end
         view:SetWidth(viewWidth); view:SetHeight(rowHeight)
         view:SetFrameLevel(toolbar:GetFrameLevel() + 2); view:Show()
         bottom = math.max(bottom, viewTop + rowHeight)
-        if viewTop > rowTop then wrappedRight = math.max(wrappedRight, pageWidth - 6) end
+        if viewTop > rowTop then
+            local viewRight = besideSearch and searchRight + viewGap + viewWidth or pageWidth - 6
+            wrappedRight = math.max(wrappedRight, viewRight)
+        end
     end
     page.classicSearchOffset = bottom - rowTop - rowHeight
-    page.classicSearchWidth = math.max(1, math.min(178, searchWidth))
     if showSearch and searchTop > rowTop then
-        wrappedRight = math.max(wrappedRight, 6 + page.classicSearchWidth + refreshWidth)
+        wrappedRight = math.max(wrappedRight, searchRight)
     end
     controls.searchBox:SetHeight(24)
     controls.searchBox:SetWidth(page.classicSearchWidth)

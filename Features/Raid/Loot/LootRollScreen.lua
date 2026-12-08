@@ -17,44 +17,6 @@ function Dialog.Create(options)
     frame.item = UI.CreateFramedEditBox(frame, nil, 304, 22)
     frame.item:SetPoint("TOPLEFT", frame.label, "BOTTOMLEFT", 0, -8)
     frame.item:SetWidth(304); frame.item:SetHeight(22); frame.item:SetAutoFocus(false)
-    frame.item:SetScript("OnEditFocusLost",function() frame.itemFocused=nil end)
-    local linkBinding,bagBinding
-    local function DetachLinkInput()
-        if linkBinding then
-            linkBinding.active=false
-            if ChatEdit_InsertLink==linkBinding.wrapper then ChatEdit_InsertLink=linkBinding.original end
-            linkBinding=nil
-        end
-        if bagBinding then
-            bagBinding.active=false
-            if ContainerFrameItemButton_OnClick==bagBinding.wrapper then ContainerFrameItemButton_OnClick=bagBinding.original end
-            bagBinding=nil
-        end
-    end
-    frame:SetScript("OnShow",function()
-        DetachLinkInput()
-        if type(ChatEdit_InsertLink)=="function" then
-            local binding={active=true,original=ChatEdit_InsertLink}
-            binding.wrapper=function(link)
-                if binding.active and frame:IsVisible() and frame.itemFocused
-                    and Raider.Services.LootRollRequest.Normalize({link=link}) then frame.item:SetText(link);return true end
-                return binding.original(link)
-            end
-            linkBinding=binding;ChatEdit_InsertLink=binding.wrapper
-        end
-        if type(ContainerFrameItemButton_OnClick)=="function" then
-            local binding={active=true,original=ContainerFrameItemButton_OnClick}
-            binding.wrapper=function(button,ignoreModifiers)
-                if binding.active and frame:IsVisible() and frame.itemFocused and button=="LeftButton" and not ignoreModifiers
-                    and IsShiftKeyDown() and not IsControlKeyDown() and this and this.GetID and this:GetParent() then
-                    local link=GetContainerItemLink(this:GetParent():GetID(),this:GetID())
-                    if Raider.Services.LootRollRequest.Normalize({link=link}) then frame.item:SetText(link);return end
-                end
-                return binding.original(button,ignoreModifiers)
-            end
-            bagBinding=binding;ContainerFrameItemButton_OnClick=binding.wrapper
-        end
-    end)
     frame.types, frame.selected, frame.typeChecks, frame.memberEntries = {}, {}, {}, {}
     frame.openRoll = true
     local binding = {ensure=function() end, get=function(key) return frame.types[key] end,
@@ -77,7 +39,7 @@ function Dialog.Create(options)
         UI.Settings.SetCheckboxEnabled(frame.typeChecks[98],eligible)
     end
     frame.item:SetScript("OnTextChanged",UpdateItemTypes)
-    frame.item:SetScript("OnEditFocusGained",function() frame.itemFocused=true;UpdateItemTypes() end)
+    frame.item:SetScript("OnEditFocusGained",UpdateItemTypes)
     frame.membersButton = UI.CreateButton(frame, nil, "Add rollers", 140, 22)
     frame.membersButton:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -118)
     UI.SetClassicButtonIcon(frame.membersButton,"roster")
@@ -106,10 +68,12 @@ function Dialog.Create(options)
     frame.item:SetScript("OnEscapePressed",function() if frame.memberMenu:IsOpen() then frame.memberMenu:Close() else frame:Hide() end end)
     local projectHide=frame:GetScript("OnHide")
     frame:SetScript("OnHide",function()
-        DetachLinkInput();frame.itemFocused=nil
         frame.memberMenu:Close(); frame.item:ClearFocus()
         if projectHide then projectHide() end
     end)
+    if UI.AttachItemLinkInput then
+        UI.AttachItemLinkInput(frame, frame.item, function(link) return Raider.Services.LootRollRequest.Normalize({link=link}) end)
+    end
     frame.yes:SetScript("OnClick",function()
         local names
         if not frame.openRoll then

@@ -223,6 +223,8 @@ function Screen.Create(parent, host)
         page.CancelSessionSave()
         if Raider.Modules.RaidLog then Raider.Modules.RaidLog.Close() end
         if page.lootMasterController then page.lootMasterController.Close() end
+        page.reyCoinSolo = nil
+        page.reyCoinPanel:Hide()
         page:Hide();lifecycle:Hide();lifecycle:CancelRosterUpdate()
     end
     function controller:ClearSelection() selectedName=nil end

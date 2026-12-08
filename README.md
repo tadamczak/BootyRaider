@@ -11,6 +11,8 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 - Raid sessions, attendance and loot history, including players who leave early.
 - Open **Active Raids** or **Saved Raids** next to **New Raid** to choose which sessions to see.
 - Loot Master tools and MS, OS, Tmog, Reycoin and SR rolls.
+- After a master loot roll ends with no rolls, **Give Item to LM** awards the item to the current Loot Master.
+- In **Reycoin list**, focus **Item** and Shift-click an item to enter its link.
 - Editable raid auto-loot presets; default inclusions cover MC cores and BWL Elementium Ore.
 - Rank checkboxes grant extra rights; ordinary MS / OS / eligible Tmog rolls do not require them.
 - Tmog uses equipment slots, including all main-hand, off-hand and ranged items.
@@ -33,6 +35,7 @@ With the integrated Raid tab and **Use Booty logo** enabled, click the logo to o
 ## Installation
 
 - Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 0.2.0-dev.6 or later and **BootyRaider** in `Interface/AddOns`.
+- Use BootyLib 1.0.1-dev.7 or later with BootyRaider 2.1.0-dev.14 to enable item link input and the pause icon.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use compatible BootyRaider builds. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.
