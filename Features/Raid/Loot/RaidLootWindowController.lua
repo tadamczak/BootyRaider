@@ -285,7 +285,6 @@ function Loot.CreateLootMasterController(options)
         controller.srButton = sr; controller.rulesButton = rules
         controller.newRollButton = newRoll
         grip = UI.CreateResizeGrip(window)
-        grip:ClearAllPoints(); grip:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -6, 6)
         controller.resizeGrip = grip
         grip:SetScript("OnMouseDown", function() window:StartSizing("BOTTOMRIGHT") end)
         grip:SetScript("OnMouseUp", function() window:StopMovingOrSizing(); SaveGeometry(); controller.Refresh() end)

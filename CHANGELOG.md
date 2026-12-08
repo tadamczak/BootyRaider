@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.15 — 2026-12-08
+
+- Display interactive item links in the Reycoin list and align its footer margins.
+- Match Master Loot to the Loot Master Mode window and align their resize indicators.
+
 ## 2.1.0-dev.14 — 2026-12-08
 
 - Keep dragged Group tiles under the cursor and align View on wrapped filter rows.
