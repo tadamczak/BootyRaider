@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.16 — 2026-12-10
+
+- Declare verified profiling call signatures for safe BootyProfiler timing and heap attribution; gameplay behavior is unchanged.
+
 ## 2.1.0-dev.15 — 2026-12-08
 
 - Display interactive item links in the Reycoin list and align its footer margins.
