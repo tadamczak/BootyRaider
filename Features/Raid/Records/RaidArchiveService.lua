@@ -33,6 +33,14 @@ end
 local function Parent(archive,ref)
     if ref then return archive.origins[ref[1]]..":op:"..ref[2] end
 end
+function A.HasChange(archive,id,key)
+    local row=archive.entries[id]
+    if not row then return false end
+    for _,change in ipairs(row[7]) do
+        if archive.keys[change[1]]==key then return true end
+    end
+    return false
+end
 function A.Decode(archive,raidId,id)
     local row=archive.entries[id];if not row then return nil end
     local cache=decoded[archive];if not cache then cache=setmetatable({}, {__mode="v"});decoded[archive]=cache end
@@ -66,18 +74,18 @@ function A.Maps(archive)
     if archive then for key,map in pairs(maps) do for index,value in ipairs(archive[key]) do map[value]=index end end end
     return maps
 end
+local function Ref(archive,maps,id)
+    if not id then return false end
+    local _,_,origin,sequence=string.find(id,"^(.*):op:(%d+)$")
+    assert(origin and sequence,"Invalid archive parent")
+    return {Intern(archive,maps,"origins",origin),tonumber(sequence)}
+end
 function A.Encode(archive,maps,operation,marker)
-    local function Ref(id)
-        if not id then return false end
-        local _,_,origin,sequence=string.find(id,"^(.*):op:(%d+)$")
-        assert(origin and sequence,"Invalid archive parent")
-        return {Intern(archive,maps,"origins",origin),tonumber(sequence)}
-    end
     local changes={}
     for _,change in ipairs(marker.changes) do
         local bases=false
-        if change.bases then bases={};for _,id in ipairs(change.bases) do table.insert(bases,Ref(id)) end end
-        table.insert(changes,{Intern(archive,maps,"keys",change.key),change.valueFingerprint,change.deleted and true or false,Ref(change.base),bases})
+        if change.bases then bases={};for _,id in ipairs(change.bases) do table.insert(bases,Ref(archive,maps,id)) end end
+        table.insert(changes,{Intern(archive,maps,"keys",change.key),change.valueFingerprint,change.deleted and true or false,Ref(archive,maps,change.base),bases})
     end
     archive.entries[operation.id]={Intern(archive,maps,"origins",operation.origin),operation.sequence,
         Intern(archive,maps,"authors",operation.author),operation.timestamp,Intern(archive,maps,"kinds",operation.kind),marker.fingerprint,changes}

@@ -11,6 +11,7 @@ Sync.limits={packet=240,rate=1024,burst=2048,packetsPerTick=8,codecNodes=128,
 -- CHAT_MSG_ADDON(prefix,text,channel,sender). GUILD + recipient routing avoids
 -- assuming the later WHISPER API. Routing is not encryption or authentication.
 local emptyValues={} -- Read-only fallback for inactive queues/maps in hot worker paths.
+local decodeOwned=Raider.Services.RaidSyncCodec and Raider.Services.RaidSyncCodec.BeginDecode
 local maxCachedMissingPages=512
 local requestFields={"request","backgroundRequest"}
 local streamFields={"outgoing","backgroundOutgoing","encoding","backgroundEncoding"}
@@ -130,7 +131,7 @@ end
 function Sync.New(options)
     options=options or {}
     local self={options=options,journal=options.journal or Raider.Services.RaidJournal,
-        codec=options.codec or Raider.Services.RaidSyncCodec,db=options.db,enabled=false,
+        codec=options.codec or Raider.Services.RaidSyncCodec,ownedDecoder=decodeOwned,db=options.db,enabled=false,
         peers={},incompatiblePeers={},retiredSessions={},outbox={},controls={},incoming={},completed={},decodes={},exports={},dependencies={},sentOperations={},receipts={},receiptRanges=0,
         sequence=0,generation=0,revision=0,tokens=Sync.limits.burst,bufferBytes=0,catchup={},catchupCandidates={},catchupTargets={},
         stats={sentBytes=0,receivedBytes=0,applied=0,duplicates=0,conflicts=0,retries=0,rejected=0}}
@@ -1319,7 +1320,7 @@ function Sync.New(options)
         if payload.offset==0 then RaidTransfer(peer.name,payload.raidId,"send","snapshot") end
         return true
     end
-    local function StatePage(peer,payload,request)
+    local function StatePage(peer,payload,request,owned)
         if not StateEnabled() or request.payload.type~="state-request" or payload.raidId~=request.payload.raidId
             or not Text(payload.token,300) or not Integer(payload.offset,131072) or payload.offset~=request.payload.offset
             or type(payload.entries)~="table" or Count(payload.entries)>statePageEntries or type(payload.last)~="boolean" then return Reject("invalid-state-page",peer.name) end
@@ -1352,9 +1353,9 @@ function Sync.New(options)
         if payload.leader~=nil and (not Text(payload.leader,96) or payload.broadcast and not payload.audience[payload.leader]) then return Reject("invalid-state-leader",peer.name) end
         if payload.offset==0 then current.raidName=InventoryRaidLabel(peer,payload.raidId) end
         current.leader=payload.leader;current.activity=Now();current.repair=nil
-        self.stateDelivery={payload=payload,index=1,request=request};return true
+        self.stateDelivery={entries=payload.entries,count=count,last=payload.last,index=1,request=request,owned=owned};return true
     end
-    local function Dispatch(peer,payload,receiptId,receiptSession)
+    local function Dispatch(peer,payload,receiptId,receiptSession,owned)
         if peer.blocked then return true,"blocked-peer" end
         if type(payload)~="table" or payload.scope~=self.scope then return Reject("invalid-message-scope",peer.name) end
         -- A surviving sender can still have chunks addressed to our previous
@@ -1542,7 +1543,7 @@ function Sync.New(options)
         end
         if not request then return true,"stale-response" end
         request.activity=Now()
-        if kind=="state-page" then return StatePage(peer,payload,request)
+        if kind=="state-page" then return StatePage(peer,payload,request,owned)
         elseif kind=="state-reset" then
             if request.payload.type~="state-request" or payload.raidId~=request.payload.raidId then return Reject("invalid-state-reset",peer.name) end
             self.stateImport=nil;self.stateDelivery=nil;DropRequest(request);peer.cooldown=Now()+0.5;return true
@@ -1667,7 +1668,7 @@ function Sync.New(options)
         if importing then
             local delivery=self.stateDelivery
             Offer(importing.peer,importing.raidId,(delivery or importing.last) and "applying" or "queued",
-                "receive",importing.priority,importing.offset+(delivery and math.min(delivery.index-1,Count(delivery.payload.entries)) or 0),importing.job.expected,"records staged",nil,"snapshot",
+                "receive",importing.priority,importing.offset+(delivery and math.min(delivery.index-1,delivery.count) or 0),importing.job.expected,"records staged",nil,"snapshot",
                 importing.last and "applying" or "receiving")
         end
         for _,work in pairs(self.incoming) do
@@ -1814,7 +1815,7 @@ function Sync.New(options)
             local activity=activities[importing.peer]
             if activity and (activity.raidId and activity.raidId~=importing.raidId or activity.kind and activity.kind~="snapshot") then return end
             local delivery=self.stateDelivery
-            local done=importing.offset+(delivery and math.min(delivery.index-1,Count(delivery.payload.entries)) or 0)
+            local done=importing.offset+(delivery and math.min(delivery.index-1,delivery.count) or 0)
             if importing.job.expected>0 then
                 status.transfer={kind="snapshot",direction="receive",raidId=importing.raidId,peer=importing.peer,
                     raidName=importing.raidName or activity.raidName,done=done,total=importing.job.expected,unit="entries"}
@@ -2731,13 +2732,14 @@ function Sync.New(options)
         if importing and Runnable(importing.priority,importing.raidId) then
             local delivery=self.stateDelivery
             if delivery then
-                local entry=delivery.payload.entries[delivery.index]
-                if entry then
-                    local ok,reason=importing.job:Push(entry)
+                if delivery.index<=delivery.count then
+                    local entry=delivery.entries[delivery.index]
+                    if delivery.owned then delivery.entries[delivery.index]=nil end
+                    local ok,reason=operations.PushStateEntry(importing.job,entry,delivery.owned)
                     if not ok then self.stateImport=nil;self.stateDelivery=nil;DropRequest(delivery.request);Reject(reason,importing.peer,"state import");return end
                     delivery.index=delivery.index+1
                 else
-                    importing.offset=importing.offset+Count(delivery.payload.entries);importing.last=delivery.payload.last
+                    importing.offset=importing.offset+delivery.count;importing.last=delivery.last
                     DropRequest(delivery.request);self.stateDelivery=nil
                 end
             elseif importing.last then
@@ -3242,7 +3244,10 @@ function Sync.New(options)
                 local done,payload,failure
                 if decode.payload then done=true;payload=decode.payload
                 else
-                    if not decode.job then decode.job=self.codec.BeginDecode(table.concat(decode.chunks));decode.chunks=nil end
+                    if not decode.job then
+                        decode.owned=self.codec.BeginDecode==self.ownedDecoder
+                        decode.job=self.codec.BeginDecode(table.concat(decode.chunks));decode.chunks=nil
+                    end
                     done,payload,failure=decode.job:Step(Sync.limits.codecNodes)
                 end
                 if done then
@@ -3262,7 +3267,7 @@ function Sync.New(options)
                             if self.request and self.request.peer==decode.sender then self.request=nil end
                         elseif self.peers[decode.sender] and Authority(decode.sender) then
                             self.dispatchBytes=decode.bytes
-                            local accepted=Dispatch(self.peers[decode.sender],payload,decode.receiptId,decode.receiptSession)
+                            local accepted=Dispatch(self.peers[decode.sender],payload,decode.receiptId,decode.receiptSession,decode.owned)
                             self.dispatchBytes=nil
                             if not accepted then
                                 self.peers[decode.sender].blocked=true;self.peers[decode.sender].blockReason=self.lastError

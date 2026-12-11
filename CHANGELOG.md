@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.19 — 2026-12-11
+
+- Reduce temporary allocations when sending and receiving raid snapshots. Interrupted transfers continue to recover on reconnect.
+
 ## 2.1.0-dev.18 — 2026-12-11
 
 - Reduce temporary allocations after combat by reusing synchronization coverage checks and keeping idle transport asleep during local history maintenance.
