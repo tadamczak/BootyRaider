@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.24 — 2026-12-12
+
+- Trim the bottom of the Raid background and fade its top edge to black.
+
 ## 2.1.0-dev.23 — 2026-12-11
 
 - Add a dark battlefield background behind the main Raid content.
