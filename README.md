@@ -6,7 +6,7 @@ Raid and loot management for **WoW 1.12**. Works standalone or inside **BootySui
 
 ## Features
 
-With the integrated Raid tab and **Use Booty logo** enabled, click the logo to open settings in standalone mode or BootySuite.
+Configure the native Raid tab in **Settings → BootyRaider → Integrated UI → Raid**. In standalone Settings, **Integrated UI** appears directly in the menu. With the integrated Raid tab and **Use Booty logo** enabled, click the logo to open settings in standalone mode or BootySuite.
 
 - Raid sessions, attendance and loot history, including players who leave early.
 - Open **Active Raids** or **Saved Raids** next to **New Raid** to choose which sessions to see.

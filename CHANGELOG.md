@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.20 — 2026-12-11
+
+- Rename the native Raid tab settings branch to Integrated UI.
+
 ## 2.1.0-dev.19 — 2026-12-11
 
 - Reduce temporary allocations when sending and receiving raid snapshots. Interrupted transfers continue to recover on reconnect.

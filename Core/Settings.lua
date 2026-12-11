@@ -213,13 +213,15 @@ local function GroupFields(prefix,path)
         Field(prefix..suffix,groupLabels[suffix] or SplitLabel(suffix),kind,fieldPath,minimum,maximum,options,enabled)
     end
 end
+local integratedUI = "Integrated UI"
+
 local function AddSectionResets()
     local sections,order={},{}
     for _,field in ipairs(fields) do
         local path=field.path or {}
         local eligible=path[1]=="Addon UI" and ((path[2]=="Raid" and path[3]=="Layout" and (path[4]=="Group view" or path[4]=="List view")) or
             (path[2]=="Raid Stats" or path[2]=="CSR") and path[3]=="Layout") or
-            path[1]=="Game UI" and path[2]=="Raid" and path[3]=="Layout" or path[1]=="Addon Messages" and path[2]=="Loot Master"
+            path[1]==integratedUI and path[2]=="Raid" and path[3]=="Layout" or path[1]=="Addon Messages" and path[2]=="Loot Master"
         if eligible and field.persist~=false and not field.profileOnly then
             local id=table.concat(path,"/")
             if not sections[id] then sections[id]={path=path,keys={}};table.insert(order,id) end
@@ -279,14 +281,14 @@ function Settings.Get()
         local minimap=Field("hideMinimapIcon","Hide minimap icon","checkbox",{"General"})
         minimap.default=false;minimap.standaloneOnly=true
         GroupFields("raidGroup",{"Addon UI","Raid","Layout","Group view"})
-        local nativeTab=Field("useBootyRaidTab","Use BootyRaider as default Raid tab","checkbox",{"Game UI","Raid","Interface"})
+        local nativeTab=Field("useBootyRaidTab","Use BootyRaider as default Raid tab","checkbox",{integratedUI,"Raid","Interface"})
         nativeTab.legacyKey=Raider.Database.GetLegacyPreferenceKey(nativeTab.key)
         nativeTab.retiredKey=nativeTab.legacyKey
-        local nativeLogo=Field("useBootyRaidLogo","Use Booty logo","checkbox",{"Game UI","Raid","Interface"},nil,nil,nil,function(store) return store.useBootyRaidTab==true end)
+        local nativeLogo=Field("useBootyRaidLogo","Use Booty logo","checkbox",{integratedUI,"Raid","Interface"},nil,nil,nil,function(store) return store.useBootyRaidTab==true end)
         nativeLogo.legacyKey=Raider.Database.GetLegacyPreferenceKey(nativeLogo.key)
         nativeLogo.retiredKey=nativeLogo.legacyKey
-        GroupFields("nativeRaidGroup",{"Game UI","Raid","Layout","Group view"})
-        local buttonStyle=Field("nativeRaidButtonStyle","Action button style","choice",{"Game UI","Raid","Interface"},nil,nil,
+        GroupFields("nativeRaidGroup",{integratedUI,"Raid","Layout","Group view"})
+        local buttonStyle=Field("nativeRaidButtonStyle","Action button style","choice",{integratedUI,"Raid","Interface"},nil,nil,
             {{text="Game texture",value="game"},{text="Booty red",value="booty"}})
         buttonStyle.profileOnly=true
         buttonStyle.readSaved=Raider.Database.NormalizeNativeRaidButtonStyle
