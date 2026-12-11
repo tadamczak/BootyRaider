@@ -34,7 +34,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 ## Installation
 
-- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.18 or later and **BootyRaider** in `Interface/AddOns`. The battlefield background fades to black at the top and ends at the filters when the raid roster is shown.
+- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.18 or later and **BootyRaider** in `Interface/AddOns`. When the raid roster is shown, the battlefield background fills the area below the filters in List and Groups and fades to black at the top.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use compatible BootyRaider builds. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.

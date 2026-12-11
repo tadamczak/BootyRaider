@@ -35,16 +35,16 @@ local function CreateRaidArtwork(page)
     end
     -- Let the native anchors follow the window between the throttled Raid layouts.
     bounds:SetScript("OnSizeChanged", UpdateCrop)
-    local bottomOwner = page
+    local topOwner = page
     bounds:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
-    bounds:SetPoint("BOTTOMRIGHT", bottomOwner, "BOTTOMRIGHT", 0, 0)
+    bounds:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
     return function()
         local owner = page.filterToolbar:IsShown() and page.filterToolbar or page
-        if owner ~= bottomOwner then
+        if owner ~= topOwner then
             bounds:ClearAllPoints()
-            bounds:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
-            bounds:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", 0, 0)
-            bottomOwner = owner
+            bounds:SetPoint("TOPLEFT", owner, owner == page and "TOPLEFT" or "BOTTOMLEFT", 0, 0)
+            bounds:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
+            topOwner = owner
         end
         UpdateCrop()
     end

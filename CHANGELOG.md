@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.26 — 2026-12-12
+
+- Cover the full roster area below the filters with the battlefield background in List and Groups.
+
 ## 2.1.0-dev.25 — 2026-12-12
 
 - Keep the battlefield artwork inside the Raid pane during resize and deepen its top fade.
