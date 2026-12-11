@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.18 — 2026-12-11
+
+- Reduce temporary allocations after combat by reusing synchronization coverage checks and keeping idle transport asleep during local history maintenance.
+- Skip building confirmation inventory until an eligible officer has acknowledged data for that raid.
+
 ## 2.1.0-dev.17 — 2026-12-11
 
 - Reduce temporary memory allocations during raid roster observations, especially for unchanged members in large raids.

@@ -189,7 +189,8 @@ function SyncRuntime.Tick()
     -- Wake clears the deadline when client events add work. Until then, avoid
     -- walking peers, queues and maintenance state on every rendered frame.
     if not HasWork() then this:SetScript("OnUpdate",nil);nextWake=nil;return end
-    if runtime.raidSync then runtime.raidSync:Tick() end
+    -- Local projection and history maintenance can run while transport sleeps.
+    if runtime.raidSync and runtime.raidSync:HasWork() then runtime.raidSync:Tick() end
     if rosterAt and now>=rosterAt then
         local retry=rosterRetry
         rosterAt=nil;rosterRetry=nil

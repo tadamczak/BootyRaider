@@ -11,6 +11,7 @@ Sync.limits={packet=240,rate=1024,burst=2048,packetsPerTick=8,codecNodes=128,
 -- CHAT_MSG_ADDON(prefix,text,channel,sender). GUILD + recipient routing avoids
 -- assuming the later WHISPER API. Routing is not encryption or authentication.
 local emptyValues={} -- Read-only fallback for inactive queues/maps in hot worker paths.
+local maxCachedMissingPages=512
 local requestFields={"request","backgroundRequest"}
 local streamFields={"outgoing","backgroundOutgoing","encoding","backgroundEncoding"}
 local function Count(values) return table.getn(values) end
@@ -133,6 +134,9 @@ function Sync.New(options)
         peers={},incompatiblePeers={},retiredSessions={},outbox={},controls={},incoming={},completed={},decodes={},exports={},dependencies={},sentOperations={},receipts={},receiptRanges=0,
         sequence=0,generation=0,revision=0,tokens=Sync.limits.burst,bufferBytes=0,catchup={},catchupCandidates={},catchupTargets={},
         stats={sentBytes=0,receivedBytes=0,applied=0,duplicates=0,conflicts=0,retries=0,rejected=0}}
+    local missingBySummary=setmetatable({}, {__mode="k"})
+    local coverageJournal,coverageState,coverageOperations,coverageAnchors
+    local cachedMissingPages=0
     local operations=Raider.Services.RaidOperations.CreateReceiver(self.journal,self.db,options)
     local function Now() return options.now and options.now() or 0 end
     local rttClock=options.rttClock
@@ -1175,7 +1179,14 @@ function Sync.New(options)
             for _,entry in ipairs(summary.entries or emptyValues) do if entry.raidId==id then remove=true;break end end
             if remove then peer.liveSummaries[key]=nil end
         end
-        if peer.summary then for index=Count(peer.summary.entries),1,-1 do if peer.summary.entries[index].raidId==id then table.remove(peer.summary.entries,index) end end end
+        if peer.summary then
+            for index=Count(peer.summary.entries),1,-1 do
+                if peer.summary.entries[index].raidId==id then
+                    table.remove(peer.summary.entries,index)
+                    missingBySummary[peer.summary]=nil
+                end
+            end
+        end
         if peer.inventory and peer.inventory.raids then peer.inventory.raids[id]=nil end
         if peer.advertised then peer.advertised[id]=nil end
         if peer.snapshotProgress and peer.snapshotProgress.raidId==id then peer.snapshotProgress=nil end
@@ -2092,6 +2103,9 @@ function Sync.New(options)
         self.syncRun=nil;self.overallCache=nil;self.overallWork=nil;self.overallPhase=nil
         self.lastOverallDirection=nil;self.lastOverallKind=nil;self.lastOverallPeer=nil
         self.recoveryPeer=nil;self.pathAnnouncementAt=nil
+        missingBySummary=setmetatable({}, {__mode="k"})
+        coverageJournal,coverageState,coverageOperations,coverageAnchors=nil,nil,nil,nil
+        cachedMissingPages=0
         self:ClearThroughput()
         Status(reason or "disabled")
     end
@@ -2563,8 +2577,33 @@ function Sync.New(options)
         for _,dependency in pairs(self.dependencies) do if Runnable(Priority(dependency.raidId),dependency.raidId) then return true end end
         return false
     end
+    local function MissingForSummary(summary)
+        local journal=self.journal
+        local state,operations,anchors
+        if journal.GetSyncCoverageRevision then state,operations,anchors=journal.GetSyncCoverageRevision(self.db) end
+        if coverageJournal~=journal or coverageState~=state or coverageOperations~=operations or coverageAnchors~=anchors then
+            missingBySummary=setmetatable({}, {__mode="k"})
+            coverageJournal,coverageState,coverageOperations,coverageAnchors=journal,state,operations,anchors
+            cachedMissingPages=0
+        end
+        local cached=state and missingBySummary[summary]
+        if cached then return cached end
+        local ranges,reason=journal.GetMissingRanges(self.db,summary,Sync.limits.range)
+        if state and ranges then
+            -- Satisfied pages share an immutable empty result. Bound the number
+            -- of nonempty arrays retained per revision even with many peers.
+            if not ranges[1] then
+                missingBySummary[summary]=emptyValues
+            elseif cachedMissingPages<maxCachedMissingPages then
+                missingBySummary[summary]=ranges
+                cachedMissingPages=cachedMissingPages+1
+            end
+        end
+        return ranges,reason
+    end
     local function RunnableSummary(peer,summary)
-        local missing=self.journal.GetMissingRanges(self.db,summary,Sync.limits.range)
+        -- Eligibility and reservations are live even when coverage is unchanged.
+        local missing=MissingForSummary(summary)
         if not missing then return false end
         for _,range in ipairs(missing) do
             if (not self.stateImport or self.stateImport.raidId~=range.raidId) and self:RequestRunnable(peer,Priority(range.raidId),range.raidId) then return true end
@@ -2835,7 +2874,7 @@ function Sync.New(options)
                 for _,summary in pairs(peer.liveSummaries or emptyValues) do table.insert(summaries,summary) end
                 if peer.summary then table.insert(summaries,peer.summary) end
                 for _,summary in ipairs(summaries) do
-                local missing,failure=self.journal.GetMissingRanges(self.db,summary,Sync.limits.range)
+                local missing,failure=MissingForSummary(summary)
                 if not missing then Reject(failure,peer.name);peer.summary=nil
                 else
                     for _,candidate in ipairs(missing) do
@@ -3371,28 +3410,38 @@ function Sync.New(options)
         self:ClearThroughput()
         return self.statusDirty==true
     end
-    function self:GetConfirmedFrontiers(raidId)
-        if not Ready() or not Text(raidId,300) then return {} end
+    local function LocalConfirmationRanges(raidId)
         local localRanges,offset,seen={},0,0
         while true do
             local summary=Summary(offset,8,raidId)
-            if not summary then return {} end
+            if not summary then return nil end
             local complete=false
             for _,entry in ipairs(summary.entries) do
                 if entry.raidId~=raidId then complete=true;break end
-                seen=seen+1;if seen>128 then return {},"confirmation-budget" end
+                seen=seen+1;if seen>128 then return nil,"confirmation-budget" end
                 local ranges=localRanges[entry.origin] or {};localRanges[entry.origin]=ranges
                 table.insert(ranges,{entry.first,entry.last})
             end
             if complete or not summary.nextOffset then break end
             offset=summary.nextOffset
         end
+        return localRanges
+    end
+    function self:GetConfirmedFrontiers(raidId)
+        if not Ready() or not Text(raidId,300) then return {} end
         local confirmed={}
+        local localRanges
+        local now=Now()
         for name,peer in pairs(self.peers) do
-            if not peer.unavailable and not peer.blocked and Authority(name) and Now()-(peer.seen or 0)<=120 then
-                local received=self.receipts[name] and self.receipts[name][raidId] or {}
+            local received=self.receipts[name] and self.receipts[name][raidId]
+            if received and next(received) and not peer.unavailable and not peer.blocked and now-(peer.seen or 0)<=120 and Authority(name) then
+                if not localRanges then
+                    local reason
+                    localRanges,reason=LocalConfirmationRanges(raidId)
+                    if not localRanges then return confirmed,reason end
+                end
                 for origin,localList in pairs(localRanges) do
-                    local ranges=received[origin] or {};local position,frontier=1,0
+                    local ranges=received[origin] or emptyValues;local position,frontier=1,0
                     for _,required in ipairs(localList) do
                         local cursor=required[1]
                         while ranges[position] and ranges[position][2]<cursor do position=position+1 end

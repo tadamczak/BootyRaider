@@ -1231,6 +1231,14 @@ function Journal.GetSyncSummary(db,offset,limit,priorityRaidId,includeRaid,polic
     if offset+table.getn(result.entries)<result.total then result.nextOffset=offset+table.getn(result.entries) end
     return result
 end
+
+-- Operation changes and state imports can both change the logical coverage.
+-- Include the journal identity so replacement databases cannot reuse a result.
+function Journal.GetSyncCoverageRevision(db)
+    local state=Journal.Ensure(db)
+    if state then return state, Journal.GetOperationEpoch(state), state.bootstrapAnchorRevision or 0 end
+end
+
 function Journal.GetMissingRanges(db,summary,limit)
     local state,reason=Journal.Ensure(db);if not state then return nil,reason end
     if type(summary)~="table" or summary.schema~=Journal.schema or type(summary.entries)~="table" or table.getn(summary.entries)>32 then return nil,"invalid-summary" end
