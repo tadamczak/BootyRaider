@@ -1303,7 +1303,10 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
     end
     local guildMembers, pendingGuild, authoritativeGuild = CurrentGuildMembers()
 
-    local previousLoot, previousReserves, previousReyCoin, previousReyCoinItems, previousSrConsumed, previousGuild, previousJoins = {}, {}, {}, {}, {}, {}, {}
+    -- One borrowed index preserves participant history without copying an SR
+    -- descriptor and seven lookup tables for every complete roster observation.
+    local previousMembers = {}
+    local previousGuild = pendingGuild and {} or nil
     local currentRaidName = GetRealZoneText() or ""
     local previousAttendance = Raider.Database.GetRaidAttendance()
     local activeSession = not freshSession and Raider.Services.RaidRes and Raider.Services.RaidRes.HasSession(previousAttendance)
@@ -1323,13 +1326,8 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
             for previousIndex = 1, table.getn(collection or {}) do
                 local previousMember = collection[previousIndex]
                 local key = string.lower(previousMember.name or "")
-                previousLoot[key] = previousMember.loot or {}
-                previousReserves[key] = { text = previousMember.sr or "", itemIds = previousMember.srItemIds, sourceName = previousMember.srSourceName, exception = previousMember.srException, optOut = previousMember.srOptOut, entitlementAuditFailure = previousMember.entitlementAuditFailure }
-                previousJoins[key] = previousMember.joinedAt or previousAttendance.sessionStartedAt or previousAttendance.scannedAt or scanTimestamp
-                previousReyCoin[key] = previousMember.reyCoinUsedAt
-                previousReyCoinItems[key] = previousMember.reyCoinItemLink
-                previousSrConsumed[key] = previousMember.srConsumedAt
-                if pendingGuild and trustedGuildRanks[previousMember] ~= nil then previousGuild[key] = previousMember end
+                previousMembers[key] = previousMember
+                if previousGuild and trustedGuildRanks[previousMember] ~= nil then previousGuild[key] = previousMember end
             end
         end
     end
@@ -1341,19 +1339,20 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
         if type(name) ~= "string" or name == "" or presentNames[string.lower(name)] then
             return nil, "The physical raid roster is incomplete or has duplicate names. Retry when all members are available."
         end
-        presentNames[string.lower(name)] = true
-        local guildMember = guildMembers[string.lower(name)]
-        local previousGuildMember = previousGuild[string.lower(name)]
+        local key = string.lower(name)
+        presentNames[key] = true
+        local previousMember = previousMembers[key]
+        local guildMember = guildMembers[key]
+        local previousGuildMember = previousGuild and previousGuild[key]
         local trustedRank = previousGuildMember and trustedGuildRanks[previousGuildMember]
         if not guildMember and type(trustedRank) == "string" then
             guildMember = {rank = trustedRank, publicNote = previousGuildMember.publicNote,
                 officerNote = previousGuildMember.officerNote, class = previousGuildMember.class}
         end
-        local previousReserve = previousReserves[string.lower(name)]
         table.insert(members, {
             raidIndex = raidIndex,
             name = name,
-            joinedAt = previousJoins[string.lower(name)] or scanTimestamp,
+            joinedAt = previousMember and (previousMember.joinedAt or previousAttendance.sessionStartedAt or previousAttendance.scannedAt) or scanTimestamp,
             raidRank = tonumber(raidRank) or 0,
             subgroup = subgroup or 0,
             level = level or 0,
@@ -1366,16 +1365,16 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
             publicNote = guildMember and guildMember.publicNote or "",
             officerNote = guildMember and guildMember.officerNote or "",
             guildMember = guildMember and true or false,
-            sr = previousReserve and previousReserve.text or "",
-            srItemIds = previousReserve and previousReserve.itemIds or nil,
-            srSourceName = previousReserve and previousReserve.sourceName or nil,
-            srException = previousReserve and previousReserve.exception or nil,
-            srOptOut = previousReserve and previousReserve.optOut or nil,
-            entitlementAuditFailure = previousReserve and previousReserve.entitlementAuditFailure or nil,
-            srConsumedAt = previousSrConsumed[string.lower(name)],
-            reyCoinUsedAt = previousReyCoin[string.lower(name)],
-            reyCoinItemLink = previousReyCoinItems[string.lower(name)],
-            loot = previousLoot[string.lower(name)] or {},
+            sr = previousMember and previousMember.sr or "",
+            srItemIds = previousMember and previousMember.srItemIds or nil,
+            srSourceName = previousMember and previousMember.srSourceName or nil,
+            srException = previousMember and previousMember.srException or nil,
+            srOptOut = previousMember and previousMember.srOptOut or nil,
+            entitlementAuditFailure = previousMember and previousMember.entitlementAuditFailure or nil,
+            srConsumedAt = previousMember and previousMember.srConsumedAt,
+            reyCoinUsedAt = previousMember and previousMember.reyCoinUsedAt,
+            reyCoinItemLink = previousMember and previousMember.reyCoinItemLink,
+            loot = previousMember and previousMember.loot or {},
         })
     end
     -- The native count may change while its individual slots are being read.
@@ -1397,7 +1396,8 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
                 if key ~= "" and not presentNames[key] and not archivedNames[key] then
                     departedMembers = departedMembers or {}
                     local departed = ArchiveLootMember(member)
-                    departed.joinedAt = previousJoins[key]
+                    local previousMember = previousMembers[key]
+                    departed.joinedAt = previousMember.joinedAt or previousAttendance.sessionStartedAt or previousAttendance.scannedAt or scanTimestamp
                     departed.leftAt = member.leftAt or math.max(scanTimestamp, departed.joinedAt)
                     table.insert(departedMembers, departed)
                     archivedNames[key] = true
@@ -1444,7 +1444,7 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
             if authoritativeGuild then
                 local guildMember = guildMembers[key]
                 trustedGuildRanks[member] = guildMember and (guildMember.rank or "") or false
-            elseif pendingGuild and previousGuild[key] then
+            elseif previousGuild and previousGuild[key] then
                 trustedGuildRanks[member] = trustedGuildRanks[previousGuild[key]]
             end
         end

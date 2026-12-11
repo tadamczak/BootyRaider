@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.17 — 2026-12-11
+
+- Reduce temporary memory allocations during raid roster observations, especially for unchanged members in large raids.
+- Preserve roster history, guild-rank provenance and synchronization conflict handling.
+
 ## 2.1.0-dev.16 — 2026-12-10
 
 - Declare verified profiling call signatures for safe BootyProfiler timing and heap attribution; gameplay behavior is unchanged.

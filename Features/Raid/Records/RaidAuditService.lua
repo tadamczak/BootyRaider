@@ -109,21 +109,44 @@ function Audit.MemberValue(member)
         guildMember=member.guildMember,level=member.level,subgroup=member.subgroup,raidRank=member.raidRank,online=member.online,zone=member.zone,
         joinedAt=member.joinedAt,leftAt=member.leftAt}
 end
+local memberFields={name=true,class=true,classFile=true,guildRank=true,guildMember=true,level=true,
+    subgroup=true,raidRank=true,online=true,zone=true,joinedAt=true,leftAt=true}
+local function SameObservedMember(member,current)
+    if not current or current.deleted~=nil or current.conflicted or current.pendingReconcile or current.pendingCheckpoint
+        or type(current.value)~="table" then return false end
+    local value=current.value
+    for key in pairs(memberFields) do
+        local observed=member[key]
+        if key=="class" or key=="classFile" or key=="guildRank" then observed=observed or "" end
+        if value[key]~=observed then return false end
+    end
+    for key in pairs(value) do if not memberFields[key] then return false end end
+    return true
+end
 function Audit.ObserveRoster(attendance,lateReserves,importChanged,previousAttendance)
     if not attendance or not attendance.syncRaidId or IsTest() then return true end
+    local db=Store()
+    local raid=db.raidJournal.raids[attendance.syncRaidId]
+    local conflicts=Raider.Services.RaidConflict
+    -- Compare with committed causal state, not the previous local snapshot:
+    -- remote changes, conflicts and unfinished reconciliation must still commit
+    -- through the normal validation path. Only proven no-op payloads are omitted.
+    local settled=raid and not raid.tombstone and not (conflicts and conflicts.IsReconciling(db.raidJournal,raid))
     local changes,included={},{}
     for collectionIndex=1,2 do
         local collection=collectionIndex==1 and attendance.members or attendance.departedMembers
         for _,member in ipairs(collection or {}) do
             local key=string.lower(member.name)
             if not included[key] then
-                table.insert(changes,{key="member:"..key,value=Audit.MemberValue(member)});included[key]=true
+                local recordKey="member:"..key
+                if not settled or not SameObservedMember(member,raid.records[recordKey]) then
+                    table.insert(changes,{key=recordKey,value=Audit.MemberValue(member)})
+                end
+                included[key]=true
             end
         end
     end
     if lateReserves or importChanged then
-        local db=Store()
-        local raid=db.raidJournal.raids[attendance.syncRaidId]
         local records=raid and raid.records
         local source=records and records["import:sr"]
         -- A peer can commit a newer import before the local attendance is
