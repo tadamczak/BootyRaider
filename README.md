@@ -13,7 +13,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Loot Master tools and MS, OS, Tmog, Reycoin and SR rolls.
 - After a master loot roll ends with no rolls, **Give Item to LM** awards the item to the current Loot Master.
 - In **Reycoin list**, focus **Item** and Shift-click an item to enter its link. Linked items retain their color and tooltip in the list.
-- Editable raid auto-loot presets; default inclusions cover MC cores and BWL Elementium Ore.
+- Configure auto-loot presets and Loot Master window opacity in **Settings → BootyRaider → Addon UI → Raid → Loot Master Mode**. Default preset inclusions cover MC cores and BWL Elementium Ore.
 - Rank checkboxes grant extra rights; ordinary MS / OS / eligible Tmog rolls do not require them.
 - Tmog uses equipment slots, including all main-hand, off-hand and ranged items.
 - Soft Reserve import, matching for late arrivals and manual edits. Use **Add Item** to enter a reserve by name.
@@ -52,7 +52,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 ## Session basics
 
 - **New Raid** starts a session, including before you join a group. Enter the **Raid ID**, select the raid type and click **Start**.
-- Use **View** beside **Search** to switch between **List** and **Groups**. Class, guild rank and search apply in both views. Groups use a compact 2 × 4 grid by default. Drag a player onto a slot to place them there. Change the grid in **Settings → BootyRaider → Addon UI → Raid → Layout → Group view**.
+- Use **View** beside **Search** to switch between **List** and **Groups**. Class, guild rank and search apply in both views. Groups use a compact 2 × 4 grid by default. Drag a player onto a slot to place them there. Find **Group view** and **List view** directly under **Settings → BootyRaider → Addon UI → Raid**.
 - Find **Session** immediately left of **Raid Info**. In **List**, click a player to see their raid times and any recorded loot.
 - New raids record roster changes and loot once the raid group is ready. The header shows **Recording** or **Not Recording**.
 - **Raid Log** records officer actions by default, starting with the creation of a new raid.

@@ -153,9 +153,11 @@ local function PresetEditor(loot,path,kind,title,prefix,definitionKey)
     remove.enabled=function() return draft.index>5 end
     DraftField("Status","","status","status")
 end
-local function AutoLootFields()
+local function LootMasterFields()
+    local path={"Addon UI","Raid","Loot Master Mode"}
+    Field("lootMasterOpacity","Opacity","number",path,0,100)
+    Field("outOfFocusOpacity","Out of focus opacity (%)","number",path,0,100)
     local loot=Raider.Services.AutoLoot
-    local path={"Addon UI","Raid","Loot Master Mode","LM Config"}
     local mode=Field("lmAutoLootMode","LM Auto Loot","choice",path,nil,nil,loot.ModeChoices)
     mode.rollbackKeys={"lmAutoLoot"}
     mode.readLegacy=function(value,old)
@@ -197,8 +199,9 @@ local function GroupFields(prefix,path)
         if string.find(suffix,"Color") or suffix=="ClassColors" or suffix=="OddLightness" then section="Member tile color"
         elseif string.find(suffix,"Texture") or suffix=="HeaderTransparency" or suffix=="FontStyle" then section="Appearance"
         elseif definition[3] then section="Size" end
-        local fieldPath={path[1],path[2],path[3],path[4],section}
-        if path[5] then fieldPath={path[1],path[2],path[3],path[4],path[5],section} end
+        local fieldPath={}
+        for _,caption in ipairs(path) do table.insert(fieldPath,caption) end
+        table.insert(fieldPath,section)
         local kind=type(default)=="boolean" and "checkbox" or type(default)=="table" and "color" or definition[3] and "number" or "choice"
         local minimum,maximum=definition[3],definition[4]
         if prefix=="raidGroup" and suffix=="TileHeight" then minimum=14 end
@@ -215,14 +218,28 @@ local function GroupFields(prefix,path)
 end
 local integratedUI = "Integrated UI"
 
+local function HasSectionReset(field)
+    local path=field.path
+    local section=path[3]
+    if path[1]=="Addon UI" then
+        if path[2]=="Raid" then return section=="Group view" or section=="List view" end
+        if path[2]=="Raid Stats" then
+            return section=="Filters" or section=="Raid List"
+                or section=="Single Raid Details" or section=="Multi Raid Details"
+        end
+        -- CSR General combines the old General and Layout/General pages.
+        -- Only Show class icon belonged to the old scoped reset.
+        if path[2]=="CSR" then return section=="Filters" or field.key=="csrShowClassIcon" end
+    end
+    if path[1]==integratedUI and path[2]=="Raid" then return section=="Group view" end
+    return path[1]=="Addon Messages" and path[2]=="Loot Master"
+end
+
 local function AddSectionResets()
     local sections,order={},{}
     for _,field in ipairs(fields) do
-        local path=field.path or {}
-        local eligible=path[1]=="Addon UI" and ((path[2]=="Raid" and path[3]=="Layout" and (path[4]=="Group view" or path[4]=="List view")) or
-            (path[2]=="Raid Stats" or path[2]=="CSR") and path[3]=="Layout") or
-            path[1]==integratedUI and path[2]=="Raid" and path[3]=="Layout" or path[1]=="Addon Messages" and path[2]=="Loot Master"
-        if eligible and field.persist~=false and not field.profileOnly then
+        if field.persist~=false and not field.profileOnly and HasSectionReset(field) then
+            local path=field.path
             local id=table.concat(path,"/")
             if not sections[id] then sections[id]={path=path,keys={}};table.insert(order,id) end
             sections[id].keys[field.key]=true
@@ -234,6 +251,11 @@ local function AddSectionResets()
         field.profile=false;field.persist=false;field.onChange=nil
         field.row=field.key;field.resetKeys=section.keys;field.resetCaption=section.path[table.getn(section.path)]
         field.tooltip="Reset only this section to defaults. Other settings and saved raid data are retained."
+        if section.keys.csrShowClassIcon then
+            field.label="Reset class icon"
+            field.resetCaption="Show class icon"
+            field.tooltip="Reset only the class icon preference to its default."
+        end
     end
 end
 function Settings.Get()
@@ -252,27 +274,27 @@ function Settings.Get()
             if old.raidStatsSingleUseClassColors~=nil then return old.raidStatsSingleUseClassColors end
             return old.raidStatsMultiUseClassColors
         end
-        local statsFilters={"Addon UI","Raid Stats","Layout","Filters"}
+        local statsFilters={"Addon UI","Raid Stats","Filters"}
         for _,option in ipairs({{"raidStatsShowRaidFilter","Show Raid filter"},{"raidStatsShowSearchFilter","Show Search"},
             {"raidStatsShowFromFilter","Show From date"},{"raidStatsShowToFilter","Show To date"},{"raidStatsShowSelectAll","Show Select all"}}) do
             Field(option[1],option[2],"checkbox",statsFilters)
         end
-        local statsPath={"Addon UI","Raid Stats","Layout","Raid List"}
+        local statsPath={"Addon UI","Raid Stats","Raid List"}
         Field("raidStatsListShowId","Show Raid ID","checkbox",statsPath)
         Field("raidStatsListShowTime","Show Time","checkbox",statsPath)
-        local singlePath={"Addon UI","Raid Stats","Layout","Single Raid Details"}
+        local singlePath={"Addon UI","Raid Stats","Single Raid Details"}
         Field("raidStatsSingleShowAttendance","Show Attendance","checkbox",singlePath)
-        local multiPath={"Addon UI","Raid Stats","Layout","Multi Raid Details"}
+        local multiPath={"Addon UI","Raid Stats","Multi Raid Details"}
         Field("raidStatsMultiShowAttendance","Show Attendance","checkbox",multiPath)
         Field("raidStatsMultiShowSR","Show SR","checkbox",multiPath)
         Field("raidStatsMultiShowLoot","Show Loot","checkbox",multiPath)
         Field("csrHideSectionHeader","Hide section header","checkbox",{"Addon UI","CSR","General"})
         Field("csrUseClassColors","Use class colors","checkbox",{"Addon UI","CSR","General"})
         CSRRulesFields()
-        Field("csrShowClassIcon","Show class icon","checkbox",{"Addon UI","CSR","Layout","General"})
+        Field("csrShowClassIcon","Show class icon","checkbox",{"Addon UI","CSR","General"})
         for _,option in ipairs({{"csrShowRaidFilter","Show Raid filter"},{"csrShowSearchFilter","Show Search"},
             {"csrShowGroupFilter","Show Group By"},{"csrShowArchivedFilter","Show archived CSR filter"},{"csrShowAwardedFilter","Show awarded CSR filter"}}) do
-            Field(option[1],option[2],"checkbox",{"Addon UI","CSR","Layout","Filters"})
+            Field(option[1],option[2],"checkbox",{"Addon UI","CSR","Filters"})
         end
         local chat=Field("chatActionLogs","Show action messages in chat","checkbox",{"General"})
         chat.get=function() return Raider.Database.GetSetting("chatActionLogs") end
@@ -280,36 +302,34 @@ function Settings.Get()
         chat.onChange=nil
         local minimap=Field("hideMinimapIcon","Hide minimap icon","checkbox",{"General"})
         minimap.default=false;minimap.standaloneOnly=true
-        GroupFields("raidGroup",{"Addon UI","Raid","Layout","Group view"})
+        GroupFields("raidGroup",{"Addon UI","Raid","Group view"})
         local nativeTab=Field("useBootyRaidTab","Use BootyRaider as default Raid tab","checkbox",{integratedUI,"Raid","Interface"})
         nativeTab.legacyKey=Raider.Database.GetLegacyPreferenceKey(nativeTab.key)
         nativeTab.retiredKey=nativeTab.legacyKey
         local nativeLogo=Field("useBootyRaidLogo","Use Booty logo","checkbox",{integratedUI,"Raid","Interface"},nil,nil,nil,function(store) return store.useBootyRaidTab==true end)
         nativeLogo.legacyKey=Raider.Database.GetLegacyPreferenceKey(nativeLogo.key)
         nativeLogo.retiredKey=nativeLogo.legacyKey
-        GroupFields("nativeRaidGroup",{integratedUI,"Raid","Layout","Group view"})
+        GroupFields("nativeRaidGroup",{integratedUI,"Raid","Group view"})
         local buttonStyle=Field("nativeRaidButtonStyle","Action button style","choice",{integratedUI,"Raid","Interface"},nil,nil,
             {{text="Game texture",value="game"},{text="Booty red",value="booty"}})
         buttonStyle.profileOnly=true
         buttonStyle.readSaved=Raider.Database.NormalizeNativeRaidButtonStyle
-        local listPath={"Addon UI","Raid","Layout","List view","Display"}
+        local listPath={"Addon UI","Raid","List view","Display"}
         for _,definition in ipairs({{"Name","Show name"},{"Level","Show level"},{"Status","Show status"},{"Group","Show group"},
             {"Class","Show class"},{"GuildRank","Show guild rank"},{"SR","Show SR"},{"LootMaster","Show LM icon"},{"RoleIcon","Show role icon"},
             {"Filters","Show filters"},{"Search","Show search"},{"HoverBorder","Show hover border"}}) do
             Field("raidListShow"..definition[1],definition[2],"checkbox",listPath)
         end
-        Field("raidListRowWidth","Row width","number",{"Addon UI","Raid","Layout","List view","Size"},400,1200)
-        Field("raidListRowHeight","Row height","number",{"Addon UI","Raid","Layout","List view","Size"},16,30)
-        Field("raidListHoverBorderSize","Hover border size","number",{"Addon UI","Raid","Layout","List view","Size"},1,6,nil,
+        Field("raidListRowWidth","Row width","number",{"Addon UI","Raid","List view","Size"},400,1200)
+        Field("raidListRowHeight","Row height","number",{"Addon UI","Raid","List view","Size"},16,30)
+        Field("raidListHoverBorderSize","Hover border size","number",{"Addon UI","Raid","List view","Size"},1,6,nil,
             function(store) return store.raidListShowHoverBorder==true end)
         for _,definition in ipairs({{"BackgroundColor","Background color"},{"TextColor","Main text color"},{"HoverColor","Hover color"},
             {"PressedColor","Pressed color"},{"HoverBorderColor","Hover border color"}}) do
-            Field("raidList"..definition[1],definition[2],"color",{"Addon UI","Raid","Layout","List view","Member tile color"})
+            Field("raidList"..definition[1],definition[2],"color",{"Addon UI","Raid","List view","Member tile color"})
         end
-        Field("raidListOddLightness","Alternate row lightness (%)","number",{"Addon UI","Raid","Layout","List view","Member tile color"},0,100)
-        Field("lootMasterOpacity","Opacity","number",{"Addon UI","Raid","Layout","Loot Master Mode View"},0,100)
-        Field("outOfFocusOpacity","Out of focus opacity (%)","number",{"Addon UI","Raid","Layout","Loot Master Mode View"},0,100)
-        AutoLootFields()
+        Field("raidListOddLightness","Alternate row lightness (%)","number",{"Addon UI","Raid","List view","Member tile color"},0,100)
+        LootMasterFields()
         for _,definition in ipairs(Raider.Services.LootMessages.Definitions) do
             local path={"Addon Messages","Loot Master",definition.group,definition[2]}
             Field(definition.enabledKey,"Send "..definition[2],"checkbox",path)
