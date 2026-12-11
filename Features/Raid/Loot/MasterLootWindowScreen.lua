@@ -84,44 +84,42 @@ rollTimeLabel:SetText("Roll time")
 
 local scrollFrame = Raider.UI.ComponentsAPI.CreateScrollFrame(nil, panel)
 scrollFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -32)
-scrollFrame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 8)
+scrollFrame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -13, 8)
 local scrollContent = Raider.UI.ComponentsAPI.CreateContainer(nil, scrollFrame)
 scrollContent:SetWidth(349); scrollContent:SetHeight(200)
 scrollContent:SetPoint("TOPLEFT", scrollFrame, "TOPLEFT", 0, 0)
 scrollFrame:SetScrollChild(scrollContent)
 local scrollBar = Raider.UI.ComponentsAPI.CreateSliderFrame(nil, panel)
 scrollBar:SetOrientation("VERTICAL")
-scrollBar:SetWidth(12)
-scrollBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -9, -36)
-scrollBar:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -9, 9)
 scrollBar:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+UI.RegisterSkinnedScrollBar(scrollBar)
 scrollBar:SetMinMaxValues(0, 0)
 scrollBar:SetValue(0)
 scrollBar:SetScript("OnValueChanged", function() scrollFrame:SetVerticalScroll(this:GetValue()) end)
 scrollBar:Hide()
 local contentHeight = 0
-local scrollExpanded = false
+local scrollExpanded
 local footerReserve = 8
 local appliedFooterReserve = 45
 local function UpdateScrollRange()
     local viewportHeight = panel:GetHeight() - 32 - footerReserve
     local maximum = math.max(0, contentHeight - viewportHeight)
     local expanded = maximum <= 0
+    local rightInset = 13 + (expanded and 0 or UI.ScrollGutter)
     if expanded ~= scrollExpanded or footerReserve ~= appliedFooterReserve then
         scrollExpanded = expanded
         appliedFooterReserve = footerReserve
         scrollFrame:ClearAllPoints()
         scrollFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -32)
-        scrollFrame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", expanded and -13 or -28, footerReserve)
+        scrollFrame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -rightInset, footerReserve)
         scrollBar:ClearAllPoints()
-        scrollBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -9, -36)
-        scrollBar:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -9, footerReserve + 1)
+        UI.SetScrollBarPoint(scrollBar, "TOPRIGHT", panel, "TOPRIGHT", -13, -36)
+        UI.SetScrollBarPoint(scrollBar, "BOTTOMRIGHT", panel, "BOTTOMRIGHT", -13, footerReserve + 1)
     end
-    scrollContent:SetWidth(panel:GetWidth() - (expanded and 19 or 34))
+    scrollContent:SetWidth(panel:GetWidth() - 6 - rightInset)
     scrollContent:SetHeight(math.max(contentHeight, viewportHeight))
-    scrollBar:SetMinMaxValues(0, maximum)
-    if scrollBar:GetValue() > maximum then scrollBar:SetValue(maximum) end
-    if maximum > 0 then scrollBar:Show() else scrollBar:Hide() end
+    if scrollFrame.UpdateScrollChildRect then scrollFrame:UpdateScrollChildRect() end
+    UI.ApplyScrollRange(scrollFrame, scrollBar, maximum)
 end
 scrollFrame:EnableMouseWheel(true)
 scrollFrame:SetScript("OnMouseWheel", function()

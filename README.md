@@ -34,8 +34,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 ## Installation
 
-- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 0.2.0-dev.6 or later and **BootyRaider** in `Interface/AddOns`.
-- Use BootyLib 1.0.1-dev.8 or later with BootyRaider 2.1.0-dev.15 for item links and consistent window controls.
+- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.8 or later and **BootyRaider** in `Interface/AddOns`.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use compatible BootyRaider builds. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.
@@ -53,6 +52,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 - **New Raid** starts a session, including before you join a group. Enter the **Raid ID**, select the raid type and click **Start**.
 - Use **View** beside **Search** to switch between **List** and **Groups**. Class, guild rank and search apply in both views. Groups use a compact 2 × 4 grid by default. Drag a player onto a slot to place them there. Find **Group view** and **List view** directly under **Settings → BootyRaider → Addon UI → Raid**.
+- Raid lists, history, CSR and loot tools reserve space for a narrow scrollbar when their contents overflow.
 - Find **Session** immediately left of **Raid Info**. In **List**, click a player to see their raid times and any recorded loot.
 - New raids record roster changes and loot once the raid group is ready. The header shows **Recording** or **Not Recording**.
 - **Raid Log** records officer actions by default, starting with the creation of a new raid.

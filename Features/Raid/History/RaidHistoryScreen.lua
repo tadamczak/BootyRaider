@@ -380,22 +380,23 @@ function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
     page.raidHistoryRowsY = actionY - rowsOffset
     local _, pageHeight = Raider.UI.ComponentsAPI.GetFrameSpan(page)
     local viewportHeight = math.max(1, pageHeight + actionY - rowsOffset - listInset)
-    local contentWidth, contentHeight, overflow, maximum = Raider.UI.ComponentsAPI.ResolveScrollLayout(width, viewportHeight, 20, MeasureHistory, controls)
+    local UI = Raider.UI.ComponentsAPI
+    local contentWidth, contentHeight, overflow, maximum = UI.ResolveScrollLayout(width, viewportHeight, UI.ScrollGutter, MeasureHistory, controls)
     controls.historyScroll:ClearAllPoints()
     controls.historyScroll:SetPoint("TOPLEFT", page, "TOPLEFT", listInset, actionY - rowsOffset)
-    controls.historyScroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -rightInset - (overflow and 20 or 0), listInset)
+    controls.historyScroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -rightInset - (overflow and UI.ScrollGutter or 0), listInset)
     controls.historyCanvas:SetWidth(contentWidth); controls.historyCanvas:SetHeight(contentHeight)
     controls.historyScroll.bootyHistoryMaximum=maximum
     controls.historyScroll:Show()
     local bar = getglobal("BootyRaiderRaidHistoryScrollScrollBar")
     if bar then
-        bar:ClearAllPoints(); bar:SetWidth(16)
-        bar:SetPoint("TOPRIGHT", page, "TOPRIGHT", -rightInset, actionY - 98)
-        bar:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -rightInset, 24)
+        bar:ClearAllPoints()
+        UI.SetScrollBarPoint(bar, "TOPRIGHT", page, "TOPRIGHT", -rightInset, actionY - 98)
+        UI.SetScrollBarPoint(bar, "BOTTOMRIGHT", page, "BOTTOMRIGHT", -rightInset, 24)
     end
     if controls.historyScroll.UpdateScrollChildRect then controls.historyScroll:UpdateScrollChildRect() end
-    Raider.UI.ComponentsAPI.ApplyScrollRange(controls.historyScroll, bar, maximum)
-    controls.historyScroll.bootyScrollGutter = overflow and 20 or 0
+    UI.ApplyScrollRange(controls.historyScroll, bar, maximum)
+    controls.historyScroll.bootyScrollGutter = overflow and UI.ScrollGutter or 0
     if table.getn(snapshots) == 0 then
         controls.historyEmpty:ClearAllPoints(); controls.historyEmpty:SetPoint("TOPLEFT", page, "TOPLEFT", listInset, actionY - rowsOffset - rowInset); controls.historyEmpty:Show()
     else controls.historyEmpty:Hide() end

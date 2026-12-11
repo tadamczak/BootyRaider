@@ -57,12 +57,12 @@ function SoftReserve.CreateSoftReserveImportDialog(options)
     dialog.exportLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -80); dialog.exportLabel:SetText("RollFor export")
     dialog.exportFrame = Raider.UI.ComponentsAPI.CreateContainer(nil, dialog)
     dialog.exportFrame:SetPoint("TOPLEFT", dialog, "TOPLEFT", inset, -exportTop)
-    dialog.exportFrame:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -28, exportBottom)
-    dialog.bootyEditorTopInset = exportTop + editorInset
-    dialog.bootyEditorBottomInset = exportBottom + editorInset
+    dialog.exportFrame:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -inset, exportBottom)
+    function dialog:ResolveEditorBounds()
+        return self.exportFrame, editorInset, -editorInset, self:GetWidth() - 2 * (inset + editorInset),
+            self:GetHeight() - exportTop - exportBottom - 2 * editorInset
+    end
     Raider.UI.ComponentsAPI.MoveEditorSurface(dialog.scroll, dialog.exportFrame)
-    dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint("TOPLEFT", dialog.exportFrame, "TOPLEFT", editorInset, -editorInset)
-    dialog.scroll:SetPoint("BOTTOMRIGHT", dialog.exportFrame, "BOTTOMRIGHT", -editorInset, editorInset)
     dialog.counter:ClearAllPoints()
     dialog.counter:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", inset, statusBottom)
     dialog.counter:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -inset, statusBottom)
@@ -144,13 +144,18 @@ local function CreateReserveWarning(page, createWarning, refresh, dialogName, di
         dialog:SetHeight(math.min(300, math.max(150, 106 + table.getn(names) * 24)))
         CenterOnScreen(dialog)
         dialog:Open(""); dialog.text:Hide()
+        local UI = Raider.UI.ComponentsAPI
         local contentHeight = table.getn(names) * 24
-        local overflow = contentHeight > dialog:GetHeight() - 98
+        local viewportHeight = dialog:GetHeight() - 98
+        local maximum = math.max(0, contentHeight - viewportHeight)
+        local gutter = maximum > 0 and UI.ScrollGutter or 0
         dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -60)
-        dialog.scroll:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", overflow and -28 or -8, 38)
-        local width = dialog:GetWidth() - (overflow and 36 or 16)
+        dialog.scroll:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -8 - gutter, 38)
+        local width = dialog:GetWidth() - 16 - gutter
         dialog.canvas:SetWidth(width); dialog.canvas:SetHeight(math.max(1, contentHeight))
-        if dialog.scrollBar then if overflow then dialog.scrollBar:Show() else dialog.scrollBar:Hide() end end
+        UI.LayoutScrollBar(dialog.scrollBar, dialog, 8 + width + UI.ScrollGutter - UI.ScrollBarWidth, -72, viewportHeight - 24)
+        if dialog.scroll.UpdateScrollChildRect then dialog.scroll:UpdateScrollChildRect() end
+        UI.ApplyScrollRange(dialog.scroll, dialog.scrollBar, maximum)
         for index=1, table.getn(names) do
             local row = dialog.playerRows[index]
             if not row then

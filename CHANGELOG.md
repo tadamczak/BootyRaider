@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.22 — 2026-12-11
+
+- Use compact scrollbars while returning available space to raid lists, histories, dialogs and loot tools.
+
 ## 2.1.0-dev.21 — 2026-12-11
 
 - Move the Raid, Raid Stats, CSR and integrated Raid settings pages out of their Layout branches.

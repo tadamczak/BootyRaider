@@ -568,6 +568,7 @@ function Groups.MeasureGroupHeight(width, page)
 end
 
 function Groups.ResolveGroupViewport(page)
+    local UI = Raider.UI.ComponentsAPI
     local width, height
     if page.bootyGroupLayout then
         local pageWidth, pageHeight = Roster.GetPageSpan(page)
@@ -577,8 +578,8 @@ function Groups.ResolveGroupViewport(page)
     width, height = math.max(1, width), math.max(1, height)
     page.bootyGroupHeight = height
     local overflow, maximum, measuredHeight
-    width, measuredHeight, overflow, maximum = Raider.UI.ComponentsAPI.ResolveScrollLayout(width, height, 20, Groups.MeasureGroupHeight, page)
-    page.bootyGroupScrollGutter = overflow and 20 or 0
+    width, measuredHeight, overflow, maximum = UI.ResolveScrollLayout(width, height, UI.ScrollGutter, Groups.MeasureGroupHeight, page)
+    page.bootyGroupScrollGutter = overflow and UI.ScrollGutter or 0
     if page.bootyGroupLayout then
         page.groupFrame:ClearAllPoints()
         page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", page.bootyGroupLeft, page.bootyGroupTop)
@@ -588,6 +589,12 @@ function Groups.ResolveGroupViewport(page)
         -- Wheel/clipping geometry uses the same supplied rectangle, even while
         -- native anchored descendants retain bounds from the preceding layout.
         page.groupFrame:SetWidth(width); page.groupFrame:SetHeight(height)
+    end
+    if page.groupScrollBar then
+        local gap = UI.ScrollGutter - UI.ScrollBarWidth
+        page.groupScrollBar:ClearAllPoints()
+        UI.SetScrollBarPoint(page.groupScrollBar, "TOPLEFT", page.groupFrame, "TOPRIGHT", gap, -12)
+        UI.SetScrollBarPoint(page.groupScrollBar, "BOTTOMLEFT", page.groupFrame, "BOTTOMRIGHT", gap, 12)
     end
     return width, height, maximum
 end

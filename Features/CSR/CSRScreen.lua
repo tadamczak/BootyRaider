@@ -541,7 +541,7 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         self.rendering = true
         self.canManageHistory = options.canManageHistory and options.canManageHistory() and true or false
         if changed or not self.renderWidth then
-            local width, total, _, maximum = UI.ResolveScrollLayout(self.bodyWidth, self.bodyHeight, 20, MeasureRows, self)
+            local width, total, _, maximum = UI.ResolveScrollLayout(self.bodyWidth, self.bodyHeight, UI.ScrollGutter, MeasureRows, self)
             self.renderWidth, self.renderHeight, self.renderMaximum = width, total, maximum
         end
         local width = self.renderWidth
@@ -549,10 +549,7 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         self.scroll:SetWidth(width); self.scroll:SetHeight(self.bodyHeight)
         self.canvas:SetWidth(width); self.canvas:SetHeight(self.renderHeight)
         local bar = getglobal(self.scroll:GetName() .. "ScrollBar")
-        if bar then
-            bar:ClearAllPoints(); bar:SetPoint("TOPLEFT", page, "TOPLEFT", 12 + width, -self.bodyTop - 16)
-            bar:SetHeight(math.max(1, self.bodyHeight - 32)); bar:SetWidth(16)
-        end
+        UI.LayoutScrollBar(bar, page, 8 + width + UI.ScrollGutter - UI.ScrollBarWidth, -self.bodyTop - 16, self.bodyHeight - 32)
         UI.ApplyScrollRange(self.scroll, bar, self.renderMaximum)
         local csrWidth = 40
         local columnsWidth = math.min(720, width)

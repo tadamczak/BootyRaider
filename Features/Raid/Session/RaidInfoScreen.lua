@@ -67,7 +67,8 @@ function RaidInfo.Create(parent, service)
         entries, available = service.Read(entries)
         local height = math.min(360, math.max(118, 70 + table.getn(entries) * 28))
         frame:SetHeight(height)
-        local width, contentHeight, overflow, maximum = UI.ResolveScrollLayout(innerWidth, height - 68, 20, Measure)
+        local viewportHeight = height - 68
+        local width, contentHeight, overflow, maximum = UI.ResolveScrollLayout(innerWidth, viewportHeight, UI.ScrollGutter, Measure)
         local positions = {10, 10 + width - rightColumns, 10 + width - resetWidth}
         for index = 1, 3 do
             headings[index]:ClearAllPoints()
@@ -75,11 +76,9 @@ function RaidInfo.Create(parent, service)
             else headings[index]:SetPoint("TOPLEFT", frame, "TOPLEFT", positions[index], -38) end
             headings[index]:SetWidth(index == 1 and width - rightColumns or (index == 2 and idWidth or resetWidth)); headings[index]:Show()
         end
-        scroll:ClearAllPoints(); scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -58); scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -10 - (overflow and 20 or 0), 10)
+        scroll:ClearAllPoints(); scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -58); scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -10 - (overflow and UI.ScrollGutter or 0), 10)
         canvas:SetWidth(width); canvas:SetHeight(contentHeight)
-        if bar then
-            bar:ClearAllPoints(); bar:SetWidth(16); bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -74); bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -10, 26)
-        end
+        UI.LayoutScrollBar(bar, frame, 10 + width + UI.ScrollGutter - UI.ScrollBarWidth, -74, viewportHeight - 32)
         if scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
         UI.ApplyScrollRange(scroll, bar, maximum); scroll.bootyRaidInfoMaximum = maximum
         if table.getn(entries) > 0 then empty:Hide(); scroll:Show()

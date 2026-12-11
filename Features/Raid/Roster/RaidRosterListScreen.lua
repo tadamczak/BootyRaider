@@ -190,11 +190,12 @@ function List.CreateListRow(parent, index, controller)
     for lootIndex = 1, 25 do
         local lootRow = {}
         lootRow.hit = Raider.UI.ComponentsAPI.CreateControl(nil, row.lootPanel); lootRow.hit:SetHeight(22)
+        lootRow.hit:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, -lootRowsTop - (lootIndex - 1) * lootRowStep)
         local highlight = Raider.UI.ComponentsAPI.CreateTexture(lootRow.hit, nil, "HIGHLIGHT"); highlight:SetAllPoints(lootRow.hit); Raider.UI.ComponentsAPI.SetTextureFill(highlight, 1, 0.72, 0.12, 0.14)
         lootRow.icon = Raider.UI.ComponentsAPI.CreateTexture(lootRow.hit, nil, "ARTWORK")
         lootRow.icon:SetPoint("LEFT", lootRow.hit, "LEFT", 2, 0); lootRow.icon:SetWidth(20); lootRow.icon:SetHeight(20)
         lootRow.name = Raider.UI.ComponentsAPI.CreateLabel(lootRow.hit, nil, "OVERLAY", "GameFontHighlightSmall")
-        lootRow.name:SetPoint("LEFT", lootRow.icon, "RIGHT", 7, 0); lootRow.name:SetWidth(455); lootRow.name:SetJustifyH("LEFT")
+        lootRow.name:SetPoint("LEFT", lootRow.icon, "RIGHT", 7, 0); lootRow.name:SetJustifyH("LEFT")
         lootRow.hit.label = lootRow.name; lootRow.hit.iconRegion = lootRow.icon
         if not UI.CreateItemNameTarget then
             lootRow.hit:SetScript("OnEnter", function() UI.ShowItemTooltip(this) end)
@@ -204,11 +205,12 @@ function List.CreateListRow(parent, index, controller)
         row.lootRows[lootIndex] = lootRow
     end
     row.lootScroll = Raider.UI.ComponentsAPI.CreateScrollFrame((parent.bootyLootScrollPrefix or "BootyRaiderRaidLootScroll") .. index, row.lootPanel, "FauxScrollFrameTemplate")
-    row.lootScroll:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, -lootRowsTop)
-    row.lootScroll:SetPoint("BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -30, lootBottom)
     row.lootScrollBar = getglobal(row.lootScroll:GetName() .. "ScrollBar")
+    UI.RegisterSkinnedScrollBar(row.lootScrollBar)
     if row.lootScrollBar then
-        row.lootScrollBar:ClearAllPoints(); row.lootScrollBar:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -7, -lootRowsTop - 1); row.lootScrollBar:SetPoint("BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -7, 20)
+        row.lootScrollBar:ClearAllPoints()
+        UI.SetScrollBarPoint(row.lootScrollBar, "TOPRIGHT", row.lootPanel, "TOPRIGHT", -7, -lootRowsTop - 1)
+        UI.SetScrollBarPoint(row.lootScrollBar, "BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -7, 20)
     end
     row.lootScroll.ownerRow = row; row.lootScroll:SetScript("OnVerticalScroll", OnLootScroll)
     row.lootPanel:Hide(); row:SetScript("OnClick", OnRaidRowClick); row:SetScript("OnEnter", OnRaidRowEnter); row:SetScript("OnLeave", OnRaidRowLeave)
@@ -684,8 +686,9 @@ function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, co
     local expandedHeight = ExpandedListHeight(bodyHeight, count, lootMasterMode, rowStep, selectedMember)
     page.bootyListMeasuredHeight = count * rowStep + (expandedHeight and expandedHeight - rowStep or 0)
     local fullWidth = math.max(1, pageWidth - tableLeft - (lootMasterMode and 3 or 4))
-    local resolvedWidth, _, overflow = Raider.UI.ComponentsAPI.ResolveScrollLayout(fullWidth, bodyHeight, 20, List.MeasureListHeight, page)
-    page.bootyListScrollGutter = overflow and 20 or 0
+    local UI = Raider.UI.ComponentsAPI
+    local resolvedWidth, _, overflow = UI.ResolveScrollLayout(fullWidth, bodyHeight, UI.ScrollGutter, List.MeasureListHeight, page)
+    page.bootyListScrollGutter = overflow and UI.ScrollGutter or 0
     local tableRight = tableLeft + resolvedWidth
     local availableWidth = math.max(1, tableRight - tableLeft)
     local tableWidth = availableWidth
@@ -807,7 +810,7 @@ local function LayoutPresence(row, member, panelWidth)
     end
 end
 
-function List.LayoutLootPanel(row, member, lootMasterMode, tableWidth, expandedHeight, rowStep)
+function List.LayoutLootPanel(row, member, tableWidth, expandedHeight, rowStep)
     row.lootPanel:ClearAllPoints()
     row.lootPanel:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -rowStep)
     row.lootPanel:SetWidth(tableWidth - 8)
@@ -816,14 +819,6 @@ function List.LayoutLootPanel(row, member, lootMasterMode, tableWidth, expandedH
     LayoutPresence(row, member, tableWidth - 8)
     row.visibleLootRows = math.max(1, math.min(table.getn(row.lootRows), math.floor((panelHeight - lootRowsTop - lootBottom) / lootRowStep)))
     row.actions:Hide()
-    local lootIndex
-    for lootIndex = 1, table.getn(row.lootRows) do
-        row.lootRows[lootIndex].name:SetWidth(lootMasterMode and math.max(1, tableWidth - 80) or 455)
-        row.lootRows[lootIndex].hit:ClearAllPoints()
-        local top = -lootRowsTop - (lootIndex - 1) * lootRowStep
-        row.lootRows[lootIndex].hit:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, top)
-        row.lootRows[lootIndex].hit:SetPoint("TOPRIGHT", row.lootPanel, "TOPRIGHT", -25, top)
-    end
 end
 
 local offlineTextColor = { 1, 1, 1 }
@@ -910,6 +905,22 @@ function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex,
     if not page.listEnabled[1] then row.crown:Hide() end
 end
 
+local function LayoutLootViewport(row, overflow)
+    local UI = Raider.UI.ComponentsAPI
+    local rightInset = 7 + (overflow and row.lootScrollBar and UI.ScrollGutter or 0)
+    local width = math.max(1, row.lootPanel:GetWidth() - 8 - rightInset)
+    if row.lootViewportInset == rightInset and row.lootViewportWidth == width then return end
+    row.lootViewportInset = rightInset
+    row.lootViewportWidth = width
+    row.lootScroll:ClearAllPoints()
+    row.lootScroll:SetPoint("TOPLEFT", row.lootPanel, "TOPLEFT", 8, -lootRowsTop)
+    row.lootScroll:SetPoint("BOTTOMRIGHT", row.lootPanel, "BOTTOMRIGHT", -rightInset, lootBottom)
+    for _, lootRow in ipairs(row.lootRows) do
+        lootRow.hit:SetWidth(width)
+        lootRow.name:SetWidth(math.max(1, width - 33))
+    end
+end
+
 function List.ExpandListRow(row, member, expandedHeight)
     row:SetHeight(expandedHeight)
     local pressedColor = BootyRaiderDB.raidListPressedColor
@@ -921,13 +932,9 @@ function List.ExpandListRow(row, member, expandedHeight)
     local lootCount = table.getn(loot)
     row.lootHasItems = lootCount > 0
     local visibleLootRows = row.visibleLootRows or table.getn(row.lootRows)
-    FauxScrollFrame_Update(row.lootScroll, lootCount, visibleLootRows, lootRowStep)
-    if lootCount > visibleLootRows then
-        row.lootScroll:Show(); if row.lootScrollBar then row.lootScrollBar:Show() end
-    else
-        row.lootScroll.offset = 0; row.lootScroll:SetVerticalScroll(0); row.lootScroll:Hide(); if row.lootScrollBar then row.lootScrollBar:Hide() end
-    end
-    local lootOffset = FauxScrollFrame_GetOffset(row.lootScroll)
+    local overflow = lootCount > visibleLootRows
+    LayoutLootViewport(row, overflow)
+    local lootOffset = Raider.UI.ComponentsAPI.UpdateScrollFrame(row.lootScroll, lootCount, visibleLootRows, lootRowStep)
     if row.lootHasItems then row.lootEmpty:Hide() else row.lootEmpty:Show() end
     local lootIndex
     for lootIndex = 1, table.getn(row.lootRows) do
@@ -1025,7 +1032,7 @@ function List.RenderListRows(page, rows, members, offset, visibleCount, rowStep,
             row:SetHeight(rowStep - 1)
             List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten)
             if expandedHeight and member.name == selectedName then
-                List.LayoutLootPanel(row, member, lootMasterMode, tableWidth, expandedHeight, rowStep)
+                List.LayoutLootPanel(row, member, tableWidth, expandedHeight, rowStep)
                 rowY = rowY - List.ExpandListRow(row, member, expandedHeight)
             else
                 rowY = rowY - List.CollapseListRow(row, offset + rowIndex, lootMasterMode, rowStep)

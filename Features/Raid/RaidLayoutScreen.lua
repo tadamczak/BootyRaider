@@ -870,15 +870,7 @@ function RaidManagement.ShowGroupView(page, rows, issues)
     page.bootyGroupTop = contentTop
     page.bootyGroupBottom = classic and 4 or 5
     page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", page.bootyGroupLeft, page.bootyGroupTop)
-    page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -24, page.bootyGroupBottom)
-    if classic then
-        -- 2px warning inset + 7.5px outer clearance (4px window + 1.5px page + 2px warning) + 20px scrollbar/gap.
-        if page.groupScrollBar then
-            page.groupScrollBar:ClearAllPoints(); page.groupScrollBar:SetWidth(16)
-            page.groupScrollBar:SetPoint("TOPLEFT", page.groupFrame, "TOPRIGHT", 4, -12)
-            page.groupScrollBar:SetPoint("BOTTOMLEFT", page.groupFrame, "BOTTOMRIGHT", 4, 12)
-        end
-    end
+    page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -4, page.bootyGroupBottom)
     page.groupFrame:Show(); if page.listScrollBar then page.listScrollBar:Hide() end
     page.refreshGroupView()
 end
@@ -904,7 +896,10 @@ function RaidManagement.RefreshListView(page, rows, members, selectedName, sortK
     scrollFrame:ClearAllPoints(); scrollFrame:SetPoint("TOPLEFT", page, "TOPLEFT", tableLeft, rowStartY); scrollFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMLEFT", tableLeft + tableWidth, listBottom + warningHeight)
     if page.listScrollBar then
         local scrollBarBottom = lootMasterMode and (listBottom + 12) or (Raider.UI.ComponentsAPI.IsClassicSkin() and 16 or listBottom)
-        page.listScrollBar:ClearAllPoints(); page.listScrollBar:SetWidth(16); page.listScrollBar:SetPoint("TOPLEFT", page, "TOPLEFT", tableLeft + tableWidth + 4, rowStartY); page.listScrollBar:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", tableLeft + tableWidth + 4, scrollBarBottom + warningHeight)
+        local barX = tableLeft + tableWidth + UI.ScrollGutter - UI.ScrollBarWidth
+        page.listScrollBar:ClearAllPoints()
+        UI.SetScrollBarPoint(page.listScrollBar, "TOPLEFT", page, "TOPLEFT", barX, rowStartY)
+        UI.SetScrollBarPoint(page.listScrollBar, "BOTTOMLEFT", page, "BOTTOMLEFT", barX, scrollBarBottom + warningHeight)
     end
     local rowStep = lootMasterMode and 21 or ((tonumber(settings.raidListRowHeight) or 20) + 1)
     scrollFrame.rowStep = rowStep
@@ -923,6 +918,7 @@ function RaidManagement.RefreshListView(page, rows, members, selectedName, sortK
     end
     page.bootyLastLootSelection = selectedName
     local offset = renderer.updateScrollFrame(scrollFrame, table.getn(members), visibleRowCount, rowStep)
+    UI.SetScrollBarVisible(page.listScrollBar, page.bootyListScrollGutter > 0)
     local lootMethod, raidLootMasterIndex = renderer.getLootMasterInfo()
     Roster.List.RenderListRows(page, rows, members, offset, visibleRowCount, rowStep, rowStartY, lootMasterMode, tableLeft, tableWidth, lootMethod, raidLootMasterIndex, selectedName, renderer.shorten, expandedHeight)
 end
