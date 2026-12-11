@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.23 — 2026-12-11
+
+- Add a dark battlefield background behind the main Raid content.
+
 ## 2.1.0-dev.22 — 2026-12-11
 
 - Use compact scrollbars while returning available space to raid lists, histories, dialogs and loot tools.

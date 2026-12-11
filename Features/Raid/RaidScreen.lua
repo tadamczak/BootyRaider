@@ -14,9 +14,15 @@ function Screen.Create(parent, host)
     page.bootyStandalone = host and host.standalone or false
     page:SetAllPoints(parent);page.bootyWidthOwner=parent;page.bootyHeightOwner=parent
     page.bootyWidthInset=0;page.bootyHeightInset=0;page:Hide()
+    local background
+    if UI.LayoutCoverImage then
+        background = UI.CreateAspectImage(page, "Interface\\AddOns\\BootyLib\\Textures\\RaidContentBackground.tga", 16 / 9)
+        background:SetVertexColor(0.28, 0.28, 0.28, 1)
+    end
     local function SizePage()
         local width,height=UI.GetFrameSpan(parent)
         page:SetWidth(math.max(1,width));page:SetHeight(math.max(1,height))
+        if background then UI.LayoutCoverImage(background, page, width, height) end
     end
     SizePage()
     local controller={page=page,frame=page}
