@@ -56,6 +56,7 @@ function Groups.CreateCompactGroupView(parent, dependencies)
     page.bootyGroupLayout = true; page.bootyGroupLeft = 0; page.bootyGroupTop = 0; page.bootyGroupBottom = 0
     page.isTestRaid = function() return false end
     page.getGroupSettings = dependencies.getGroupSettings
+    page.showGroupCanvasBackground = true
     page.nativeRaidLayout = dependencies.nativeRaidLayout == true
     page.canManageGroups = dependencies.canManageGroups
     page.moveMemberToSlot = dependencies.moveMemberToSlot or function() return false end
@@ -605,7 +606,9 @@ function Groups.RefreshGroupView(page)
     renderer.ensureDatabase()
     if page.getGroupSettings then page.groupSettings = page.getGroupSettings() end
     local settings = GroupSettings(page)
-    Groups.ApplyGroupViewBackground(page.groupCanvas, settings, page.getGroupSettings ~= nil)
+    if page.showGroupCanvasBackground then
+        Groups.ApplyGroupViewBackground(page.groupCanvas, settings, page.getGroupSettings ~= nil)
+    end
     local roster = page.groupRoster or {}; page.groupRoster = roster
     local memberCount = math.floor(math.max(0, math.min(40, tonumber(renderer.getRaidMemberCount()) or 0)))
     local index

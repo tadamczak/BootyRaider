@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.25 — 2026-12-12
+
+- Keep the battlefield artwork inside the Raid pane during resize and deepen its top fade.
+- End the artwork at the filters when the roster is shown and remove the extra backdrop in Groups.
+
 ## 2.1.0-dev.24 — 2026-12-12
 
 - Trim the bottom of the Raid background and fade its top edge to black.

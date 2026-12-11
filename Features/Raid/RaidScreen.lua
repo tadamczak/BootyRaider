@@ -9,30 +9,57 @@ local Runtime = Raider.Runtime
 local Screen = Raider.Modules.Raid
 local backgroundBottom = 0.92
 
+local function CreateRaidArtwork(page)
+    if not UI.SetAspectCoverTexCoord then return end
+    local bounds = UI.CreateContainer(nil, page)
+    local background = UI.CreateAspectImage(page, "Interface\\AddOns\\BootyLib\\Textures\\RaidContentBackground.tga",
+        (16 / 9) / backgroundBottom)
+    background:SetAllPoints(bounds)
+    background:SetVertexColor(0.28, 0.28, 0.28, 1)
+
+    local topFade = UI.CreateTexture(page, nil, "BORDER")
+    topFade:SetTexture(1, 1, 1, 1)
+    topFade:SetGradientAlpha("VERTICAL", 0, 0, 0, 0, 0, 0, 0, 1)
+    topFade:SetPoint("TOPLEFT", background, "TOPLEFT", 0, 0)
+    topFade:SetPoint("TOPRIGHT", background, "TOPRIGHT", 0, 0)
+
+    local lastWidth, lastHeight
+    local function UpdateCrop()
+        if not bounds:IsVisible() then return end
+        local width, height = bounds:GetWidth(), bounds:GetHeight()
+        if not width or not height or width <= 0 or height <= 0 then return end
+        if width == lastWidth and height == lastHeight then return end
+        UI.SetAspectCoverTexCoord(background, width, height, 0, 1, 0, backgroundBottom)
+        if height ~= lastHeight then topFade:SetHeight(math.min(240, height / 2)) end
+        lastWidth, lastHeight = width, height
+    end
+    -- Let the native anchors follow the window between the throttled Raid layouts.
+    bounds:SetScript("OnSizeChanged", UpdateCrop)
+    local bottomOwner = page
+    bounds:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+    bounds:SetPoint("BOTTOMRIGHT", bottomOwner, "BOTTOMRIGHT", 0, 0)
+    return function()
+        local owner = page.filterToolbar:IsShown() and page.filterToolbar or page
+        if owner ~= bottomOwner then
+            bounds:ClearAllPoints()
+            bounds:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+            bounds:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", 0, 0)
+            bottomOwner = owner
+        end
+        UpdateCrop()
+    end
+end
+
 function Screen.Create(parent, host)
     Runtime.Initialize(host)
     local page = UI.CreateContainer(nil,parent)
     page.bootyStandalone = host and host.standalone or false
     page:SetAllPoints(parent);page.bootyWidthOwner=parent;page.bootyHeightOwner=parent
     page.bootyWidthInset=0;page.bootyHeightInset=0;page:Hide()
-    local background, topFade
-    if UI.LayoutCoverImage then
-        background = UI.CreateAspectImage(page, "Interface\\AddOns\\BootyLib\\Textures\\RaidContentBackground.tga",
-            (16 / 9) / backgroundBottom)
-        background:SetVertexColor(0.28, 0.28, 0.28, 1)
-        topFade = UI.CreateTexture(page, nil, "BORDER")
-        topFade:SetTexture(1, 1, 1, 1)
-        topFade:SetGradientAlpha("VERTICAL", 0, 0, 0, 0, 0, 0, 0, 1)
-        topFade:SetPoint("TOPLEFT", background, "TOPLEFT", 0, 0)
-        topFade:SetPoint("TOPRIGHT", background, "TOPRIGHT", 0, 0)
-    end
+    local updateArtwork = CreateRaidArtwork(page)
     local function SizePage()
         local width,height=UI.GetFrameSpan(parent)
         page:SetWidth(math.max(1,width));page:SetHeight(math.max(1,height))
-        if background then
-            UI.LayoutCoverImage(background, page, width, height, backgroundBottom)
-            topFade:SetHeight(math.min(140, background:GetHeight() / 4))
-        end
     end
     SizePage()
     local controller={page=page,frame=page}
@@ -148,6 +175,7 @@ function Screen.Create(parent, host)
         if not page:IsVisible() and not (page.lootMasterController and page.lootMasterController.IsVisible()) then return end
         if page:IsVisible() then
             Raid.RefreshPage(renderer)
+            if updateArtwork then updateArtwork() end
             local attendance=Runtime.GetAttendance()
             local label=UI.IsClassicSkin() and page.classicRaidName or page.refreshControls.title
             if not Runtime.IsTestRaid() and Raider.Services.RaidRes.HasSession(attendance) and label:IsShown() then
