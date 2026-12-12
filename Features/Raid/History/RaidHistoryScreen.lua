@@ -301,9 +301,9 @@ function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
     local rightInset, buttonWidth, gap, syncWidth = 8, 110, 8, 78
     if controls.title then
         controls.title:SetText("Raid");controls.title:ClearAllPoints();controls.title:SetPoint("TOPLEFT",page,"TOPLEFT",8,-8)
-        if BootyRaiderDB.raidHideSectionHeader then controls.title:Hide() else controls.title:Show() end
+        if Raider.Settings.HideSectionHeader(BootyRaiderDB,"raidHideSectionHeader",page.bootyStandalone) then controls.title:Hide() else controls.title:Show() end
     end
-    local actionY=BootyRaiderDB.raidHideSectionHeader and -8 or -46
+    local actionY=Raider.Settings.HideSectionHeader(BootyRaiderDB,"raidHideSectionHeader",page.bootyStandalone) and -8 or -46
     if controls.unavailable then controls.unavailable:Hide() end
     if not controls.historyToolbar then
         controls.historyToolbar=UI.CreateToolbarSurface(page,true,true)

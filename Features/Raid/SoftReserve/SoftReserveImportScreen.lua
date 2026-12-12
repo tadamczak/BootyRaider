@@ -477,7 +477,14 @@ function SoftReserve.UpdateIssueAttention(button, issues)
     Raider.UI.ComponentsAPI.SetAttentionPulse(button, count > 0 and (newIssue or button.bootyAttentionPending))
 end
 
-function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issues, topOffset, contentTop)
+local function DockWarning(card, page, width, index)
+    card:ClearAllPoints()
+    card:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 2 + index * (width + 2), 2)
+    card:SetWidth(width)
+    card:SetHeight(30)
+end
+
+function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issues, topOffset, contentTop, dockedWarning)
     -- A full refresh shares its freshly computed issues with the header. Direct
     -- layout calls still resolve current data; no result is retained on the page.
     if not issues then
@@ -506,7 +513,7 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
         local card = cards[index]
         card.text:Show(); card.info:Show(); card.fix:Show(); if card.ping then card.ping:Show() end
     end
-    if not showUnmatched and not showMissing and not showInvalid then return 0, 0 end
+    if not showUnmatched and not showMissing and not showInvalid and not dockedWarning then return 0, 0 end
     local visible = {showUnmatched, showMissing, showInvalid}
     local titles = {"Unassigned SR", "Missing SR", "Invalid SR"}
     local pageWidth, pageHeight = Roster.GetPageSpan(page)
@@ -515,7 +522,7 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
     -- Preserve space for the heading, body and action when the recording card is present.
     local insufficientHeight = (topOffset or 0) > 0 and pageHeight + sideTop < expandedCount * 90
     local autoDock = side and (pageWidth < 620 or insufficientHeight)
-    local dockCount = 0
+    local dockCount = dockedWarning and 1 or 0
     for index = 1, 3 do
         local card = cards[index]
         card.docked = visible[index] and (card.userMinimized or (autoDock and not card.forceExpanded)) or false
@@ -528,18 +535,17 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
         end
     end
     local dockIndex = 0
+    local dockWidth = dockCount > 0 and math.max(1, math.min(339 / 2, (pageWidth - 4 - 2 * (dockCount - 1)) / dockCount))
     for index = 1, 3 do
         local card = cards[index]
         if card.docked then
-            local minimumContent = 339 -- minimum dashboard content without sidebar; dock width stays stable
-            local width = math.max(1, math.min(minimumContent / 2, (pageWidth - 4 - 2 * (dockCount - 1)) / dockCount))
-            card:ClearAllPoints(); card:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 2 + dockIndex * (width + 2), 2)
-            card:SetWidth(width); card:SetHeight(30)
+            DockWarning(card, page, dockWidth, dockIndex)
             card.text:Hide(); card.info:Hide(); card.fix:Hide(); if card.ping then card.ping:Hide() end
             if card.classicHeader then card.classicHeader:Show(); card.classicHeader.title:SetText(titles[index]); card.classicHeader.title:SetTextColor(1, 1, 1) end
             card:Show(); dockIndex = dockIndex + 1; visible[index] = false
         end
     end
+    if dockedWarning then DockWarning(dockedWarning, page, dockWidth, dockIndex) end
     page.classicWarningBottom = dockCount > 0 and 34 or 0
     showUnmatched, showMissing, showInvalid = visible[1], visible[2], visible[3]
     if not showUnmatched and not showMissing and not showInvalid then return 0, page.classicWarningBottom end

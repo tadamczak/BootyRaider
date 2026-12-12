@@ -10,6 +10,7 @@ local function CreateView(parent,host,id,create)
     local frame=UI.CreateContainer(nil,parent);frame:SetAllPoints(parent)
     local body=UI.CreateContainer(nil,frame);body:SetPoint("TOPLEFT",frame,"TOPLEFT",0,-30)
     body:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",0,0)
+    body.bootyHideSectionHeaderByDefault=true
     body.bootyWidthOwner=parent;body.bootyWidthInset=0;body.bootyHeightOwner=parent;body.bootyHeightInset=30
     local toolbar=UI.CreateToolbarSurface(frame,false,true)
     toolbar.bootyBorderOutsetLeft=0;toolbar.bootyBorderOutsetRight=0;UI.SetSurfaceHorizontalBorders(toolbar,false,true)
@@ -50,7 +51,7 @@ local function CreateView(parent,host,id,create)
         if not historyToolbar then return end
         -- With its heading hidden, the history toolbar meets the tab strip.
         -- Keep the tabs' existing project edge instead of drawing both rails.
-        local top=not (BootyRaiderDB.raidHideSectionHeader and historyToolbar:IsShown())
+        local top=not (Raider.Settings.HideSectionHeader(BootyRaiderDB,"raidHideSectionHeader",true) and historyToolbar:IsShown())
         if historyToolbar.bootyBorderTop~=top then UI.SetSurfaceHorizontalBorders(historyToolbar,top,true) end
     end
     local function ResizeView(self) SizeBody();if resize then resize(self) end;JoinNavigationEdge() end
@@ -145,14 +146,11 @@ local function QuickMenu(host)
     local view=RaidView()
     local quick=view and view.quickActions
     local state=quick and quick:GetState() or {}
-    local leader,loot,snapshots={},{},{}
+    local loot,snapshots={},{}
     if quick then
-        for _,kind in ipairs({"leader","loot"}) do
-            local target=kind=="leader" and leader or loot
-            for _,tool in ipairs(quick:GetTools(kind)) do
-                local id=tool.id
-                table.insert(target,Entry(tool.text,tool.icon,function() return Run(id) end,tool.enabled))
-            end
+        for _,tool in ipairs(quick:GetTools("loot")) do
+            local id=tool.id
+            table.insert(loot,Entry(tool.text,tool.icon,function() return Run(id) end,tool.enabled))
         end
         for _,snapshot in ipairs(quick:GetRecentSnapshots(5)) do
             local id=snapshot.id
@@ -161,7 +159,8 @@ local function QuickMenu(host)
     end
     local raid={
         Entry(state.active and "Open Raid" or "New raid","start",function() return Run("primary") end,state.active or state.canStart),
-        Entry("RL Tools","raid_tools",nil,state.canTools,leader),Entry("ML Tools","loot_tools",nil,state.canTools,loot),
+        Entry("Raid Log","rules",function() return Run("raid-log") end,state.canTools and not state.test or false),
+        Entry("ML Tools","loot_tools",nil,state.canTools,loot),
         Entry("Test Raid","groups",function() return Run("test") end,state.canTest),
         Entry("Load Raid","archive",nil,state.canLoad and table.getn(snapshots)>0,snapshots),
         Entry("Save Raid","save",function() return Run("save") end,state.canSave),
@@ -221,13 +220,14 @@ local function HostReady(host)
     return true
 end
 local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,version=Raider.version,apiVersion=1,OnHostReady=HostReady,
-    ownsCommands=true,protectedProfileName="BootyRaider Default",
+    ownsCommands=true,protectedProfileName="BootyRaider Default",compactSettingsHeader=true,
     Initialize=Runtime.Initialize,Start=Runtime.Initialize,Stop=Runtime.Stop,IsBusy=Runtime.IsBusy,GetSettings=Raider.Settings.Get,
     OnActivationFailed=Runtime.OnActivationFailed,
     GetDatabase=Raider.Database.Ensure,GetProfilingTargets=Raider.GetProfilingTargets,GetDatabaseStatistics=Raider.GetDatabaseStatistics,GetQuickMenu=QuickMenu,ResetSettings=Raider.Settings.Reset,OnSettingChanged=Raider.OnSettingChanged,Command=Raider.HandleCommand,
     BeginSettingsBatch=Runtime.BeginSettingsBatch,EndSettingsBatch=Runtime.EndSettingsBatch,OnSettingsProfileApplied=Runtime.OnSettingsProfileApplied,
     GetGuildDirectoryDemand=Runtime.WantsGuildDirectory,
     OnGuildDirectoryUpdated=Runtime.OnGuildDirectoryUpdated,
+    standaloneViewTitle="BootyRaider",
     views={{id="raid",label="Raid",icon="raids",create=CreateRaid},
         {id="raidStatistics",label="Raid Stats",icon="raid_stats",create=CreateStatistics},
         {id="csr",label="CSR",icon="csr",create=CreateCSR}},

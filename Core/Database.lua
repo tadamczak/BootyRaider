@@ -221,13 +221,11 @@ local function InitializeDefaults(store)
     if BootyRaiderDB.raidClassColors == nil then BootyRaiderDB.raidClassColors = true end
     if BootyRaiderDB.csrShowClassIcon == nil then BootyRaiderDB.csrShowClassIcon = true end
     if BootyRaiderDB.csrUseClassColors == nil then BootyRaiderDB.csrUseClassColors = true end
-    if BootyRaiderDB.csrHideSectionHeader == nil then BootyRaiderDB.csrHideSectionHeader = false end
     if BootyRaiderDB.csrPolicy==nil then
         local policy,failure=Raider.Services.CSR.CopyPolicy(nil)
         assert(policy,failure);BootyRaiderDB.csrPolicy=policy
     end
     if BootyRaiderDB.csrApplyCurrentRulesToExisting==nil then BootyRaiderDB.csrApplyCurrentRulesToExisting=false end
-    if BootyRaiderDB.raidStatsHideSectionHeader == nil then BootyRaiderDB.raidStatsHideSectionHeader = false end
     if BootyRaiderDB.raidStatsUseClassColors==nil then
         local previous=BootyRaiderDB.raidStatsSingleUseClassColors
         if previous==nil then previous=BootyRaiderDB.raidStatsMultiUseClassColors end
@@ -243,7 +241,6 @@ local function InitializeDefaults(store)
     end
     BootyRaiderDB.raidGroupOddLightness = math.max(0,math.min(100,tonumber(BootyRaiderDB.raidGroupOddLightness) or 5))
     BootyRaiderDB.raidListOddLightness = math.max(0,math.min(100,tonumber(BootyRaiderDB.raidListOddLightness) or 5))
-    if BootyRaiderDB.raidHideSectionHeader == nil then BootyRaiderDB.raidHideSectionHeader = false end
     if BootyRaiderDB.useBootyRaidTab == nil then BootyRaiderDB.useBootyRaidTab = false end
     if BootyRaiderDB.useBootyRaidLogo == nil then BootyRaiderDB.useBootyRaidLogo = false end
     if BootyRaiderDB.nativeRaidButtonStyle ~= "booty" then BootyRaiderDB.nativeRaidButtonStyle = "game" end

@@ -379,7 +379,7 @@ function List.LayoutListToolbar(page, lootMasterMode, settings)
     local classic = Raider.UI.ComponentsAPI.IsClassicSkin()
     page.reyCoinToggle:Hide(); page.lmConfigToggle:Hide()
     if not page.lootMasterController or not page.lootMasterController.IsVisible() then if not page.reyCoinSolo then page.reyCoinPanel:Hide() end; if not page.lmConfigSolo then page.lmConfigPanel:Hide() end end
-    local submenuOffset = classic and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0)) or 0
+    local submenuOffset = (page.raidToolsOffset or 0) + (classic and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0)) or 0)
     local pageWidth = Roster.GetPageSpan(page)
     local available = math.max(1, pageWidth - 12)
     local toolbar = page.filterToolbar or page
@@ -647,7 +647,8 @@ function List.FitListHeaders(page, headerButtons, lootMasterMode)
 end
 
 function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, configuredRowWidth, memberCount, selectedMember)
-    local submenuOffset = not lootMasterMode and ((page.classicSearchOffset or 0) + (Raider.UI.ComponentsAPI.IsClassicSkin() and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0)) or 0)) or 0
+    local submenuOffset = not lootMasterMode and ((page.raidToolsOffset or 0) + (page.classicSearchOffset or 0)
+        + (Raider.UI.ComponentsAPI.IsClassicSkin() and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0)) or 0)) or 0
     local filterOffset = not lootMasterMode and not page.viewButton and BootyRaiderDB.raidListShowFilters == false and BootyRaiderDB.raidListShowSearch == false and 34 or 0
     local headerY = lootMasterMode and -29 or -134 - submenuOffset + filterOffset
     local rowStartY = lootMasterMode and -46 or -156 - submenuOffset + filterOffset

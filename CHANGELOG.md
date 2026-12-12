@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.27 — 2026-12-12
+
+- Compact standalone Settings and show BootyRaider consistently across tabs.
+- Dock the recording warning and move the Raid Log to Session with a recording toggle.
+- Give loot actions a dedicated toolbar with a Config menu.
+
 ## 2.1.0-dev.26 — 2026-12-12
 
 - Cover the full roster area below the filters with the battlefield background in List and Groups.

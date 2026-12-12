@@ -10,6 +10,11 @@ local groupLabels={Columns="Columns",ShowLevel="Show level",ShowLootMaster="Show
 local textureOptions={{text="Game texture",value="game"},{text="Color",value="color"}}
 local borderOptions={{text="Game texture",value="game"},{text="Booty border",value="project"}}
 local fields
+function Settings.HideSectionHeader(store,key,standalone)
+    local value=store and store[key]
+    if value==nil then return standalone==true end
+    return value==true
+end
 local function Field(key,label,kind,path,minimum,maximum,options,enabled,tooltip)
     if kind=="number" then kind="slider" end
     local field={key=key,label=label,type=kind,path=path,min=minimum,max=maximum,step=kind=="slider" and 1 or nil,
@@ -17,6 +22,13 @@ local function Field(key,label,kind,path,minimum,maximum,options,enabled,tooltip
     field.onChange=function(value) Raider.Database.SetSetting(key,value) end
     table.insert(fields,field)
     return field
+end
+local function SectionHeaderField(key,path)
+    local field=Field(key,"Hide section header","checkbox",path)
+    field.get=function(store)
+        local host=Raider.Runtime and Raider.Runtime.host
+        return Settings.HideSectionHeader(store,key,host and host.standalone)
+    end
 end
 local function MaskCheckbox(key,label,path,bit,updatePresets)
     local field=Field(key..tostring(bit),label,"checkbox",path)
@@ -264,9 +276,9 @@ function Settings.Get()
         fields={}
         Field("raidSyncEnabled","Synchronize raids and CSR with other officers","checkbox",{"General"},nil,nil,nil,nil,
             "Share raid changes with authorized guild officers. Only saved, ended raids appear in Raid Stats and contribute to CSR.")
-        Field("raidHideSectionHeader","Hide section header","checkbox",{"Addon UI","Raid","General"})
+        SectionHeaderField("raidHideSectionHeader",{"Addon UI","Raid","General"})
         Field("raidClassColors","Use class colors","checkbox",{"Addon UI","Raid","General"})
-        Field("raidStatsHideSectionHeader","Hide section header","checkbox",{"Addon UI","Raid Stats","General"})
+        SectionHeaderField("raidStatsHideSectionHeader",{"Addon UI","Raid Stats","General"})
         local statsColors=Field("raidStatsUseClassColors","Use class colors","checkbox",{"Addon UI","Raid Stats","General"})
         statsColors.legacyKey="raidStatsSingleUseClassColors"
         statsColors.readLegacy=function(value,old)
@@ -288,7 +300,7 @@ function Settings.Get()
         Field("raidStatsMultiShowAttendance","Show Attendance","checkbox",multiPath)
         Field("raidStatsMultiShowSR","Show SR","checkbox",multiPath)
         Field("raidStatsMultiShowLoot","Show Loot","checkbox",multiPath)
-        Field("csrHideSectionHeader","Hide section header","checkbox",{"Addon UI","CSR","General"})
+        SectionHeaderField("csrHideSectionHeader",{"Addon UI","CSR","General"})
         Field("csrUseClassColors","Use class colors","checkbox",{"Addon UI","CSR","General"})
         CSRRulesFields()
         Field("csrShowClassIcon","Show class icon","checkbox",{"Addon UI","CSR","General"})

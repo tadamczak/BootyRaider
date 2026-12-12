@@ -390,6 +390,7 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         UI.FitButtonLabel(self.title, math.max(1, available - 104))
         local settings=BootyRaiderDB or {}
         local hideTitle=settings.csrHideSectionHeader
+        if hideTitle==nil then hideTitle=host.bootyHideSectionHeaderByDefault end
         if hideTitle then self.title:Hide() else self.title:Show() end
         local descriptionTop=hideTitle and 8 or 42
         local descriptionWidth=hideTitle and math.max(1,available-104) or available

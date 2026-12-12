@@ -105,6 +105,7 @@ end
 local function LayoutRaidWarnings(page, lootMasterMode, issues, contentTop, firstRowTop, wrappedRight)
     local warning = page.recordingWarning
     local offset = 0
+    local dockedWarning
     local pageWidth, pageHeight = Roster.GetPageSpan(page)
     local width = math.min(250, math.max(210, math.floor(pageWidth * 0.30)))
     if firstRowTop and wrappedRight + 4 <= pageWidth - width - 2 then
@@ -123,17 +124,25 @@ local function LayoutRaidWarnings(page, lootMasterMode, issues, contentTop, firs
             local header = warning.classicHeader
             UI.SetWindowButtonAction(header.minimize, minimized and "maximize" or "minimize")
             header.title:SetText((minimized or compact) and "Not Recording" or "Warning")
+            if minimized then header.title:SetTextColor(1, 1, 1) else header.title:SetTextColor(1, 0.82, 0.28) end
             warning:SetHeight(minimized and 30 or compact and 58 or 88)
             if minimized or compact then warning.text:Hide() else warning.text:Show() end
             if minimized then warning.start:Hide(); header.divider:Hide()
             else warning.start:Show(); header.divider:Show() end
         end
-        warning:ClearAllPoints()
-        warning:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, top)
-        warning:SetWidth(width)
-        offset = warning:GetHeight() + 8
+        if minimized then
+            dockedWarning = warning
+        else
+            -- Wrapped tools can use the space above the roster in a short window.
+            -- Keep the compact action and window controls above the warning dock.
+            if compact then top = math.max(top, 34 + warning:GetHeight() - pageHeight) end
+            warning:ClearAllPoints()
+            warning:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, top)
+            warning:SetWidth(width)
+            offset = warning:GetHeight() + 8
+        end
     end
-    return SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, true, issues, offset, contentTop)
+    return SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, true, issues, offset, contentTop, dockedWarning)
 end
 
 local function RestoreHeaderFont(control)
@@ -145,13 +154,13 @@ local function RestoreHeaderFont(control)
     label:SetHeight(control.bootyFitFontSize + 4); label:SetWidth(0)
 end
 
-local function PlaceToolsToolbar(page, top)
+local function PlaceToolsToolbar(page, top, extraHeight)
     local outset = page.bootyStandalone and 0 or 4
     local toolbar = page.classicToolbar
     toolbar:ClearAllPoints()
     toolbar:SetPoint("TOPLEFT", page, "TOPLEFT", -outset, top)
     toolbar:SetPoint("TOPRIGHT", page, "TOPRIGHT", outset, top)
-    toolbar:SetHeight(42)
+    toolbar:SetHeight(42 + (extraHeight or 0))
 end
 
 function RaidManagement.CreateChrome(page, callbacks)
@@ -245,11 +254,6 @@ function RaidManagement.CreateChrome(page, callbacks)
     view.status = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
     view.status:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -48); view.status:SetWidth(245); view.status:SetJustifyH("LEFT")
 
-    page.leaderModeButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "RL Mode", 118, 22)
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.leaderModeButton, "raid_tools")
-    page.leaderModeButton:SetPoint("TOPRIGHT", view.modeButton, "BOTTOMRIGHT", 0, -8)
-    page.leaderModeButton:Disable(); page.leaderModeButton:Hide()
-    Raider.UI.ComponentsAPI.AttachTooltip(page.leaderModeButton, "Raid Leader Mode", "Reserved for a future raid-leader workspace.")
     page.resetFiltersButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Reset Filters", 104, 22)
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.resetFiltersButton, "reset")
     Raider.UI.ComponentsAPI.SizeClassicButton(page.resetFiltersButton, 104, 22, 1)
@@ -261,15 +265,20 @@ function RaidManagement.CreateChrome(page, callbacks)
     return view
 end
 
+local function CreateLootToolbarButton(page, caption, width, icon)
+    local button = UI.CreateButton(page, nil, caption, width, 22)
+    button.bootyFlowWidth = width
+    button.bootyClassicKeepNormalSurface = true
+    button.bootyHoverTextColor = {1, 0.82, 0.28}
+    UI.SetClassicButtonIcon(button, icon, 13, 7, 0)
+    UI.SetButtonLabelInsets(button, 24, 4)
+    UI.AttachGoldHoverBorder(button, 0.35, 0.35, 0.35, 1)
+    button:Hide()
+    return button
+end
+
 function RaidManagement.CreateActionControls(page)
     local controls = {}
-    controls.readyCheck = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Ready Check", 118, 22)
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.readyCheck, "check", 13, 7, 2)
-    controls.readyCheck:SetScript("OnClick", function()
-        if page.isTestRaid and page.isTestRaid() then return end
-        if Raider.Services.Raid.ReadyCheck then Raider.Services.Raid.ReadyCheck() end
-    end)
-    controls.readyCheck:Hide()
     controls.raidLog = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Raid Log", 118, 22)
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.raidLog, "rules", 13, 7, 2)
     controls.raidLog:SetScript("OnClick", function() if page.OpenRaidLog then page.OpenRaidLog() end end)
@@ -385,29 +394,16 @@ function RaidManagement.CreateActionControls(page)
     page.sessionButton=controls.session
     controls.trackingStatus=Raider.UI.ComponentsAPI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall")
     controls.trackingStatus:SetJustifyH("LEFT"); controls.trackingStatus:Hide()
-    controls.raidLeaderTools = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Raid Leader Tools", 118, 22); controls.raidLeaderTools:Hide()
-    controls.raidLeaderTools.bootyClassicKeepNormalSurface = true
-    controls.raidLeaderTools.bootyHoverTextColor = {1, 0.82, 0.28}
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.raidLeaderTools, "raid_tools", 13, 7, 2)
-    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(controls.raidLeaderTools, 2)
-    controls.lootMasterTools = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Loot Master Tools", 118, 22); controls.lootMasterTools:Hide()
-    controls.lootMasterTools.bootyClassicKeepNormalSurface = true
-    controls.lootMasterTools.bootyHoverTextColor = {1, 0.82, 0.28}
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.lootMasterTools, "loot_tools", 13, 7, 2)
-    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(controls.lootMasterTools, 2)
     controls.view = UI.CreateSelectionButton(page, nil, "View", 76, 24); controls.view:Hide()
     controls.view.bootyHoverTextColor = {1, 0.82, 0.28}
     UI.SetClassicButtonIcon(controls.view, "view", 13, 7, 0)
     UI.SetButtonLabelInsets(controls.view, 24, 4)
     page.viewButton = controls.view
-    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.raidLeaderTools, 0.35, 0.35, 0.35, 1)
-    Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.lootMasterTools, 0.35, 0.35, 0.35, 1)
-    controls.reycoin = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Reycoin list", 100, 22)
-    controls.reycoin:Hide()
+    controls.lootMasterMode = CreateLootToolbarButton(page, "Loot Master Mode", 140, "loot_tools")
+    controls.lootConfig = CreateLootToolbarButton(page, "Config", 78, "settings")
+    controls.reycoin = CreateLootToolbarButton(page, "Reycoin List", 102, "lootmaster")
     controls.reycoin:SetScript("OnClick", function() page.lootMasterController.OpenSoloReyCoin() end)
-    controls.newRoll = Raider.UI.ComponentsAPI.CreateButton(page, nil, "New Roll", 90, 22)
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.newRoll,"dice")
-    controls.newRoll:Hide()
+    controls.newRoll = CreateLootToolbarButton(page, "New Roll", 88, "dice")
     controls.newRoll:SetScript("OnClick",function()
         if Raider.Modules.MasterLootWindow then Raider.Modules.MasterLootWindow.OpenNewRollDialog() end
     end)
@@ -415,18 +411,13 @@ function RaidManagement.CreateActionControls(page)
     controls.lootRules.bootyClassicReserveIconSpace = true
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.lootRules, "rules")
     controls.lootRules:SetPoint("TOPRIGHT", page, "TOPRIGHT", -326, -42); controls.lootRules:Hide()
-    controls.sendLootRules = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Send Loot Rules", 112, 22)
-    controls.sendLootRules.bootyClassicReserveIconSpace = true
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.sendLootRules, "rules")
-    controls.sendLootRules:Hide()
+    controls.sendLootRules = CreateLootToolbarButton(page, "Share Rules", 102, "rules")
     controls.import = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Import SR", 82, 22)
     controls.import.bootyClassicReserveIconSpace = true
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.import, "import")
     controls.import:SetPoint("TOPRIGHT", page, "TOPRIGHT", -236, -42); controls.import:Hide()
-    controls.shareSr = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Share SR Link", 92, 22); controls.shareSr:Hide()
-    controls.shareSr.bootyClassicReserveIconSpace = true
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.shareSr, "link")
-    Raider.UI.ComponentsAPI.AttachTooltip(controls.shareSr, "Share SR Link", "Send the saved Soft Reserve URL to the raid as a Raid Warning.")
+    controls.shareSr = CreateLootToolbarButton(page, "Share SR", 88, "link")
+    UI.AttachTooltip(controls.shareSr, "Share SR", "Send the saved Soft Reserve URL to the raid as a Raid Warning.")
     controls.resetLoot = Raider.UI.ComponentsAPI.CreateButton(page, "BootyRaiderRaidResetLootButton", "Reset loot", 82, 22)
     controls.resetLoot.bootyClassicReserveIconSpace = true
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.resetLoot, "reset")
@@ -536,7 +527,10 @@ function RaidManagement.SetRefreshControls(page, controls)
 end
 
 function RaidManagement.MountChrome(page, chrome, actions)
-    RaidManagement.SetActions(page, actions.raidLeaderTools, actions.lootMasterTools, actions.addStatistics, actions.export, actions.quit)
+    page.addStatisticsButton = actions.addStatistics; page.exportButton = actions.export; page.quitButton = actions.quit
+    page.lootToolbar = {actions.lootMasterMode, actions.newRoll, actions.reycoin,
+        actions.lootConfig, actions.shareSr, actions.sendLootRules}
+    actions.lootMasterMode:SetScript("OnClick", chrome.modeButton:GetScript("OnClick"))
     Roster.List.SetListToolbar(page, {
         filterLabel = chrome.filterLabel,
         classButton = chrome.classButton,
@@ -549,8 +543,7 @@ function RaidManagement.MountChrome(page, chrome, actions)
         minimizeButton = chrome.minimizeButton,
     })
     RaidManagement.SetRefreshControls(page, {
-        leaderMode = page.leaderModeButton,
-        readyCheck = actions.readyCheck, raidInfo = actions.raidInfo, raidLog = actions.raidLog, raidSync = actions.raidSync,
+        raidInfo = actions.raidInfo, raidLog = actions.raidLog, raidSync = actions.raidSync,
         title = chrome.title,
         resetFilters = page.resetFiltersButton,
         unavailable = chrome.unavailable,
@@ -558,8 +551,8 @@ function RaidManagement.MountChrome(page, chrome, actions)
         scan = actions.scan,
         loadRaid = actions.loadRaid,
         testRaid = actions.testRaid,
-        raidLeaderTools = actions.raidLeaderTools,
-        lootMasterTools = actions.lootMasterTools,
+        lootMasterMode = actions.lootMasterMode,
+        lootConfig = actions.lootConfig,
         historyTitle = actions.historyTitle,
         historyButtons = actions.historyButtons,
         historyDeleteButtons = actions.historyDeleteButtons,
@@ -594,6 +587,12 @@ function RaidManagement.MountChrome(page, chrome, actions)
     })
 end
 
+local function SetLootToolbarVisible(page, shown)
+    for _, button in ipairs(page.lootToolbar) do
+        if shown then button:Show() else button:Hide() end
+    end
+end
+
 function RaidManagement.MountGroupView(page, options)
     page.isTestRaid = options.isTestRaid
     page.moveMemberToSlot = options.moveMemberToSlot
@@ -623,13 +622,14 @@ function RaidManagement.ClearSessionHeader(page)
     page.refreshControls.trackingStatus:Hide()
     UpdateRecordingWarning(page.recordingWarning)
     page.classicRaidName:Hide(); page.classicRaidName.bootyRaidName = nil; page.classicMeta:Hide(); page.classicMeta.bootyRaidId = nil; page.classicSaved:Hide(); page.classicIssues:Hide(); page.classicSummary:Hide()
-    page.refreshControls.title:SetText("Raid"); if BootyRaiderDB and BootyRaiderDB.raidHideSectionHeader then page.refreshControls.title:Hide() else page.refreshControls.title:Show() end
+    page.refreshControls.title:SetText("Raid")
+    if Raider.Settings.HideSectionHeader(BootyRaiderDB,"raidHideSectionHeader",page.bootyStandalone) then page.refreshControls.title:Hide() else page.refreshControls.title:Show() end
 end
 
 function RaidManagement.ApplySectionHeaderVisibility(page, raidId, lootMasterMode)
     if lootMasterMode then return end
     page.refreshControls.title:SetText("Raid")
-    if BootyRaiderDB.raidHideSectionHeader then page.refreshControls.title:Hide() else page.refreshControls.title:Show() end
+    if Raider.Settings.HideSectionHeader(BootyRaiderDB,"raidHideSectionHeader",page.bootyStandalone) then page.refreshControls.title:Hide() else page.refreshControls.title:Show() end
 end
 
 local function GroupFilterMatches(page, query, members)
@@ -651,9 +651,11 @@ function RaidManagement.RefreshPage(renderer)
     -- A late anchored size notification must recognize the host's completed layout.
     page.layoutWidth, page.layoutHeight = pageWidth, pageHeight
     page.classicActionOffset = 0
+    page.raidToolsOffset = 0
     -- The normal metadata row already has nine pixels of top padding. The
     -- added section consumes18px of text plus8px above and below it.
-    page.classicSectionOffset = Raider.UI.ComponentsAPI.IsClassicSkin() and not BootyRaiderDB.raidHideSectionHeader and 25 or 0
+    local hideSectionHeader = Raider.Settings.HideSectionHeader(BootyRaiderDB,"raidHideSectionHeader",page.bootyStandalone)
+    page.classicSectionOffset = Raider.UI.ComponentsAPI.IsClassicSkin() and not hideSectionHeader and 25 or 0
     local lootMasterMode = renderer.isLootMasterMode()
     if page.raidInfoButton then
         if lootMasterMode then page.raidInfoButton:Hide() else
@@ -739,8 +741,9 @@ function RaidManagement.ShowMinimizedLootMasterState(page, rows)
     page.viewButton:Hide()
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
-    controls.leaderMode:Hide(); controls.resetFilters:Hide()
-    controls.unavailable:Hide(); controls.status:Hide(); controls.scan:Hide(); controls.testRaid:Hide(); controls.raidLeaderTools:Hide(); controls.lootMasterTools:Hide(); controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.resetLoot:Hide(); controls.live:Hide()
+    SetLootToolbarVisible(page, false)
+    controls.resetFilters:Hide()
+    controls.unavailable:Hide(); controls.status:Hide(); controls.scan:Hide(); controls.testRaid:Hide(); controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.live:Hide()
     controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide(); controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide(); controls.classPanel:Hide(); controls.rankPanel:Hide()
     Session.HideRaidHistoryControls(controls)
     Roster.List.HideListTable(page, rows)
@@ -756,9 +759,10 @@ function RaidManagement.ShowNoRaidState(page, rows)
     page.viewButton:Hide()
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
-    controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.mode:Hide(); controls.unavailable:Show()
+    SetLootToolbarVisible(page, false)
+    controls.resetFilters:Hide(); controls.mode:Hide(); controls.unavailable:Show()
     controls.unavailable:ClearAllPoints(); controls.unavailable:SetPoint("TOPLEFT", page, "TOPLEFT", 8, -48); controls.unavailable:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, -48); controls.unavailable:SetHeight(0); if controls.unavailable.SetWordWrap then controls.unavailable:SetWordWrap(true) end
-    controls.raidLeaderTools:Hide(); controls.lootMasterTools:Hide(); controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.resetLoot:Hide(); controls.minimize:Hide(); controls.live:Hide()
+    controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.minimize:Hide(); controls.live:Hide()
     controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide(); controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide(); controls.classPanel:Hide(); controls.rankPanel:Hide()
     Roster.List.HideListTable(page, rows); controls.status:SetText(""); controls.unavailable:SetText("Start a new session, or load a saved raid. You can prepare a session before joining a raid.")
     Session.ShowRaidHistoryControls(page, controls, true)
@@ -769,8 +773,9 @@ function RaidManagement.ShowScanRequiredState(page, rows)
     page.viewButton:Hide()
     if page.toolDropdowns then for _, panel in pairs(page.toolDropdowns) do panel:Hide() end end
     local controls = page.refreshControls
-    controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.mode:Hide()
-    controls.raidLeaderTools:Hide(); controls.lootMasterTools:Hide(); controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.resetLoot:Hide(); controls.minimize:Hide(); controls.live:Hide()
+    SetLootToolbarVisible(page, false)
+    controls.resetFilters:Hide(); controls.mode:Hide()
+    controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.minimize:Hide(); controls.live:Hide()
     controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide(); controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide()
     Roster.List.HideListTable(page, rows); controls.status:SetText("")
     Session.ShowRaidHistoryControls(page, controls, true)
@@ -779,8 +784,9 @@ end
 function RaidManagement.ShowScanningState(page, rows)
     local controls = page.refreshControls
     page.groupFrame:Hide(); page.viewButton:Hide()
-    controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.mode:Hide(); controls.raidLeaderTools:Hide(); controls.lootMasterTools:Hide(); controls.unavailable:Hide(); controls.status:Hide(); controls.scan:Hide()
-    controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.resetLoot:Hide(); controls.minimize:Hide(); controls.live:Hide()
+    SetLootToolbarVisible(page, false)
+    controls.resetFilters:Hide(); controls.mode:Hide(); controls.unavailable:Hide(); controls.status:Hide(); controls.scan:Hide()
+    controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.minimize:Hide(); controls.live:Hide()
     controls.searchLabel:Hide(); controls.searchBox:Hide(); controls.refreshButton:Hide(); controls.filterLabel:Hide(); controls.classButton:Hide(); controls.rankButton:Hide(); controls.classPanel:Hide(); controls.rankPanel:Hide()
     Session.HideRaidHistoryControls(controls); Roster.List.HideListTable(page, rows)
     RaidManagement.HideRaidWarnings(page)
@@ -794,9 +800,6 @@ function RaidManagement.UpdateActionAvailability(page, testRaid)
     if controls.newRoll then
         local rolls=Raider.Modules.MasterLootWindow
         Raider.UI.ComponentsAPI.SetButtonEnabled(controls.newRoll,not testRaid and rolls and rolls.CanStartManualRoll and rolls.CanStartManualRoll() or false)
-    end
-    if controls.readyCheck then
-        Raider.UI.ComponentsAPI.SetButtonEnabled(controls.readyCheck, not testRaid and Raider.Services.Raid.CanReadyCheck and Raider.Services.Raid.CanReadyCheck() or false)
     end
     if controls.raidLog then Raider.UI.ComponentsAPI.SetButtonEnabled(controls.raidLog,not testRaid) end
     if controls.raidSync then
@@ -845,17 +848,19 @@ function RaidManagement.ShowReadyState(page, lootMasterMode)
         page.viewButton:Hide()
         page.lmConfigToggle:Show()
         if page.lmConfigOpen then page.lmConfigPanel:Show() end
-        controls.leaderMode:Hide(); controls.resetFilters:Hide(); controls.raidLeaderTools:Hide(); controls.lootMasterTools:Hide(); controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.scan:Hide(); controls.resetLoot:Hide(); controls.live:Hide()
+        SetLootToolbarVisible(page, false)
+        controls.resetFilters:Hide(); controls.addStatistics:Hide(); controls.export:Hide(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Hide(); controls.scan:Hide(); controls.live:Hide()
         controls.mode:ClearAllPoints(); controls.mode:SetPoint("TOPRIGHT", page, "TOPRIGHT", -6, -8); controls.mode:SetWidth(18); controls.mode:SetHeight(18); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.mode, "close"); controls.mode:Show()
         controls.minimize:ClearAllPoints(); controls.minimize:SetPoint("RIGHT", controls.mode, "LEFT", -4, 0); controls.minimize:SetWidth(18); controls.minimize:SetHeight(18); controls.minimize:Show(); Raider.UI.ComponentsAPI.SetWindowButtonAction(controls.minimize, "minimize")
         controls.classButton:Hide(); controls.rankButton:Hide(); controls.classPanel:Hide(); controls.rankPanel:Hide()
     else
-        controls.resetFilters:Show(); controls.raidLeaderTools:Show(); controls.lootMasterTools:Show(); controls.addStatistics:Hide(); controls.export:Show(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Show()
-        controls.leaderMode:Hide(); controls.mode:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.resetLoot:Hide()
+        SetLootToolbarVisible(page, true)
+        controls.resetFilters:Show(); controls.addStatistics:Hide(); controls.export:Show(); controls.quit:Hide(); controls.leave:Hide(); controls.session:Show()
+        controls.mode:Hide()
         RaidManagement.UpdateActionAvailability(page, page.isTestRaid and page.isTestRaid())
         controls.live:Hide(); controls.scan:Hide(); controls.minimize:Hide()
-        RaidManagement.UpdateToolSubmenu(page)
         RaidManagement.LayoutActions(page)
+        RaidManagement.UpdateToolSubmenu(page)
     end
 end
 
@@ -947,15 +952,6 @@ function RaidManagement.AttachViewToggle(page, onChanged)
     end)
 end
 
-function RaidManagement.SetActions(page, raidLeaderToolsButton, lootMasterToolsButton, addStatisticsButton, exportButton, quitButton)
-    page.raidLeaderToolsButton = raidLeaderToolsButton; page.lootMasterToolsButton = lootMasterToolsButton
-    page.addStatisticsButton = addStatisticsButton; page.exportButton = exportButton; page.quitButton = quitButton
-    page.actions = {
-        { button = raidLeaderToolsButton, width = 118 },
-        { button = lootMasterToolsButton, width = 118 },
-    }
-end
-
 local function InvokeActionSource(source)
     local handler = source:GetScript("OnClick")
     if not handler then return false end
@@ -977,26 +973,30 @@ end
 
 local function ToolSpecs(page, kind)
     local controls = page.refreshControls
-    page.toolActionSpecs = page.toolActionSpecs or {
+    if page.toolActionSpecs then return page.toolActionSpecs[kind] end
+    local importSr = {key = "import-sr", source = controls.import, caption = "Import SR", icon = "import"}
+    local lootRules = {key = "loot-rules", source = controls.lootRules, caption = "Set Loot Rules", icon = "rules"}
+    local lmConfig = {key = "lm-config", source = page.lmConfigToggle, caption = "LM Config", icon = "settings"}
+    local resetLoot = {key = "reset-loot", source = controls.resetLoot, caption = "Reset Loot History", icon = "reset"}
+    page.toolActionSpecs = {
         view = {{key="list",caption="List",icon="list"}, {key="groups",caption="Groups",icon="groups"}},
         session = {{key="recording",source=controls.live,icon="start"},
             {key="sync",source=controls.raidSync,caption="Raid Sync",icon="refresh"},
             {key="save",source=controls.export,caption="Save Raid",icon="save"},
+            {key = "raid-log", source = controls.raidLog, caption = "Raid Log", icon = "rules"},
             {key="leave",source=controls.leave,caption="Leave Session",icon="quit"},
             {key="quit",source=controls.quit,caption="End & Save",icon="stop"}},
-        leader = {{key = "rl-mode", source = controls.leaderMode, caption = "RL Mode", icon = "raid_tools", openRaid = true},
-            {key = "ready-check", source = controls.readyCheck, caption = "Ready Check", icon = "check"},
-            {key = "raid-log", source = controls.raidLog, caption = "Raid Log", icon = "rules"}},
+        config = {importSr, lootRules, lmConfig, resetLoot},
         loot = {
-            {key = "loot-mode", source = controls.mode, caption = "LM Mode", icon = "loot_tools"},
-            {key = "lm-config", source = page.lmConfigToggle, caption = "LM Config", icon = "settings"},
+            {key = "loot-mode", source = controls.lootMasterMode, caption = "Loot Master Mode", icon = "loot_tools"},
+            lmConfig,
             {key = "new-roll", source = controls.newRoll, caption = "New Roll", icon = "dice"},
-            {key = "reycoin", source = controls.reycoin, caption = "Reycoin list", icon = "lootmaster"},
-            {key = "import-sr", source = controls.import, caption = "Import SR", icon = "import"},
-            {key = "share-sr", source = controls.shareSr, caption = "Share SR link", icon = "link"},
-            {key = "loot-rules", source = controls.lootRules, caption = "Set Loot Rules", icon = "rules"},
-            {key = "send-loot-rules", source = controls.sendLootRules, caption = "Send Loot Rules", icon = "rules"},
-            {key = "reset-loot", source = controls.resetLoot, caption = "Reset Loot History", icon = "reset"},
+            {key = "reycoin", source = controls.reycoin, caption = "Reycoin List", icon = "lootmaster"},
+            importSr,
+            {key = "share-sr", source = controls.shareSr, caption = "Share SR", icon = "link"},
+            lootRules,
+            {key = "send-loot-rules", source = controls.sendLootRules, caption = "Share Rules", icon = "rules"},
+            resetLoot,
         },
     }
     return page.toolActionSpecs[kind]
@@ -1120,20 +1120,15 @@ function RaidManagement.CreateQuickActions(options, loadSelectedRaid)
             return loadSelectedRaid() and true or false
         end
         if not state.canTools then return false end
-        for _, kind in ipairs({"leader", "loot"}) do
-            local specs = ToolSpecs(page, kind)
-            for index = 1, table.getn(specs) do
-                local spec = specs[index]
-                if spec.key == key then
-                    if spec.openRaid then OpenRaid() end
-                    local current = self:GetState()
-                    RaidManagement.UpdateActionAvailability(page, current.test)
-                    if not current.canTools or not SourceEnabled(spec.source) then return false end
-                    return InvokeActionSource(spec.source)
-                end
+        local source = key == "raid-log" and controls.raidLog
+        if not source then
+            for _, spec in ipairs(ToolSpecs(page, "loot")) do
+                if spec.key == key then source = spec.source; break end
             end
         end
-        return false
+        RaidManagement.UpdateActionAvailability(page, state.test)
+        if not SourceEnabled(source) then return false end
+        return InvokeActionSource(source)
     end
     return actions
 end
@@ -1141,17 +1136,14 @@ end
 function RaidManagement.UpdateToolSubmenu(page)
     local UI = Raider.UI.ComponentsAPI
     local controls = page.refreshControls
-    controls.leaderMode:Hide(); controls.mode:Hide(); controls.resetLoot:Hide(); controls.import:Hide(); controls.shareSr:Hide(); controls.lootRules:Hide(); controls.sendLootRules:Hide()
     page.toolDropdowns = page.toolDropdowns or {}
     for key, panel in pairs(page.toolDropdowns) do if key ~= page.activeToolMenu then panel:Hide() end end
-    UI.SetClassicButtonSelected(controls.raidLeaderTools, page.activeToolMenu == "leader")
-    UI.SetClassicButtonSelected(controls.lootMasterTools, page.activeToolMenu == "loot")
+    UI.SetClassicButtonSelected(controls.lootConfig, page.activeToolMenu == "config")
     UI.SetClassicButtonSelected(controls.session, page.activeToolMenu == "session")
     UI.SetClassicButtonSelected(page.viewButton, page.activeToolMenu == "view")
     if not page.activeToolMenu then return end
     local key = page.activeToolMenu
-    local toggle = key == "view" and page.viewButton or key == "session" and controls.session
-        or key == "leader" and controls.raidLeaderTools or controls.lootMasterTools
+    local toggle = key == "view" and page.viewButton or key == "session" and controls.session or controls.lootConfig
     local iconSize, iconInset, labelRight = 13, 7, 8
     local labelLeft = iconInset + iconSize + 4
     local panel = page.toolDropdowns[key]
@@ -1244,6 +1236,29 @@ local function PlaceSessionButton(page, height)
     if page.convertRaidButton:IsShown() then PlaceConvertRaidButton(page, page.convertRaidButton) end
 end
 
+local function PlaceLootToolbarButtons(page, pageWidth, top, height, leftReserve)
+    local edge, gap, rowGap = 8, 8, 6
+    local rowWidth = math.max(1, pageWidth - 2 * edge)
+    local available = math.max(1, rowWidth - leftReserve)
+    local used, offset = 0, 0
+    local level = page.classicToolbar:GetFrameLevel() + 2
+    for _, button in ipairs(page.lootToolbar) do
+        if used > 0 and used + button.bootyFlowWidth > available then
+            used = 0
+            offset = offset + height + rowGap
+            available = rowWidth
+        end
+        local width = math.min(button.bootyFlowWidth, available)
+        UI.SizeClassicButton(button, width, height, 1)
+        button:ClearAllPoints()
+        button:SetPoint("TOPRIGHT", page, "TOPRIGHT", -edge - used, top - offset)
+        button:SetFrameLevel(level)
+        used = used + width + gap
+    end
+    page.raidToolsOffset = offset
+    return offset
+end
+
 function RaidManagement.LayoutActions(page)
     local tracking=page.refreshControls.trackingStatus
     local trackingWidth=0
@@ -1321,34 +1336,27 @@ function RaidManagement.LayoutActions(page)
         end
         PlaceSessionButton(page, 26)
         local toolbarTop = -48 - sectionOffset - actionOffset
-        PlaceToolsToolbar(page, toolbarTop)
-        local toolScale = math.min(1, math.max(1, pageWidth - 24) / (134 + 138))
-        local leader, loot = page.raidLeaderToolsButton, page.lootMasterToolsButton
-        UI.SizeClassicButton(leader, math.floor(134 * toolScale), 26, toolScale)
-        UI.SizeClassicButton(loot, math.floor(138 * toolScale), 26, toolScale)
-        loot:ClearAllPoints(); loot:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, toolbarTop - 8)
-        leader:ClearAllPoints(); leader:SetPoint("RIGHT", loot, "LEFT", -8, 0)
+        local extraHeight = PlaceLootToolbarButtons(page, pageWidth, toolbarTop - 8, 26, 0)
+        PlaceToolsToolbar(page, toolbarTop, extraHeight)
         page.classicSummary:Hide()
-        local toolbarLevel = page.classicToolbar:GetFrameLevel() + 2
-        leader:SetFrameLevel(toolbarLevel); loot:SetFrameLevel(toolbarLevel)
         return
     end
     PlaceSessionButton(page, 22)
-    local actionCount = table.getn(page.actions)
-    local baseWidth = math.max(1, (actionCount - 1) * 6)
-    local actionIndex
-    for actionIndex = 1, actionCount do baseWidth = baseWidth + page.actions[actionIndex].width end
-    local widthScale = math.min(1, math.max(1, Roster.GetPageSpan(page) - 12 - trackingSpace) / baseWidth)
-    local actionX = 6
-    for actionIndex = 1, actionCount do
-        local action = page.actions[actionIndex]
-        local width = math.floor(action.width * widthScale)
-        action.button:ClearAllPoints(); action.button:SetScale(1); action.button:SetWidth(width); action.button:SetHeight(22)
-        action.button:SetPoint("TOPLEFT", page, "TOPLEFT", actionX, -42)
-        actionX = actionX + width + 6
+    local pageWidth = Roster.GetPageSpan(page)
+    local availableOnLeft = math.max(0, pageWidth - page.lootToolbar[1].bootyFlowWidth - 16)
+    local export = page.exportButton
+    local saveSpace = export:GetWidth() + 8
+    if saveSpace <= availableOnLeft then
+        export:ClearAllPoints()
+        export:SetPoint("TOPLEFT", page, "TOPLEFT", 8, -42)
+    else
+        saveSpace = 0
+        export:Hide()
     end
+    local trackingReserve = math.min(trackingSpace, availableOnLeft - saveSpace)
+    PlaceLootToolbarButtons(page, pageWidth, -42, 22, saveSpace + trackingReserve)
     if trackingWidth>0 then
-        PlaceRaidHeaderLabel(page,tracking,math.min(trackingWidth,math.max(1,Roster.GetPageSpan(page)-6-actionX)),-44,actionX)
+        PlaceRaidHeaderLabel(page, tracking, math.max(1, trackingReserve - 8), -44, 8 + saveSpace)
     end
 end
 
@@ -1393,12 +1401,8 @@ function RaidManagement.AttachActionHandlers(options)
     controls.session:SetScript("OnClick",function()
         options.page.activeToolMenu=options.page.activeToolMenu~="session" and "session" or nil;options.refresh()
     end)
-    controls.raidLeaderTools:SetScript("OnClick", function()
-        if options.page.activeToolMenu == "leader" then options.page.activeToolMenu = nil else options.page.activeToolMenu = "leader" end
-        options.refresh()
-    end)
-    controls.lootMasterTools:SetScript("OnClick", function()
-        if options.page.activeToolMenu == "loot" then options.page.activeToolMenu = nil else options.page.activeToolMenu = "loot" end
+    controls.lootConfig:SetScript("OnClick", function()
+        options.page.activeToolMenu = options.page.activeToolMenu ~= "config" and "config" or nil
         options.refresh()
     end)
     controls.import:SetScript("OnClick", function()

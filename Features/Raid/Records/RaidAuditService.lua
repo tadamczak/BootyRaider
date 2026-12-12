@@ -20,12 +20,18 @@ function Audit.IsLogRecording(id,db)
     local preferences=db.raidLogRecording
     return type(preferences)~="table" or preferences[id]~=false
 end
-function Audit.StartLogRecording(id)
+local function SetLogRecording(id, enabled)
     if type(id)~="string" or id=="" or string.len(id)>300 then return false,"Select a raid session first." end
     local db=Store()
     if type(db.raidLogRecording)~="table" then db.raidLogRecording={} end
-    db.raidLogRecording[id]=true
+    db.raidLogRecording[id]=enabled
     return true
+end
+function Audit.StartLogRecording(id)
+    return SetLogRecording(id, true)
+end
+function Audit.StopLogRecording(id)
+    return SetLogRecording(id, false)
 end
 function Audit.EnsureIdentity(record)
     if not record then return nil end

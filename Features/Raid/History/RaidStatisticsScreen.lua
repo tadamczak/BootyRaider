@@ -442,6 +442,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         local available=math.max(80,width-16)
         local settings=BootyRaiderDB or {}
         local hideHeader=settings.raidStatsHideSectionHeader
+        if hideHeader==nil then hideHeader=host.bootyHideSectionHeaderByDefault end
         local hiddenTopInset=hideHeader and ContentTopInset(host) or 0
         local filterTop=hideHeader and -hiddenTopInset or 38
         self.title:ClearAllPoints();self.title:SetPoint("TOPLEFT",page,"TOPLEFT",8,-8);UI.FitButtonLabel(self.title,available)
