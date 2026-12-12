@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.30 — 2026-12-12
+
+- Keep the standalone header wordmark at its original brightness, show the Bootybaker copyright in About and extend the fade behind Active Raids actions.
+
 ## 2.1.0-dev.29 — 2026-12-12
 
 - Add the centered standalone header artwork and keep the crossed swords across tabs.

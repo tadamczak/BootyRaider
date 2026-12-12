@@ -128,7 +128,7 @@ local function ActiveSessions(page,controls,width,y)
     local values={}
     for index,entry in ipairs(list) do local info=api.GetRaidInfo(entry.id);values[index]={tostring(controls.activeOffset+index),entry.name,ShortRaid(entry.raidType),tostring(entry.memberCount or 0).."/"..tostring(entry.memberLimit or "?"),entry.createdAt and date("%Y-%m-%d %H:%M",entry.createdAt) or "Unknown",info.storage,Stamp(info.lastSave),""} end
     local actionWidth = 84
-    local fadeWidth = math.min(28, math.max(1, math.floor(width * 0.04)))
+    local fadeWidth = math.min(40, math.max(1, math.floor(width * 0.055)))
     local columnsWidth = math.max(actionWidth + 1, width - fadeWidth)
     local widths=FitColumns(page,controls,controls.activeHeaders,values,columnsWidth,actionWidth)
     local dataWidth=0;for index=1,7 do dataWidth=dataWidth+widths[index] end

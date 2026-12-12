@@ -113,7 +113,7 @@ local function CreateAbout(parent,host)
         local release = GetAddOnMetadata and GetAddOnMetadata("BootyRaider","X-Release-Version")
         return Raider.UI.ComponentsAPI.CreateProductAboutPanel(body,{
             name="BootyRaider", version=Raider.version, releaseVersion=release,
-            author="Created by Mukla", showHeading=false,
+            author="BootyRaider © 2026 Bootybaker. All rights reserved.", showHeading=false,
         })
     end)
 end
@@ -244,7 +244,10 @@ local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,v
     standaloneViewTitle="BootyRaider",
     standaloneViewIcon="raids",
     standaloneMinHeight=450,
-    standaloneHeaderArtwork={path="Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga",aspect=32,tint=0.28},
+    standaloneHeaderArtwork={
+        path="Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga", aspect=32, tint=0.28,
+        wordmarkPath="Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderWordmark.tga", wordmarkAspect=8, wordmarkHeight=24,
+    },
     standaloneViews={{id="raiderAbout",label="About",icon="about",create=CreateAbout}},
     views={{id="raid",label="Raid",icon="raids",create=CreateRaid},
         {id="raidStatistics",label="Raid Stats",icon="raid_stats",create=CreateStatistics},
