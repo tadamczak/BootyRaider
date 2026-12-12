@@ -873,7 +873,13 @@ function RaidManagement.ShowGroupView(page, rows, issues)
     page.bootyGroupLayout = true
     page.bootyGroupLeft = classic and 10 or 6
     page.bootyGroupTop = contentTop
-    page.bootyGroupBottom = classic and 4 or 5
+    page.bootyGroupBottom = (classic and 4 or 5) + (page.classicWarningBottom or 0)
+    local _, pageHeight = Roster.GetPageSpan(page)
+    if pageHeight + contentTop - page.bootyGroupBottom <= 24 then
+        page.groupFrame:Hide(); UI.SetScrollBarVisible(page.groupScrollBar, false)
+        Roster.Groups.CancelDrag(page)
+        return
+    end
     page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", page.bootyGroupLeft, page.bootyGroupTop)
     page.groupFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -4, page.bootyGroupBottom)
     page.groupFrame:Show(); if page.listScrollBar then page.listScrollBar:Hide() end
@@ -893,11 +899,24 @@ function RaidManagement.RefreshListView(page, rows, members, selectedName, sortK
             if member.name == selectedName then selectedMember = member; break end
         end
     end
+    local warningHeight = not lootMasterMode and (page.classicWarningBottom or 0) or 0
     local rowStartY, tableLeft, tableWidth, expandedHeight = Roster.List.LayoutListHeaders(page,
-        page.listHeaderUI.buttons, sortKey, lootMasterMode, settings.raidListRowWidth, table.getn(members), selectedMember)
-    local warningHeight = 0
+        page.listHeaderUI.buttons, sortKey, lootMasterMode, settings.raidListRowWidth, table.getn(members), selectedMember, warningHeight)
     local scrollFrame = page.listScrollFrame
     local listBottom = lootMasterMode and 1.5 or (Raider.UI.ComponentsAPI.IsClassicSkin() and 4 or 11)
+    local rowStep = lootMasterMode and 21 or ((tonumber(settings.raidListRowHeight) or 20) + 1)
+    -- Anchor resolution can lag this refresh in the 1.12 client. Derive the
+    -- viewport from the same page bounds used to place the rows and scrollbar.
+    local _, pageHeight = Roster.GetPageSpan(page)
+    local rowAreaHeight = math.max(0, pageHeight + rowStartY - listBottom - warningHeight)
+    local availableRows = Roster.List.CalculateVisibleRows(rowAreaHeight, 0, rowStep, table.getn(rows), 0)
+    if availableRows == 0 then
+        if rowAreaHeight == 0 then Roster.List.HideListColumnHeaders(page) end
+        scrollFrame:Hide()
+        UI.SetScrollBarVisible(page.listScrollBar, false)
+        for _, row in ipairs(rows) do Roster.List.HideListRow(row) end
+        return
+    end
     scrollFrame:ClearAllPoints(); scrollFrame:SetPoint("TOPLEFT", page, "TOPLEFT", tableLeft, rowStartY); scrollFrame:SetPoint("BOTTOMRIGHT", page, "BOTTOMLEFT", tableLeft + tableWidth, listBottom + warningHeight)
     if page.listScrollBar then
         local scrollBarBottom = lootMasterMode and (listBottom + 12) or (Raider.UI.ComponentsAPI.IsClassicSkin() and 16 or listBottom)
@@ -906,13 +925,7 @@ function RaidManagement.RefreshListView(page, rows, members, selectedName, sortK
         UI.SetScrollBarPoint(page.listScrollBar, "TOPLEFT", page, "TOPLEFT", barX, rowStartY)
         UI.SetScrollBarPoint(page.listScrollBar, "BOTTOMLEFT", page, "BOTTOMLEFT", barX, scrollBarBottom + warningHeight)
     end
-    local rowStep = lootMasterMode and 21 or ((tonumber(settings.raidListRowHeight) or 20) + 1)
     scrollFrame.rowStep = rowStep
-    -- Anchor resolution can lag this refresh in the 1.12 client. Derive the
-    -- viewport from the same page bounds used to place the rows and scrollbar.
-    local _, pageHeight = Roster.GetPageSpan(page)
-    local rowAreaHeight = math.max(0, pageHeight + rowStartY - listBottom - warningHeight)
-    local availableRows = Roster.List.CalculateVisibleRows(rowAreaHeight, 0, rowStep, table.getn(rows), 3)
     scrollFrame:Show()
     local visibleRowCount = availableRows
     if expandedHeight then

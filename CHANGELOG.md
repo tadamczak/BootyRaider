@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.29 — 2026-12-12
+
+- Add the centered standalone header artwork and keep the crossed swords across tabs.
+- Keep Raid rows inside the minimum window and align the Active and Saved Raids toolbar.
+- Remove the extra About heading and align its tab icon and caption.
+
 ## 2.1.0-dev.28 — 2026-12-12
 
 - Add About in standalone and refine the Raid, CSR and Active Raids layouts.

@@ -1,6 +1,7 @@
 local Raider = BootyRaider
 local Runtime = Raider.Runtime
 local Raid = Raider.Modules.Raid
+local tabGap = 4
 local standaloneViews={{id="raid",label="Raid",icon="raids",width=78},
     {id="raidStatistics",label="Raid Stats",icon="raid_stats",width=104},
     {id="csr",label="CSR",icon="csr",width=72},
@@ -12,10 +13,12 @@ local function CreateView(parent,host,id,create)
     local body=UI.CreateContainer(nil,frame);body:SetPoint("TOPLEFT",frame,"TOPLEFT",0,-30)
     body:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",0,0)
     body.bootyHideSectionHeaderByDefault=true
+    body.bootyNavigationButtonGap=tabGap
     body.bootyWidthOwner=parent;body.bootyWidthInset=0;body.bootyHeightOwner=parent;body.bootyHeightInset=30
-    local toolbar=UI.CreateToolbarSurface(frame,false,true)
+    local toolbar=UI.CreateToolbarSurface(frame,false,true,host.BindHeaderArtwork~=nil)
     toolbar.bootyBorderOutsetLeft=0;toolbar.bootyBorderOutsetRight=0;UI.SetSurfaceHorizontalBorders(toolbar,false,true)
     toolbar:SetPoint("TOPLEFT",frame,"TOPLEFT",0,0);toolbar:SetPoint("TOPRIGHT",frame,"TOPRIGHT",0,0);toolbar:SetHeight(28)
+    if host.BindHeaderArtwork then host.BindHeaderArtwork(toolbar) end
     body.bootyContentTopInset=body.bootyHeightInset-toolbar:GetHeight()
     local function SizeBody()
         local width,height=UI.GetFrameSpan(parent)
@@ -29,9 +32,10 @@ local function CreateView(parent,host,id,create)
     for _,entry in ipairs(standaloneViews) do
         local target=entry.id
         local button=UI.CreateButton(toolbar,nil,entry.label,entry.width,22)
-        button:SetPoint("TOPLEFT",toolbar,"TOPLEFT",left,-2);left=left+entry.width+4
+        button:SetPoint("TOPLEFT",toolbar,"TOPLEFT",left,-2);left=left+entry.width+tabGap
         button.bootyClassicKeepNormalSurface=true;button.bootyHoverTextColor={1,0.82,0.28}
         UI.SetClassicButtonIcon(button,entry.icon,13,7,0);UI.AttachGoldHoverBorder(button,0.35,0.35,0.35,1)
+        UI.SizeClassicButton(button,entry.width,22,1)
         UI.SetClassicButtonSelected(button,target==id)
         button:SetScript("OnClick",function()
             if target==id then return end
@@ -109,7 +113,7 @@ local function CreateAbout(parent,host)
         local release = GetAddOnMetadata and GetAddOnMetadata("BootyRaider","X-Release-Version")
         return Raider.UI.ComponentsAPI.CreateProductAboutPanel(body,{
             name="BootyRaider", version=Raider.version, releaseVersion=release,
-            author="Created by Mukla",
+            author="Created by Mukla", showHeading=false,
         })
     end)
 end
@@ -238,6 +242,9 @@ local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,v
     GetGuildDirectoryDemand=Runtime.WantsGuildDirectory,
     OnGuildDirectoryUpdated=Runtime.OnGuildDirectoryUpdated,
     standaloneViewTitle="BootyRaider",
+    standaloneViewIcon="raids",
+    standaloneMinHeight=450,
+    standaloneHeaderArtwork={path="Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga",aspect=32,tint=0.28},
     standaloneViews={{id="raiderAbout",label="About",icon="about",create=CreateAbout}},
     views={{id="raid",label="Raid",icon="raids",create=CreateRaid},
         {id="raidStatistics",label="Raid Stats",icon="raid_stats",create=CreateStatistics},

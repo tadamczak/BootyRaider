@@ -305,13 +305,16 @@ function List.AttachListScroll(page, refresh)
     page.listScrollFrame:SetScript("OnVerticalScroll", OnListViewportScroll)
 end
 
+function List.HideListColumnHeaders(page)
+    for _, column in ipairs(page.listColumns) do
+        column.header:Hide()
+        column.button:Hide()
+    end
+end
+
 function List.HideListChrome(page)
     if page.filterToolbar then page.filterToolbar:Hide() end
-    local headers = page.listHeaderUI
-    headers.name:Hide(); headers.group:Hide(); headers.class:Hide(); headers.rank:Hide(); headers.sr:Hide()
-    headers.level:Hide(); headers.online:Hide(); headers.onlineButton:Hide()
-    local index
-    for index = 1, table.getn(headers.buttons) do headers.buttons[index]:Hide() end
+    List.HideListColumnHeaders(page)
     page.listScrollFrame:Hide()
 end
 
@@ -542,8 +545,13 @@ end
 local function ExpandedListHeight(availableHeight, memberCount, lootMasterMode, rowStep, member)
     if not member then return nil end
     local panelOffset = rowStep + 4
-    if not HasRecordedLoot(member) then return panelOffset + emptyLootHeight end
+    if not HasRecordedLoot(member) then
+        local height = panelOffset + emptyLootHeight
+        if height <= availableHeight then return height end
+        return nil
+    end
     local minimum = panelOffset + lootRowsTop + lootRowStep + lootBottom
+    if minimum > availableHeight then return nil end
     local neighborHeight = lootMasterMode and math.min(2, math.max(0, memberCount - 1)) * rowStep or 0
     return math.min(lootMasterMode and 171 or 195, math.max(minimum, availableHeight - neighborHeight))
 end
@@ -646,7 +654,7 @@ function List.FitListHeaders(page, headerButtons, lootMasterMode)
     end
 end
 
-function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, configuredRowWidth, memberCount, selectedMember)
+function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, configuredRowWidth, memberCount, selectedMember, warningHeight)
     local submenuOffset = not lootMasterMode and ((page.raidToolsOffset or 0) + (page.classicSearchOffset or 0)
         + (Raider.UI.ComponentsAPI.IsClassicSkin() and ((page.classicSectionOffset or 0) + (page.classicActionOffset or 0)) or 0)) or 0
     local filterOffset = not lootMasterMode and not page.viewButton and BootyRaiderDB.raidListShowFilters == false and BootyRaiderDB.raidListShowSearch == false and 34 or 0
@@ -681,7 +689,7 @@ function List.LayoutListHeaders(page, headerButtons, sortKey, lootMasterMode, co
     local pageWidth, pageHeight = Roster.GetPageSpan(page)
     local classic = Raider.UI.ComponentsAPI.IsClassicSkin()
     local rowStep = lootMasterMode and 21 or ((tonumber(BootyRaiderDB.raidListRowHeight) or 20) + 1)
-    local bottom = lootMasterMode and 1.5 or (classic and 4 or 11)
+    local bottom = lootMasterMode and 1.5 or ((classic and 4 or 11) + (warningHeight or 0))
     local bodyHeight = math.max(1, pageHeight + rowStartY - bottom)
     local count = memberCount or 0
     local expandedHeight = ExpandedListHeight(bodyHeight, count, lootMasterMode, rowStep, selectedMember)

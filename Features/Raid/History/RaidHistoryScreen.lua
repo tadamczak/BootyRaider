@@ -311,19 +311,26 @@ end
 function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
     if page.convertRaidButton then page.convertRaidButton:Hide() end
     page.syncHistoryControls=controls;controls.canStartRaid=canStartRaid
-    local width = math.max(1, UI.GetFrameSpan(page) - 16)
-    local rightInset, buttonWidth, gap, syncWidth = 8, 110, 8, 78
+    local pageWidth = UI.GetFrameSpan(page)
+    local width = math.max(1, pageWidth - 16)
+    local rightInset, buttonWidth, buttonHeight, syncWidth = 8, 110, 22, 78
+    local padding, outset = 8, page.bootyStandalone and 0 or 4
+    local sideInset = padding - outset
+    local toolbarWidth = math.max(1, pageWidth - 2*sideInset)
+    local navigation = page.bootyStandalone and page:GetParent()
+    local gap = navigation and navigation.bootyNavigationButtonGap or 4
+    local hideHeading = Raider.Settings.HideSectionHeader(BootyRaiderDB,"raidHideSectionHeader",page.bootyStandalone)
+    -- If the standalone tab rail is shared, its lower edge is slightly above the page.
+    local toolbarY = hideHeading and (navigation and navigation.bootyContentTopInset or 0) or -38
     if controls.title then
         controls.title:SetText("Raid");controls.title:ClearAllPoints();controls.title:SetPoint("TOPLEFT",page,"TOPLEFT",8,-8)
-        if Raider.Settings.HideSectionHeader(BootyRaiderDB,"raidHideSectionHeader",page.bootyStandalone) then controls.title:Hide() else controls.title:Show() end
+        if hideHeading then controls.title:Hide() else controls.title:Show() end
     end
-    local actionY=Raider.Settings.HideSectionHeader(BootyRaiderDB,"raidHideSectionHeader",page.bootyStandalone) and -8 or -46
     if controls.unavailable then controls.unavailable:Hide() end
     if not controls.historyToolbar then
         controls.historyToolbar=UI.CreateToolbarSurface(page,true,true)
         controls.historyToolbar:SetFrameLevel(page:GetFrameLevel())
         -- Match the filter strip's host-specific inner rail alignment.
-        local outset=page.bootyStandalone and 0 or 4
         controls.historyToolbar.bootyBorderOutsetLeft=outset;controls.historyToolbar.bootyBorderOutsetRight=outset
         UI.SetSurfaceHorizontalBorders(controls.historyToolbar,true,true)
     end
@@ -335,51 +342,55 @@ function Session.ShowRaidHistoryControls(page, controls, canStartRaid)
     local canSync=controls.raidSync and Raider.Services.RankPolicy.CanManageHistory()
     local infoWidth=controls.raidInfo and controls.raidInfo:GetWidth()+gap or 0
     local statusX=4*(buttonWidth+gap)+(canSync and syncWidth+gap or 0)
-    local compact=width-statusX-infoWidth<170
-    local rowOffset=compact and 30 or 0
-    local firstRowWidth=compact and math.max(1,math.min(buttonWidth,math.floor((width-2*gap)/3))) or buttonWidth
-    controls.activeRaids:ClearAllPoints();controls.activeRaids:SetPoint("TOPLEFT",page,"TOPLEFT",8,actionY)
+    local compact=toolbarWidth-statusX-infoWidth<170
+    local rowOffset=compact and buttonHeight+gap or 0
+    local testWidth=compact and 94 or buttonWidth
+    if compact then statusX=testWidth+gap+(canSync and syncWidth+gap or 0) end
+    if not controls.syncStatus then controls.syncStatus=UI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall") end
+    local statusWidth=math.max(1,toolbarWidth-statusX-infoWidth)
+    controls.syncStatus:SetWidth(statusWidth);controls.syncStatus:SetJustifyH("LEFT");controls.syncStatus:SetJustifyV("MIDDLE")
+    if controls.syncStatus.SetWordWrap then controls.syncStatus:SetWordWrap(true) end
+    controls.syncStatus:SetHeight(0);controls.syncStatus:Show();Session.RefreshSyncStatus(page)
+    local rowHeight=math.max(buttonHeight,controls.raidInfo and controls.raidInfo:GetHeight() or 0,
+        UI.MeasureTextHeight(controls.syncStatus,statusWidth,true))
+    local firstRowY=toolbarY-padding
+    local rowCenterY=firstRowY-rowOffset-rowHeight/2
+    local actionY=rowCenterY+buttonHeight/2
+    local firstRowWidth=compact and math.max(1,math.min(buttonWidth,math.floor((toolbarWidth-2*gap)/3))) or buttonWidth
+    controls.activeRaids:ClearAllPoints();controls.activeRaids:SetPoint("TOPLEFT",page,"TOPLEFT",sideInset,compact and firstRowY or actionY)
     controls.activeRaids:SetWidth(firstRowWidth);controls.activeRaids:Show()
     controls.savedRaids:ClearAllPoints();controls.savedRaids:SetPoint("LEFT",controls.activeRaids,"RIGHT",gap,0)
     controls.savedRaids:SetWidth(firstRowWidth);controls.savedRaids:Show()
     UI.SetClassicButtonSelected(controls.activeRaids,controls.raidListTab=="active")
     UI.SetClassicButtonSelected(controls.savedRaids,controls.raidListTab=="saved")
     controls.scan:ClearAllPoints();controls.scan:SetPoint("LEFT",controls.savedRaids,"RIGHT",gap,0)
-    controls.scan:SetWidth(firstRowWidth);controls.scan:SetHeight(22);controls.scan:SetText("New Raid");controls.scan:Show()
+    controls.scan:SetWidth(firstRowWidth);controls.scan:SetHeight(buttonHeight);controls.scan:SetText("New Raid");controls.scan:Show()
     controls.loadRaid:Hide()
-    local testWidth=compact and 94 or buttonWidth
     controls.testRaid:ClearAllPoints()
     if compact then
-        controls.testRaid:SetPoint("TOPLEFT",page,"TOPLEFT",8,actionY-rowOffset)
-        statusX=testWidth+gap+(canSync and syncWidth+gap or 0)
+        controls.testRaid:SetPoint("TOPLEFT",page,"TOPLEFT",sideInset,actionY)
     else controls.testRaid:SetPoint("LEFT",controls.scan,"RIGHT",gap,0) end
-    controls.testRaid:SetWidth(testWidth);controls.testRaid:SetHeight(22);controls.testRaid:Show()
+    controls.testRaid:SetWidth(testWidth);controls.testRaid:SetHeight(buttonHeight);controls.testRaid:Show()
     UI.SetClassicButtonIcon(controls.scan,"start",13,7,0)
     UI.SetClassicButtonIcon(controls.testRaid,"analyze",13,7,0)
     if canSync then
-        controls.raidSync:SetText("Sync");controls.raidSync:SetWidth(syncWidth);controls.raidSync:SetHeight(22)
+        controls.raidSync:SetText("Sync");controls.raidSync:SetWidth(syncWidth);controls.raidSync:SetHeight(buttonHeight)
         UI.SetButtonEnabled(controls.raidSync,true)
         controls.raidSync:ClearAllPoints();controls.raidSync:SetPoint("LEFT",controls.testRaid,"RIGHT",gap,0);controls.raidSync:Show()
         UI.SetClassicButtonIcon(controls.raidSync,"refresh",13,7,0)
     elseif controls.raidSync then controls.raidSync:Hide() end
     if controls.raidInfo then
-        controls.raidInfo:ClearAllPoints();controls.raidInfo:SetPoint("RIGHT",page,"TOPRIGHT",-8,actionY-rowOffset-11);controls.raidInfo:Show()
+        controls.raidInfo:ClearAllPoints();controls.raidInfo:SetPoint("RIGHT",page,"TOPRIGHT",-sideInset,rowCenterY);controls.raidInfo:Show()
     end
     for _,button in ipairs({controls.activeRaids,controls.savedRaids,controls.scan,controls.testRaid,controls.raidSync,controls.raidInfo}) do
         button.bootyCaptionBottomInset=0;UI.ApplyButtonCaptionBaseline(button)
     end
-    if not controls.syncStatus then controls.syncStatus=UI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall") end
-    local statusWidth=math.max(1,width-statusX-infoWidth)
     controls.syncStatus:ClearAllPoints();controls.syncStatus:SetPoint("LEFT",canSync and controls.raidSync or controls.testRaid,"RIGHT",gap,0)
-    controls.syncStatus:SetWidth(statusWidth);controls.syncStatus:SetJustifyH("LEFT");controls.syncStatus:SetJustifyV("MIDDLE");controls.syncStatus:Show()
-    if controls.syncStatus.SetWordWrap then controls.syncStatus:SetWordWrap(true) end
-    controls.syncStatus:SetHeight(0);Session.RefreshSyncStatus(page)
-    local rowHeight=math.max(22,UI.MeasureTextHeight(controls.syncStatus,statusWidth,true)+4)
     controls.historyToolbar:ClearAllPoints()
-    controls.historyToolbar:SetPoint("TOPLEFT",page,"TOPLEFT",0,actionY+8)
-    controls.historyToolbar:SetPoint("TOPRIGHT",page,"TOPRIGHT",0,actionY+8)
-    controls.historyToolbar:SetHeight(rowHeight+rowOffset+16);controls.historyToolbar:Show()
-    actionY=actionY-rowOffset-math.max(0,rowHeight-22)
+    controls.historyToolbar:SetPoint("TOPLEFT",page,"TOPLEFT",0,toolbarY)
+    controls.historyToolbar:SetPoint("TOPRIGHT",page,"TOPRIGHT",0,toolbarY)
+    controls.historyToolbar:SetHeight(rowHeight+rowOffset+2*padding);controls.historyToolbar:Show()
+    actionY=firstRowY-rowOffset-rowHeight+buttonHeight
     if controls.raidListTab=="active" then
         HideSavedRaids(controls)
         ActiveSessions(page,controls,width,actionY)
