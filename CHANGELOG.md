@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.32 — 2026-12-12
+
+- Match Saved Raids row shading to Active Raids, move Sync status to the lower left and shorten the raid action buttons.
+
 ## 2.1.0-dev.31 — 2026-12-12
 
 - Restore the standard title and crossed swords over the standalone sky banner and extend the fade after Active Raids actions.
