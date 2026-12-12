@@ -128,8 +128,8 @@ local function ActiveSessions(page,controls,width,y)
     local values={}
     for index,entry in ipairs(list) do local info=api.GetRaidInfo(entry.id);values[index]={tostring(controls.activeOffset+index),entry.name,ShortRaid(entry.raidType),tostring(entry.memberCount or 0).."/"..tostring(entry.memberLimit or "?"),entry.createdAt and date("%Y-%m-%d %H:%M",entry.createdAt) or "Unknown",info.storage,Stamp(info.lastSave),""} end
     local actionWidth = 84
-    local fadeWidth = math.min(40, math.max(1, math.floor(width * 0.055)))
-    local columnsWidth = math.max(actionWidth + 1, width - fadeWidth)
+    local reservedFadeWidth = math.min(40, math.max(1, math.floor(width * 0.055)))
+    local columnsWidth = math.max(actionWidth + 1, width - reservedFadeWidth)
     local widths=FitColumns(page,controls,controls.activeHeaders,values,columnsWidth,actionWidth)
     local dataWidth=0;for index=1,7 do dataWidth=dataWidth+widths[index] end
     local dataLimit=columnsWidth-actionWidth
@@ -137,6 +137,8 @@ local function ActiveSessions(page,controls,width,y)
         for index=1,7 do widths[index]=widths[index]*dataLimit/dataWidth end
         dataWidth=dataLimit
     end
+    local rowWidth = dataWidth + actionWidth
+    local fadeWidth = math.max(1, math.min(64, width - rowWidth))
     widths[8]=actionWidth
     local x=listInset
     for index,label in ipairs(controls.activeHeaders) do label:ClearAllPoints();label:SetPoint("TOPLEFT",page,"TOPLEFT",x,y-headingsOffset);label:SetWidth(widths[index]-6);label:SetJustifyH("LEFT");label:Show();x=x+widths[index] end
@@ -144,7 +146,7 @@ local function ActiveSessions(page,controls,width,y)
     for index,row in ipairs(controls.activeRows) do
         local entry=list[index];row.raidId=entry and entry.id
         if entry then
-            row:ClearAllPoints();row:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,rowY);row:SetWidth(dataWidth+actionWidth)
+            row:ClearAllPoints();row:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,rowY);row:SetWidth(rowWidth)
             local labels={row.number,row.name,row.raidType,row.members,row.created,row.storage,row.lastSaved}
             local info=api.GetRaidInfo(entry.id)
             local values={tostring(controls.activeOffset+index),entry.name,ShortRaid(entry.raidType),tostring(entry.memberCount or 0).."/"..tostring(entry.memberLimit or "?"),entry.createdAt and date("%Y-%m-%d %H:%M",entry.createdAt) or "Unknown",info.storage,Stamp(info.lastSave)}

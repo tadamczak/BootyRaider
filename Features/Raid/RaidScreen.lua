@@ -10,18 +10,14 @@ local Screen = Raider.Modules.Raid
 local backgroundBottom = 0.92
 
 local function CreateRaidArtwork(page)
-    if not UI.SetAspectCoverTexCoord then return end
+    if not UI.CreateArtworkFade then return end
     local bounds = UI.CreateContainer(nil, page)
     local background = UI.CreateAspectImage(page, "Interface\\AddOns\\BootyLib\\Textures\\RaidContentBackground.tga",
         (16 / 9) / backgroundBottom)
     background:SetAllPoints(bounds)
     background:SetVertexColor(0.28, 0.28, 0.28, 1)
 
-    local topFade = UI.CreateTexture(page, nil, "BORDER")
-    topFade:SetTexture(1, 1, 1, 1)
-    topFade:SetGradientAlpha("VERTICAL", 0, 0, 0, 0, 0, 0, 0, 1)
-    topFade:SetPoint("TOPLEFT", background, "TOPLEFT", 0, 0)
-    topFade:SetPoint("TOPRIGHT", background, "TOPRIGHT", 0, 0)
+    local layoutFade = UI.CreateArtworkFade(page, background)
 
     local lastWidth, lastHeight
     local function UpdateCrop()
@@ -30,7 +26,7 @@ local function CreateRaidArtwork(page)
         if not width or not height or width <= 0 or height <= 0 then return end
         if width == lastWidth and height == lastHeight then return end
         UI.SetAspectCoverTexCoord(background, width, height, 0, 1, 0, backgroundBottom)
-        if height ~= lastHeight then topFade:SetHeight(math.min(240, height / 2)) end
+        if height ~= lastHeight then layoutFade(width, height) end
         lastWidth, lastHeight = width, height
     end
     -- Let the native anchors follow the window between the throttled Raid layouts.

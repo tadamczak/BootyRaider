@@ -244,10 +244,7 @@ local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,v
     standaloneViewTitle="BootyRaider",
     standaloneViewIcon="raids",
     standaloneMinHeight=450,
-    standaloneHeaderArtwork={
-        path="Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga", aspect=32, tint=0.28,
-        wordmarkPath="Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderWordmark.tga", wordmarkAspect=8, wordmarkHeight=24,
-    },
+    standaloneHeaderArtwork={path="Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga", aspect=6272/386, tint=0.28},
     standaloneViews={{id="raiderAbout",label="About",icon="about",create=CreateAbout}},
     views={{id="raid",label="Raid",icon="raids",create=CreateRaid},
         {id="raidStatistics",label="Raid Stats",icon="raid_stats",create=CreateStatistics},
