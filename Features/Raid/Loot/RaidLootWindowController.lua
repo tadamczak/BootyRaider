@@ -135,12 +135,26 @@ function Loot.CreateLootMasterController(options)
     local emptyFilters = {}
     local menus = {}
     local close, minimize, config, reycoin, sr, rules, grip, title, newRoll
+    local suspendedRaid
 
     local function SaveGeometry()
         local settings = options.getSettings()
         if not window.minimized then settings.lootMasterWidth = window:GetWidth(); settings.lootMasterHeight = window:GetHeight() end
         local left, bottom = window:GetLeft(), window:GetBottom()
+        if window.minimized then
+            local top = window:GetTop()
+            bottom = top and top - window.expandedHeight
+        end
         if left and bottom then settings.lootMasterLeft = left; settings.lootMasterBottom = bottom end
+    end
+
+    local function ResizeAtTop(height)
+        local left, top = window:GetLeft(), window:GetTop()
+        if left and top then
+            window:ClearAllPoints()
+            window:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+        end
+        window:SetHeight(height)
     end
 
     local function HideMenus()
@@ -150,8 +164,8 @@ function Loot.CreateLootMasterController(options)
     local function LayoutToolbar()
         local available = math.max(1, window:GetWidth() - 160)
         title.bootyFitFontSize = 12
-        title:ClearAllPoints(); title:SetPoint("TOPLEFT", window, "TOPLEFT", 6, window.minimized and -4 or -6)
-        UI.FitButtonLabel(title, available); title:SetHeight(window.minimized and 22 or 18)
+        title:ClearAllPoints(); title:SetPoint("TOPLEFT", window, "TOPLEFT", 6, -6)
+        UI.FitButtonLabel(title, available); title:SetHeight(18)
     end
 
     controller.Refresh = function()
@@ -292,12 +306,18 @@ function Loot.CreateLootMasterController(options)
         controller.closeButton = close; controller.minimizeButton = minimize
     end
 
-    controller.Close = function()
-        SaveGeometry(); HideMenus(); controller.closePanels()
+    local function CloseWindow(restoreRaid)
+        local owner = suspendedRaid
+        suspendedRaid = nil
+        if window:IsShown() then SaveGeometry() end
+        HideMenus(); controller.closePanels()
         alphaWatcher:Hide(); alphaWatcher:SetScript("OnUpdate", nil)
         window:Hide()
         if options.page.lifecycle then options.page.lifecycle:SyncTrackingSetting(); options.page.lifecycle:CancelRosterUpdate() end
+        if restoreRaid and owner then options.restoreRaid(owner) end
     end
+    controller.Close = function() CloseWindow(true) end
+    controller.Stop = function() CloseWindow() end
     controller.IsVisible = function() return window:IsVisible() end
     controller.resetOnLoad = function()
         Raider.lootMasterMode = false; Raider.lootMasterMinimized = false
@@ -321,6 +341,9 @@ function Loot.CreateLootMasterController(options)
         else window:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end
         compact:Show(); grip:Show(); UI.SetWindowButtonAction(minimize, "minimize")
         window:Show()
+        local owner = options.suspendRaid()
+        if owner == false then CloseWindow(); return false end
+        suspendedRaid = owner
         if options.page.lifecycle then options.page.lifecycle:SyncTrackingSetting() end
         controller.Refresh()
     end
@@ -329,11 +352,11 @@ function Loot.CreateLootMasterController(options)
         HideMenus(); controller.closePanels()
         if window.minimized then
             window.minimized = false; window:SetMinResize(300, 140)
-            window:SetHeight(window.expandedHeight or 210); compact:Show(); grip:Show()
+            ResizeAtTop(window.expandedHeight or 210); compact:Show(); grip:Show()
             UI.SetWindowButtonAction(minimize, "minimize")
         else
             SaveGeometry(); window.expandedHeight = window:GetHeight(); window.minimized = true
-            window:SetMinResize(300, UI.Window.MinimizedHeight); compact:Hide(); grip:Hide(); window:SetHeight(UI.Window.MinimizedHeight)
+            window:SetMinResize(300, UI.Window.MinimizedHeight); compact:Hide(); grip:Hide(); ResizeAtTop(UI.Window.MinimizedHeight)
             UI.SetWindowButtonAction(minimize, "maximize")
         end
         controller.Refresh()

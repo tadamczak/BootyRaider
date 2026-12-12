@@ -224,7 +224,7 @@ function Log.Create(parent)
     local id=serial
     local frame=Dialog(parent,"Raid Log",820,340)
     local controller={frame=frame,rows={},offset=0}
-    local recordingButton=UI.CreateButton(frame,nil,"Start Recording Raid Events",210,26)
+    local recordingButton=UI.CreateButton(frame,nil,"Start Recording",146,26)
     controller.recordingButton=recordingButton
     UI.StyleActionButton(recordingButton)
     UI.AttachTooltip(recordingButton,"Raid Log Recording","Choose whether to record future officer actions from this character for this raid.")
@@ -408,11 +408,14 @@ function Log.Create(parent)
         local journal=Raider.Services.RaidJournal
         local state=journal and journal.GetStateStatus and journal.GetStateStatus(BootyRaiderDB,self.raidId)
         self.recording=RecordingStatus(self.raidId)
-        local showOnlyStart=self.recording==false and state and state.auditCount==0
+        local showOnlyStart=self.recording==false
         if self.recording==nil then
             recordingButton:Hide()
         else
-            recordingButton:SetText(self.recording and "Stop Recording Raid Events" or "Start Recording Raid Events")
+            local caption=self.recording and "Stop Recording" or "Start Recording"
+            local icon=self.recording and "stop" or "start"
+            if recordingButton:GetText()~=caption then recordingButton:SetText(caption) end
+            if recordingButton.bootyActionIconKey~=icon then UI.SetActionButtonIcon(recordingButton,icon) end
             recordingButton:ClearAllPoints()
             if showOnlyStart then recordingButton:SetPoint("CENTER",frame,"CENTER",0,0)
             else recordingButton:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",-10,10) end
@@ -421,6 +424,7 @@ function Log.Create(parent)
         for _,widget in ipairs({self.hint,self.previous,self.next,self.count}) do if showOnlyStart then widget:Hide() else widget:Show() end end
         for _,heading in ipairs(self.headings) do if showOnlyStart then heading:Hide() else heading:Show() end end
         if showOnlyStart then
+            self.total=nil
             self.empty:Hide()
             if detail then detail:Hide() end
             for _,row in ipairs(self.rows) do row.entry=nil;row:Hide() end

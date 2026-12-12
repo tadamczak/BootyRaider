@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.28 — 2026-12-12
+
+- Add About in standalone and refine the Raid, CSR and Active Raids layouts.
+- Switch between Raid and Loot Master Mode and keep the collapsed header in place.
+- Move Raid Log before Save Raid and hide its entries while recording is paused.
+
 ## 2.1.0-dev.27 — 2026-12-12
 
 - Compact standalone Settings and show BootyRaider consistently across tabs.

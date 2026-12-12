@@ -10,7 +10,9 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 - Raid sessions, attendance and loot history, including players who leave early.
 - Open **Active Raids** or **Saved Raids** next to **New Raid** to choose which sessions to see.
-- The raid action bar includes **Loot Master Mode**, **New Roll**, **Reycoin List**, **Config**, **Share SR**, and **Share Rules**.
+- The raid action bar includes **Loot Master Mode**, **New Roll**, **Reycoin List**, **Raid Config**, **Share SR**, and **Share Rules**.
+- **Loot Master Mode** takes over from the Raid window until you close it. Minimize it to keep its header at its current position.
+- **About** in standalone shows the installed BootyRaider version.
 - After a master loot roll ends with no rolls, **Give Item to LM** awards the item to the current Loot Master.
 - In **Reycoin list**, focus **Item** and Shift-click an item to enter its link. Linked items retain their color and tooltip in the list.
 - Configure auto-loot presets and Loot Master window opacity in **Settings → BootyRaider → Addon UI → Raid → Loot Master Mode**. Default preset inclusions cover MC cores and BWL Elementium Ore.
@@ -34,7 +36,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 ## Installation
 
-- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.19 or later and **BootyRaider** in `Interface/AddOns`. When the raid roster is shown, the battlefield background fills the area below the filters in List and Groups and fades to black at the top.
+- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.20 or later and **BootyRaider** in `Interface/AddOns`. When the raid roster is shown, the battlefield background fills the area below the filters in List and Groups and fades to black at the top.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use compatible BootyRaider builds. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.
@@ -55,7 +57,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Raid lists, history, CSR and loot tools reserve space for a narrow scrollbar when their contents overflow.
 - Find **Session** immediately left of **Raid Info**. In **List**, click a player to see their raid times and any recorded loot.
 - New raids record roster changes and loot once the raid group is ready. The header shows **Recording** or **Not Recording**.
-- **Session → Raid Log** records officer actions by default. Use **Stop Recording Raid Events** or **Start Recording Raid Events** in the log to change recording for the active raid.
+- **Session → Raid Log** records officer actions by default. Choose **Stop Recording** to pause and hide its entries. **Start Recording** resumes logging and shows the retained entries again.
 - Use **Session → Resume recording** or **Start Recording** in the warning to refresh the roster and record with your current group.
 - Minimize the recording warning to put it in the bottom dock, or close it for the current pause.
 - Reloading or rejoining an active raid offers **Resume recording** once the raid group is ready.

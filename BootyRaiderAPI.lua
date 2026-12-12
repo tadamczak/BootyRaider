@@ -3,7 +3,8 @@ local Runtime = Raider.Runtime
 local Raid = Raider.Modules.Raid
 local standaloneViews={{id="raid",label="Raid",icon="raids",width=78},
     {id="raidStatistics",label="Raid Stats",icon="raid_stats",width=104},
-    {id="csr",label="CSR",icon="csr",width=72}}
+    {id="csr",label="CSR",icon="csr",width=72},
+    {id="raiderAbout",label="About",icon="about",width=64}}
 local function CreateView(parent,host,id,create)
     if not host or not host.standalone then return create(parent) end
     local UI=Raider.UI.ComponentsAPI
@@ -102,6 +103,15 @@ local function CreateCSR(parent,host)
     end)
     Runtime.views.csr=view
     return Raid.RequestHistoryOnShow(view)
+end
+local function CreateAbout(parent,host)
+    return CreateView(parent,host,"raiderAbout",function(body)
+        local release = GetAddOnMetadata and GetAddOnMetadata("BootyRaider","X-Release-Version")
+        return Raider.UI.ComponentsAPI.CreateProductAboutPanel(body,{
+            name="BootyRaider", version=Raider.version, releaseVersion=release,
+            author="Created by Mukla",
+        })
+    end)
 end
 local function RollHelp()
     Runtime.Print("/br roll <item link> [players] [Tmog OS MS RC SR] - start a custom roll.")
@@ -228,6 +238,7 @@ local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,v
     GetGuildDirectoryDemand=Runtime.WantsGuildDirectory,
     OnGuildDirectoryUpdated=Runtime.OnGuildDirectoryUpdated,
     standaloneViewTitle="BootyRaider",
+    standaloneViews={{id="raiderAbout",label="About",icon="about",create=CreateAbout}},
     views={{id="raid",label="Raid",icon="raids",create=CreateRaid},
         {id="raidStatistics",label="Raid Stats",icon="raid_stats",create=CreateStatistics},
         {id="csr",label="CSR",icon="csr",create=CreateCSR}},

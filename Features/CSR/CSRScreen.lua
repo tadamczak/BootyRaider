@@ -56,11 +56,11 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
     controller.testLab = createTestLab(page, function() controller.testMode = true; controller:Refresh() end,
         function() controller.testMode = false; controller:Refresh() end)
     controller.title = UI.CreateHeading(page, "CSR", 1, "gold", "csr")
-    controller.description = UI.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
-    controller.description:SetJustifyH("LEFT")
-    controller.descriptionText = "Unsuccessful Soft Reserves. Points and archive time follow each raid's saved CSR rules. Archived and awarded reserves grant no CSR."
-    controller.description:SetText(controller.descriptionText)
-    controller.testButton = UI.CreateButton(page, nil, "CSR Test Lab", 96, 22)
+    controller.notice = UI.CreateLabel(page, nil, "OVERLAY", "GameFontHighlightSmall")
+    controller.notice:SetJustifyH("LEFT")
+    if controller.notice.SetWordWrap then controller.notice:SetWordWrap(true) end
+    controller.notice:Hide()
+    controller.testButton = UI.CreateButton(page, nil, "CSR Test Lab", 96, 26)
     UI.StyleActionButton(controller.testButton)
     controller.testButton:SetScript("OnClick", function() controller.testLab:Toggle() end)
     controller.raidFilter = UI.CreateDropdownButton(page, nil, "Raid", 87)
@@ -118,13 +118,10 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
     controller.filterControls = { controller.raidFilter, controller.searchGroup, controller.groupBox, controller.archivedGroup, controller.awardedGroup }
     local filterSettings = { "csrShowRaidFilter", "csrShowSearchFilter", "csrShowGroupFilter", "csrShowArchivedFilter", "csrShowAwardedFilter" }
     controller.flow = {}
-    controller.filterDividers = {}
-    for index = 1, 2 do
-        local divider = UI.CreateContainer(nil, host)
-        UI.RegisterSkinnedSurface(divider, "content", nil, {0, 0, 0, 0}, {0.68, 0.54, 0.27, 1})
-        UI.JoinSurfaceEdges(divider, true, false); divider:SetHeight(4)
-        controller.filterDividers[index] = divider
-    end
+    local divider = UI.CreateContainer(nil, host)
+    UI.RegisterSkinnedSurface(divider, "content", nil, {0, 0, 0, 0}, {0.68, 0.54, 0.27, 1})
+    UI.JoinSurfaceEdges(divider, true, false); divider:SetHeight(4)
+    controller.filterDivider = divider
     controller.headers = {}
     local function OnSort() controller:Sort(this.tableKey, this.sortKey) end
     for index, text in ipairs({ "Player name", "Item", "CSR" }) do
@@ -375,37 +372,21 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         divider:SetWidth(width)
         UI.JoinSurfaceEdges(divider, true, false, panel.bootyBorderOutsetLeft, panel.bootyBorderOutsetRight)
     end
-    function controller:SyncFilterDividers()
+    function controller:SyncFilterDivider()
         local viewport = page.layoutViewport
         local offset = viewport:GetVerticalScroll()
         local bottom = offset + viewport:GetHeight()
-        for index, divider in ipairs(self.filterDividers) do
-            local top = index == 1 and self.filterTop or self.filterBottom
-            if host:IsShown() and page:IsShown() and top and top >= offset and top + 4 <= bottom then divider:Show() else divider:Hide() end
-        end
+        local top = self.filterBottom
+        if host:IsShown() and page:IsShown() and top and top >= offset and top + 4 <= bottom then self.filterDivider:Show() else self.filterDivider:Hide() end
     end
     local function LayoutContent(width, height, self)
         local available = math.max(80, width - 16)
         self.title:ClearAllPoints(); self.title:SetPoint("TOPLEFT", page, "TOPLEFT", 8, -8)
-        UI.FitButtonLabel(self.title, math.max(1, available - 104))
+        UI.FitButtonLabel(self.title, available)
         local settings=BootyRaiderDB or {}
         local hideTitle=settings.csrHideSectionHeader
         if hideTitle==nil then hideTitle=host.bootyHideSectionHeaderByDefault end
         if hideTitle then self.title:Hide() else self.title:Show() end
-        local descriptionTop=hideTitle and 8 or 42
-        local descriptionWidth=hideTitle and math.max(1,available-104) or available
-        self.description:SetWidth(descriptionWidth); self.description:SetHeight(0)
-        local descriptionHeight=UI.MeasureTextHeight(self.description,descriptionWidth)
-        local buttonTop,top=8,descriptionTop+math.max(24,descriptionHeight)+8
-        if hideTitle then
-            local blockHeight=math.max(descriptionHeight,self.testButton:GetHeight())
-            descriptionTop=8+(blockHeight-descriptionHeight)/2
-            buttonTop=8+(blockHeight-self.testButton:GetHeight())/2
-            top=blockHeight+16
-        end
-        self.description:ClearAllPoints();self.description:SetPoint("TOPLEFT",page,"TOPLEFT",8,-descriptionTop)
-        self.description:SetHeight(descriptionHeight)
-        self.testButton:ClearAllPoints();self.testButton:SetPoint("TOPRIGHT",page,"TOPRIGHT",-8,-buttonTop)
         local font, size, flags = self.archivedCheck.label:GetFont()
         self.groupLabel:SetFont(font, size, flags); self.groupLabel:SetWidth(0)
         self.groupLabelWidth = math.ceil(self.groupLabel:GetStringWidth())
@@ -422,13 +403,30 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         if not self.raidFilter:IsShown() then self.raidPanel:Hide() end
         if not self.groupBox:IsShown() then self.groupBy.panel:Hide() end
         if not self.searchGroup:IsShown() then self.search:ClearFocus() end
-        self.filterTop,self.filterBottom=nil,nil
-        if table.getn(self.flow)>0 then
-            self.filterTop = top
-            LayoutDivider(self.filterDividers[1], top)
-            self.filterBottom = UI.LayoutFlow(page, self.flow, 8, top + 8, available, 8) + 4
-            LayoutDivider(self.filterDividers[2], self.filterBottom)
-            top = self.filterBottom + 12
+        local padding = 8
+        self.filterTop = hideTitle and -(host.bootyContentTopInset or 0) or 34
+        local buttonTop = self.filterTop + padding
+        local bottom = UI.LayoutFlow(page, self.flow, padding, buttonTop, available, padding)
+        local last = self.flow[table.getn(self.flow)]
+        if last then
+            local _, _, _, lastLeft, lastY = last:GetPoint()
+            local used = lastLeft - padding + last:GetWidth()
+            if used + padding + self.testButton:GetWidth() <= available then
+                buttonTop = -lastY + (bottom + lastY - self.testButton:GetHeight()) / 2
+            else
+                buttonTop = bottom + padding
+            end
+        end
+        self.testButton:ClearAllPoints(); self.testButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -padding, -buttonTop)
+        self.filterBottom = math.max(bottom, buttonTop + self.testButton:GetHeight()) + padding
+        LayoutDivider(self.filterDivider, self.filterBottom)
+        local top = self.filterBottom + 12
+        if self.notice:IsShown() then
+            self.notice:SetWidth(available); self.notice:SetHeight(0)
+            local noticeHeight = UI.MeasureTextHeight(self.notice, available, true)
+            self.notice:ClearAllPoints(); self.notice:SetPoint("TOPLEFT", page, "TOPLEFT", padding, -top)
+            self.notice:SetHeight(noticeHeight)
+            top = top + noticeHeight + padding
         end
         self.search:SetWidth(math.max(24, self.searchGroup:GetWidth()))
         self.archivedCheck.label:SetWidth(math.max(1, self.archivedGroup:GetWidth() - 18))
@@ -439,13 +437,13 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         self.bodyHeight, self.bodyWidth = math.max(48, height - self.bodyTop - 8), available
         return self.bodyTop + self.bodyHeight + 8
     end
-    function controller:Layout() UI.LayoutResponsiveCanvas(page, LayoutContent, self); self:SyncFilterDividers() end
+    function controller:Layout() UI.LayoutResponsiveCanvas(page, LayoutContent, self); self:SyncFilterDivider() end
     local previousPageScroll = page.layoutViewport:GetScript("OnVerticalScroll")
     page.layoutViewport:SetScript("OnVerticalScroll", function()
         if previousPageScroll then previousPageScroll() end
-        controller:SyncFilterDividers()
+        controller:SyncFilterDivider()
     end)
-    page:SetScript("OnHide", function() for _, divider in ipairs(controller.filterDividers) do divider:Hide() end end)
+    page:SetScript("OnHide", function() controller.filterDivider:Hide() end)
     local function HeaderCells(row, fields, widths, tableKey)
         local x = 8
         for index, field in ipairs(fields) do
@@ -635,9 +633,12 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
             local service = Raider.Services.RaidCSR or Raider.Services.CSR
             service.BuildSummary(getEntries(), nil, time(), self.summary, getRosterData(), self.selectedRaids, self.search:GetText(), self.visibility)
         end
-        local description = self.summary.applyCurrentRulesToExisting and "Unsuccessful Soft Reserves. Current CSR settings apply to existing entries. Archived and awarded reserves grant no CSR." or self.descriptionText
-        self.description:SetText(description .. (self.summary.provisional and "\n* Provisional: unresolved raid changes may affect these points." or "")
-            .. (self.actionError and ("\n|cffff5555" .. tostring(self.actionError) .. "|r") or ""))
+        local messages = {}
+        if self.summary.applyCurrentRulesToExisting then table.insert(messages, "Current CSR settings apply to existing entries.") end
+        if self.summary.provisional then table.insert(messages, "* Provisional: unresolved raid changes may affect these points.") end
+        if self.actionError then table.insert(messages, "|cffff5555" .. tostring(self.actionError) .. "|r") end
+        self.notice:SetText(table.concat(messages, "\n"))
+        if table.getn(messages) > 0 then self.notice:Show() else self.notice:Hide() end
         self:BuildNodes(); self:RefreshLayout()
     end
     controller.scroll:SetScript("OnVerticalScroll", function() this:SetVerticalScroll(arg1 or 0); controller:Render() end)

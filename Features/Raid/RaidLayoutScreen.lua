@@ -400,7 +400,7 @@ function RaidManagement.CreateActionControls(page)
     UI.SetButtonLabelInsets(controls.view, 24, 4)
     page.viewButton = controls.view
     controls.lootMasterMode = CreateLootToolbarButton(page, "Loot Master Mode", 140, "loot_tools")
-    controls.lootConfig = CreateLootToolbarButton(page, "Config", 78, "settings")
+    controls.lootConfig = CreateLootToolbarButton(page, "Raid Config", 96, "settings")
     controls.reycoin = CreateLootToolbarButton(page, "Reycoin List", 102, "lootmaster")
     controls.reycoin:SetScript("OnClick", function() page.lootMasterController.OpenSoloReyCoin() end)
     controls.newRoll = CreateLootToolbarButton(page, "New Roll", 88, "dice")
@@ -982,8 +982,8 @@ local function ToolSpecs(page, kind)
         view = {{key="list",caption="List",icon="list"}, {key="groups",caption="Groups",icon="groups"}},
         session = {{key="recording",source=controls.live,icon="start"},
             {key="sync",source=controls.raidSync,caption="Raid Sync",icon="refresh"},
-            {key="save",source=controls.export,caption="Save Raid",icon="save"},
             {key = "raid-log", source = controls.raidLog, caption = "Raid Log", icon = "rules"},
+            {key="save",source=controls.export,caption="Save Raid",icon="save"},
             {key="leave",source=controls.leave,caption="Leave Session",icon="quit"},
             {key="quit",source=controls.quit,caption="End & Save",icon="stop"}},
         config = {importSr, lootRules, lmConfig, resetLoot},
@@ -1297,13 +1297,13 @@ function RaidManagement.LayoutActions(page)
         local savedWidth = math.min(pageWidth-24, math.max(108, page.classicSaved.label:GetStringWidth()+20))
         local total = nameWidth + metaWidth + savedWidth + (showIssues and 96 or 0) + (showIssues and 32 or 24) + trackingSpace
         local compact = total > available
-        page.classicActionOffset = compact and math.max(30, nameLabel:GetHeight()+4, metaLabel:GetHeight()+4) or 0
-        local actionOffset = page.classicActionOffset
+        local actionOffset = compact and math.max(30, nameLabel:GetHeight()+4, metaLabel:GetHeight()+4) or 0
+        local extraOffset = 0
         local top, left = -9 - sectionOffset, 6
+        local labelY, labelLimit = top - actionOffset, available
         if compact then
             page.classicRaidName:Show()
             metaLabel:SetText(raidId)
-            local iconOnly = pageWidth < 300
             page.classicSaved:SetText(savedText)
             metaWidth = math.min(math.max(42, metaLabel:GetStringWidth() + 4), math.max(1, (pageWidth - 36 - savedWidth) * 0.45))
             left = PlaceRaidHeaderLabel(page, page.classicMeta, metaWidth, top, left)
@@ -1311,13 +1311,16 @@ function RaidManagement.LayoutActions(page)
             PlaceRaidHeaderButton(page, page.classicSaved, savedWidth, top, left, 1)
             left = 6
             if showIssues then
-                if iconOnly then
+                local issueWidth = 96
+                if issueWidth + trackingSpace > available then
                     page.classicIssues:SetText(string.gsub(page.classicIssues.bootyRaidIssuesText, "[^%d].*$", ""))
-                    left = PlaceRaidHeaderButton(page, page.classicIssues, 40, top - actionOffset, left, 1)
-                else
-                    local scale = math.min(1, math.max(1, available - 16 - trackingSpace) / 96)
-                    left = PlaceRaidHeaderButton(page, page.classicIssues, math.floor(96 * scale), top - actionOffset, left, scale)
+                    issueWidth = 40
                 end
+                if issueWidth > available then
+                    extraOffset = 30
+                    labelY, labelLimit = labelY - extraOffset, pageWidth - 12
+                end
+                left = PlaceRaidHeaderButton(page, page.classicIssues, issueWidth, labelY, left, 1)
             end
         else
             page.classicRaidName:Show()
@@ -1327,15 +1330,20 @@ function RaidManagement.LayoutActions(page)
             if showIssues then left = PlaceRaidHeaderButton(page, page.classicIssues, 96, top, left, 1) end
         end
         if trackingWidth>0 then
-            PlaceRaidHeaderLabel(page,tracking,math.min(trackingWidth,math.max(1,available+6-left)),top-actionOffset,left)
+            if compact and extraOffset == 0 and trackingWidth > labelLimit + 6 - left then
+                extraOffset = 30
+                labelY, labelLimit, left = labelY - extraOffset, pageWidth - 12, 6
+            end
+            PlaceRaidHeaderLabel(page,tracking,math.min(trackingWidth,math.max(1,labelLimit+6-left)),labelY,left)
         end
+        page.classicActionOffset = actionOffset + extraOffset
         UI.SetButtonLabelInsets(page.classicSaved, 8, 4)
         if page.raidInfoButton then
             page.raidInfoButton:ClearAllPoints(); page.raidInfoButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, top - actionOffset)
             page.raidInfoButton:Show()
         end
         PlaceSessionButton(page, 26)
-        local toolbarTop = -48 - sectionOffset - actionOffset
+        local toolbarTop = -48 - sectionOffset - page.classicActionOffset
         local extraHeight = PlaceLootToolbarButtons(page, pageWidth, toolbarTop - 8, 26, 0)
         PlaceToolsToolbar(page, toolbarTop, extraHeight)
         page.classicSummary:Hide()

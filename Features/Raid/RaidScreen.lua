@@ -193,7 +193,28 @@ function Screen.Create(parent, host)
         isDetachedActive=function() return page.lootMasterController and page.lootMasterController.IsVisible() end,
         saveRaidRoster=Runtime.CaptureActiveRoster,refresh=Refresh,onWorldContextChanged=Runtime.worldContext.Update,
     }, Raid.HideRaidWarnings)
+    local function SuspendRaidForLootMaster()
+        if not page:IsVisible() then return end
+        local owner=UI.WindowStack and UI.WindowStack.GetWindow(page)
+        if owner and owner~=page and host and host.ToggleView then
+            local ready, reason=host.ToggleView("raid")
+            if ready==false then
+                if reason then Runtime.Print(reason) end
+                return false
+            end
+            if not owner:IsVisible() then return owner end
+            return false
+        end
+        controller:Hide()
+        return page
+    end
+    local function RestoreRaidAfterLootMaster(owner)
+        if owner:IsVisible() then return end
+        if host and host.OpenView then return host.OpenView("raid") end
+        controller:Show()
+    end
     Loot.CreateLootMasterController({page=page,getSettings=function() return BootyRaiderDB end,refresh=Refresh,
+        suspendRaid=SuspendRaidForLootMaster,restoreRaid=RestoreRaidAfterLootMaster,
         refreshListView=Raid.RefreshListView,onToolChoice=Raid.InvokeToolChoice})
     controller.quickActions=Raid.AttachActionHandlers({
         page=page,isTestRaid=Runtime.IsTestRaid,
@@ -266,7 +287,7 @@ function Screen.Create(parent, host)
     function controller:Stop()
         page.CancelSessionSave()
         if Raider.Modules.RaidLog then Raider.Modules.RaidLog.Close() end
-        if page.lootMasterController then page.lootMasterController.Close() end
+        if page.lootMasterController then page.lootMasterController.Stop() end
         page.reyCoinSolo = nil
         page.reyCoinPanel:Hide()
         page:Hide();lifecycle:Hide();lifecycle:CancelRosterUpdate()

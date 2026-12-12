@@ -68,6 +68,10 @@ local function ActiveSessions(page,controls,width,y)
         for index,text in ipairs({"#","Raid ID","Raid","Members","Created At","Storage","Last Saved","Actions"}) do controls.activeHeaders[index]=UI.CreateColumnLabel(page,text,"gold") end
         for index=1,4 do
             local row=UI.CreateButton(page,nil,"",width,26);row.name=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall")
+            row.backgroundFade=UI.CreateTexture(row,nil,"BACKGROUND")
+            UI.SetTextureSource(row.backgroundFade,"Interface\\Buttons\\WHITE8X8")
+            row.backgroundFade:SetPoint("TOPLEFT",row,"TOPRIGHT",0,0)
+            row.backgroundFade:SetPoint("BOTTOMLEFT",row,"BOTTOMRIGHT",0,0)
             row.raidType=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall")
             row.number=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall");row.members=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall");row.created=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall")
             row.storage=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall");row.lastSaved=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall")
@@ -123,18 +127,24 @@ local function ActiveSessions(page,controls,width,y)
     UI.SetButtonEnabled(controls.activePrevious,controls.activeOffset>0);UI.SetButtonEnabled(controls.activeNext,controls.activeOffset+4<total)
     local values={}
     for index,entry in ipairs(list) do local info=api.GetRaidInfo(entry.id);values[index]={tostring(controls.activeOffset+index),entry.name,ShortRaid(entry.raidType),tostring(entry.memberCount or 0).."/"..tostring(entry.memberLimit or "?"),entry.createdAt and date("%Y-%m-%d %H:%M",entry.createdAt) or "Unknown",info.storage,Stamp(info.lastSave),""} end
-    local widths=FitColumns(page,controls,controls.activeHeaders,values,width,84)
+    local actionWidth = 84
+    local fadeWidth = math.min(28, math.max(1, math.floor(width * 0.04)))
+    local columnsWidth = math.max(actionWidth + 1, width - fadeWidth)
+    local widths=FitColumns(page,controls,controls.activeHeaders,values,columnsWidth,actionWidth)
     local dataWidth=0;for index=1,7 do dataWidth=dataWidth+widths[index] end
-    local dataLimit=math.max(1,width-84)
-    if dataWidth>dataLimit then for index=1,7 do widths[index]=widths[index]*dataLimit/dataWidth end end
-    widths[8]=84
+    local dataLimit=columnsWidth-actionWidth
+    if dataWidth>dataLimit then
+        for index=1,7 do widths[index]=widths[index]*dataLimit/dataWidth end
+        dataWidth=dataLimit
+    end
+    widths[8]=actionWidth
     local x=listInset
     for index,label in ipairs(controls.activeHeaders) do label:ClearAllPoints();label:SetPoint("TOPLEFT",page,"TOPLEFT",x,y-headingsOffset);label:SetWidth(widths[index]-6);label:SetJustifyH("LEFT");label:Show();x=x+widths[index] end
     local rowY=y-rowsOffset
     for index,row in ipairs(controls.activeRows) do
         local entry=list[index];row.raidId=entry and entry.id
         if entry then
-            row:ClearAllPoints();row:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,rowY);row:SetWidth(widths[1]+widths[2]+widths[3]+widths[4]+widths[5]+widths[6]+widths[7])
+            row:ClearAllPoints();row:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,rowY);row:SetWidth(dataWidth+actionWidth)
             local labels={row.number,row.name,row.raidType,row.members,row.created,row.storage,row.lastSaved}
             local info=api.GetRaidInfo(entry.id)
             local values={tostring(controls.activeOffset+index),entry.name,ShortRaid(entry.raidType),tostring(entry.memberCount or 0).."/"..tostring(entry.memberLimit or "?"),entry.createdAt and date("%Y-%m-%d %H:%M",entry.createdAt) or "Unknown",info.storage,Stamp(info.lastSave)}
@@ -146,11 +156,15 @@ local function ActiveSessions(page,controls,width,y)
                 label:SetJustifyH("LEFT");label:SetJustifyV("MIDDLE");label:SetText(values[column]);label:SetHeight(0)
                 rowHeight=math.max(rowHeight,UI.MeasureTextHeight(label,cellWidth,true)+10);cellX=cellX+widths[column]
             end
-            row.join:ClearAllPoints();row.join:SetPoint("LEFT",row,"RIGHT",rowInset,0)
+            row.join:ClearAllPoints();row.join:SetPoint("LEFT",row,"RIGHT",rowInset-actionWidth,0)
             row.sync:ClearAllPoints();row.sync:SetPoint("LEFT",row.join,"RIGHT",2,0);SyncButtonState(row.sync,api.IsRaidSyncEnabled(entry.id))
             row.delete:ClearAllPoints();row.delete:SetPoint("LEFT",row.sync,"RIGHT",2,0)
             UI.SetButtonEnabled(row.delete,Raider.Services.RankPolicy.CanManageHistory())
-            UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false);UI.SetAlternatingRowColor(row,nil,index);row:SetHeight(rowHeight);row:Show();rowY=rowY-rowHeight-2
+            UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false);UI.SetAlternatingRowColor(row,nil,index)
+            local red, green, blue = unpack(row.memberBackground)
+            row.backgroundFade:SetWidth(fadeWidth)
+            row.backgroundFade:SetGradientAlpha("HORIZONTAL",red,green,blue,1,red,green,blue,0)
+            row:SetHeight(rowHeight);row:Show();rowY=rowY-rowHeight-2
         else row:Hide() end
     end
     controls.activeEmpty:ClearAllPoints();controls.activeEmpty:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-rowsOffset-rowInset)
