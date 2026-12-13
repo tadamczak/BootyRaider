@@ -251,6 +251,7 @@ local headerBackgrounds = {
         path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidHeaderRelief.tga", aspect = 8, cover = true,
     },
     black = { color = { 0, 0, 0, 1 }, fade = false },
+    suiteHeader = { path = Raider.UI.ComponentsAPI.ClassicAsset("Surfaces\\header.tga"), aspect = 4 },
 }
 local standaloneHeaderArtwork = {
     path = "Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga", aspect = 6272 / 386, tint = 0.28,

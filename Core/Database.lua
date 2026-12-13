@@ -25,6 +25,7 @@ Raider.RaidBackgrounds = BackgroundChoices({
     {value = "dragon", text = "Dragon"},
     {value = "ragnaros", text = "Ragnaros"},
     {value = "black", text = "Black"},
+    {value = "suiteHeader", text = "BootySuite Header"},
 })
 
 Raider.RaidHeaderBackgrounds = BackgroundChoices({
@@ -32,6 +33,7 @@ Raider.RaidHeaderBackgrounds = BackgroundChoices({
     {value = "battlefieldSky", text = "Battlefield Sky"},
     {value = "reliefSky", text = "Relief Sky"},
     {value = "black", text = "Black"},
+    {value = "suiteHeader", text = "BootySuite Header"},
 })
 
 -- Retired panel expansion flags have no reader in the current settings UI.

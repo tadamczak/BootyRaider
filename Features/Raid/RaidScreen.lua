@@ -16,6 +16,7 @@ local backgrounds = {
         aspect = (16 / 9) / 0.92, right = 1, bottom = 0.92, shade = 0.32, fade = "battlefield",
     },
     ragnaros = {path = backgroundDirectory .. "Ragnaros.tga", aspect = 1024 / 410, right = 1, bottom = 410 / 512, fade = true},
+    suiteHeader = {path = UI.ClassicAsset("Surfaces\\header.tga"), aspect = 4, right = 1, bottom = 1, fade = true},
 }
 local activeRaidArtwork = {["Blackwing Lair"] = "dragon", ["Molten Core"] = "ragnaros"}
 
