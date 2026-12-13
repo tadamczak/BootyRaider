@@ -567,7 +567,7 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
     local autoDock = side and (pageWidth < 620 or insufficientHeight)
     local dockCount = dockedWarning and 1 or 0
     for index, card in ipairs(cards) do
-        card.docked = visible[index] and (card.userMinimized or (autoDock and (card==pending or not card.forceExpanded))) or false
+        card.docked = visible[index] and (card.userMinimized or (autoDock and not card.forceExpanded)) or false
         if card.docked then dockCount = dockCount + 1 end
         if card.classicHeader then
             if card.classicHeader.minimize then Raider.UI.ComponentsAPI.SetWindowButtonAction(card.classicHeader.minimize, card.docked and "maximize" or "minimize") end
@@ -583,18 +583,8 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
             DockWarning(card, page, dockWidth, dockIndex)
             card.text:Hide()
             if card.classicHeader then card.classicHeader:Show(); card.classicHeader.title:SetText(titles[index]); card.classicHeader.title:SetTextColor(1, 1, 1) end
-            if card.review then
-                local header=card.classicHeader
-                header.close:Hide();header.minimize:Hide()
-                header.title:SetText("Pending SR")
-                header.title:ClearAllPoints()
-                header.title:SetPoint("LEFT",header.icon,"RIGHT",6,0)
-                header.title:SetPoint("RIGHT",card.review,"LEFT",-4,0)
-                if dockWidth<142 then header:Hide() end
-                card.review:ClearAllPoints()
-                card.review:SetWidth(math.max(1,math.min(60,dockWidth-8)))
-                card.review:SetPoint("RIGHT",card,"RIGHT",-4,0);card.review:Show()
-            else card.info:Hide(); card.fix:Hide(); if card.ping then card.ping:Hide() end end
+            if card.review then card.review:Hide()
+            else card.info:Hide();card.fix:Hide();if card.ping then card.ping:Hide() end end
             card:Show(); dockIndex = dockIndex + 1; visible[index] = false
         end
     end
@@ -652,14 +642,8 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
             pending:ClearAllPoints();pending:SetPoint("TOPRIGHT",page,"TOPRIGHT",-2,top)
             pending:SetWidth(width);pending:SetHeight(cardHeight)
             local header=pending.classicHeader
-            header:Show();header.close:Show();header.minimize:Show()
-            header.title:ClearAllPoints()
-            header.title:SetPoint("LEFT",header.icon,"RIGHT",6,0)
-            header.title:SetPoint("RIGHT",header.minimize,"LEFT",-4,0)
             if cardHeight<78 then pending.text:Hide();header.title:SetText("Pending SR changes")
             else pending.text:Show() end
-            pending.review:ClearAllPoints();pending.review:SetWidth(82)
-            pending.review:SetPoint("BOTTOMRIGHT",pending,"BOTTOMRIGHT",-12,6)
             pending.review:Show();pending:Show()
         end
         for index = 1, 3 do

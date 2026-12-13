@@ -44,6 +44,7 @@ function RaidManagement.CreateSideWarning(page, refreshOnDismiss, dismissText)
         header.title:SetPoint("RIGHT", header.minimize, "LEFT", -4, 0)
         header.minimize:SetScript("OnClick", function()
             warning.userMinimized = not warning.docked
+            warning.forceExpanded = warning.docked and true or nil
             refreshOnDismiss()
         end)
         header.close:SetScript("OnClick", function()

@@ -367,8 +367,9 @@ function Settings.Get()
                     function(store) return store[enabledKey]~=false end,"Send only to the player concerned, instead of raid chat.")
             end
             if definition[4]~="" then
-                local caption="Available variables: "..definition[4]
-                local variables=Field(definition.textKey.."Variables",caption,"status",path)
+                local prefix="Available variables: "
+                local caption=prefix.."|cffffd200"..definition[4].."|r"
+                local variables=Field(definition.textKey.."Variables",prefix..definition[4],"status",path)
                 variables.persist=false;variables.onChange=nil;variables.get=function() return caption end
             end
             local message=Field(definition.textKey,"Message","text",path,nil,nil,nil,

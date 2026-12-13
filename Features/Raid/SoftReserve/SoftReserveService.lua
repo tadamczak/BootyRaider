@@ -312,12 +312,34 @@ function RaidResService.FindParticipant(attendance, name)
     end
 end
 
+local function ChangeKey(name,kind)
+    return kind .. ":" .. NormalizeName(name)
+end
+
+function RaidResService.IsCustomReviewPending(attendance,change)
+    -- Import clears this map after building the review. An entry here was
+    -- confirmed after that import, even if the original review is still stored.
+    local confirmed=attendance.srCustomChanges
+    return not confirmed or not confirmed[ChangeKey(change.name,change.kind)]
+end
+
+function RaidResService.FindPendingCustomReview(attendance,name,kind)
+    local import=attendance and attendance.softReserveImport
+    local key=name and NormalizeName(name)
+    for _,change in ipairs(import and import.customReview or {}) do
+        if (not key or key==NormalizeName(change.name)) and (not kind or kind==change.kind)
+            and RaidResService.IsCustomReviewPending(attendance,change) then
+            return change
+        end
+    end
+end
+
 local function RecordChange(attendance, member, kind)
     attendance.srCustomChanges = attendance.srCustomChanges or {}
     local change = {name = member.name, kind = kind}
     if kind == "items" then change.itemIds = CopyIds(member.srItemIds); change.sourceName = member.srSourceName; change.optOut = member.srOptOut
     else change.allowed = member.srException == true end
-    attendance.srCustomChanges[kind .. ":" .. NormalizeName(member.name)] = change
+    attendance.srCustomChanges[ChangeKey(member.name,kind)] = change
 end
 
 local function CopyChanges(source)
@@ -334,7 +356,7 @@ function RaidResService.GetCustomChanges(attendance)
     local changes = {}
     local byKey = {}
     for _, source in ipairs(attendance and attendance.softReserveImport and attendance.softReserveImport.customReview or {}) do
-        byKey[source.kind .. ":" .. NormalizeName(source.name)] = source
+        byKey[ChangeKey(source.name,source.kind)] = source
     end
     for key, source in pairs(attendance and attendance.srCustomChanges or {}) do byKey[key] = source end
     for _, source in pairs(byKey) do
@@ -414,7 +436,8 @@ function RaidResService.SetMemberReservations(attendance, name, ids, exception)
     end
     if exception and table.getn(normalized)==0 then return false,"Select an SR before enabling an exception." end
     AssignItems(member, normalized)
-    if exception ~= nil and (member.srException==true) ~= (exception==true) then
+    if exception ~= nil and ((member.srException==true) ~= (exception==true)
+        or RaidResService.FindPendingCustomReview(attendance,member.name,"exception")) then
         member.srException=exception==true and true or nil
         RecordChange(attendance, member, "exception")
     end
@@ -426,7 +449,7 @@ function RaidResService.SetMemberException(attendance, name, allowed)
     local member = RaidResService.FindParticipant(attendance, name)
     if not member then return false, "This player is no longer in the session roster." end
     if allowed and table.getn(member.srItemIds or {}) == 0 then return false, "Assign a Soft Reserve before allowing an exception." end
-    if (member.srException==true) == (allowed==true) then return true end
+    if (member.srException==true)==(allowed==true) and not RaidResService.FindPendingCustomReview(attendance,member.name,"exception") then return true end
     member.srException = allowed == true and true or nil
     RecordChange(attendance, member, "exception"); SyncMutation(attendance)
     return true
@@ -436,15 +459,19 @@ function RaidResService.ReapplyCustomChanges(attendance, importInfo, selected)
     if not attendance or attendance.softReserveImport ~= importInfo or not importInfo.customReview then
         return false, "The import changed. Reopen the review for the current import."
     end
+    local selectedChanges={}
     for index, change in ipairs(importInfo.customReview) do
-        if selected[index] and not RaidResService.FindParticipant(attendance, change.name) then
-            return false, change.name .. " is no longer in the session roster. Uncheck this change."
+        if selected[index] and RaidResService.IsCustomReviewPending(attendance,change) then
+            if not RaidResService.FindParticipant(attendance,change.name) then
+                return false,change.name .. " is no longer in the session roster. Uncheck this change."
+            end
+            table.insert(selectedChanges,change)
         end
     end
     -- Apply item edits first, then exceptions, independent of display order.
     for _, kind in ipairs({"items", "exception"}) do
-        for index, change in ipairs(importInfo.customReview) do
-            if selected[index] and change.kind == kind then
+        for _, change in ipairs(selectedChanges) do
+            if change.kind == kind then
                 local member = RaidResService.FindParticipant(attendance, change.name)
                 if kind == "items" then
                     AssignItems(member, change.itemIds, change.sourceName, change.optOut)

@@ -5,7 +5,7 @@ Raider.Modules.SoftReserve = SoftReserve
 function SoftReserve.GetPendingReview(attendance)
     local import = attendance and attendance.softReserveImport
     local review = import and import.customReview
-    if review and review[1] then return review end
+    if review and review[1] then return Raider.Services.RaidRes.FindPendingCustomReview(attendance) end
 end
 
 function SoftReserve.ReportSoftReserveFailure(reason)

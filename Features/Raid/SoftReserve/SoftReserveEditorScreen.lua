@@ -232,8 +232,9 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         end
         local changed = table.getn(selected) ~= table.getn(originalIds)
         for index, id in ipairs(selected) do if (reference.LinkItemId(id) or id) ~= originalIds[index] then changed = true end end
-        if changed or allowed ~= originalException then
-            local ok, failure = Raider.Services.RaidRes.SetMemberReservations(frame.attendance,frame.memberName,selected,allowed)
+        local reserves = Raider.Services.RaidRes
+        if changed or allowed ~= originalException or reserves.FindPendingCustomReview(frame.attendance,frame.memberName) then
+            local ok, failure = reserves.SetMemberReservations(frame.attendance,frame.memberName,selected,allowed)
             if not ok then frame:SetMessage(failure); return end
         end
         frame:Hide(); refresh()
@@ -475,21 +476,27 @@ function SoftReserve.CreateReserveReview(page, getAttendance, refresh)
             end
             if not ready then frame:SetMessage("New SR updates are loading. Try Apply selected again.");return end
         end
-        local ok,failure=Raider.Services.RaidRes.ReapplyCustomChanges(attendance,importInfo,frame.selected)
+        local selected={}
+        for index,sourceIndex in ipairs(list.sourceIndices) do selected[sourceIndex]=frame.selected[index] end
+        local ok,failure=Raider.Services.RaidRes.ReapplyCustomChanges(attendance,importInfo,selected)
         if not ok then frame:SetMessage(failure); return end
         frame:Hide(); refresh()
     end)
     function frame:Open()
         self.attendance=getAttendance(); self.importInfo=self.attendance and self.attendance.softReserveImport
-        local changes=SoftReserve.GetPendingReview(self.attendance)
-        if not changes then return false end
+        if not SoftReserve.GetPendingReview(self.attendance) then return false end
         local audit=Raider.Services.RaidAudit
         self.raidId=self.attendance.syncRaidId
         local keys={"import:sr","raid:lifecycle"}
-        for _,change in ipairs(changes) do table.insert(keys,"sr:"..string.lower(change.name)) end
-        self.editBase=audit.CaptureEditBase(self.attendance,keys)
         self.importValue=audit.ImportValue(self.importInfo)
-        self.selected={};list.values=self.importValue.review;list.lines={};list.offset=0
+        self.selected={};list.values={};list.sourceIndices={};list.lines={};list.offset=0
+        for sourceIndex,change in ipairs(self.importValue.review or {}) do
+            if Raider.Services.RaidRes.IsCustomReviewPending(self.attendance,change) then
+                table.insert(list.values,change);table.insert(list.sourceIndices,sourceIndex)
+                table.insert(keys,"sr:"..string.lower(change.name))
+            end
+        end
+        self.editBase=audit.CaptureEditBase(self.attendance,keys)
         for index,change in ipairs(list.values) do
             local player=SoftReserve.SoftReservePlayerLabel(change.name,self.attendance)
             if change.kind=="exception" then
@@ -511,7 +518,7 @@ function SoftReserve.CreateReserveReview(page, getAttendance, refresh)
         return true
     end
     frame:SetScript("OnHide",function()
-        list.values={};list.lines={};frame.attendance=nil;frame.importInfo=nil;frame.selected={}
+        list.values={};list.sourceIndices={};list.lines={};frame.attendance=nil;frame.importInfo=nil;frame.selected={}
         for _,row in ipairs(list.rows) do
             row.value=nil;row.valueIndex=nil;row:Hide()
             for _,item in ipairs(row.items) do item.target:Fit(nil);item.caption:Hide() end

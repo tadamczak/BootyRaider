@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.52 — 2026-12-13
+
+- Keep manually confirmed Soft Reserves out of the pending review until the next import.
+- Restore maximize and close on the minimized Pending SR warning.
+- Use the dropdown text size for Loot Master Config labels and highlight message variables in gold.
+
 ## 2.1.0-dev.51 — 2026-12-13
 
 - Keep Loot Master Mode rows inside the window throughout resizing.
