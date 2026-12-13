@@ -2289,6 +2289,11 @@ function Window.Open() return OpenLazy("Open") end
 function Window.StartManualRoll(request) return OpenLazy("StartManualRoll",request) end
 function Window.OpenLinkedItemRoll(text) return OpenLazy("OpenLinkedItemRoll",text) end
 function Window.OpenNewRollDialog() return OpenLazy("OpenNewRollDialog") end
+function Window.ToggleNewRollDialog()
+    local dialog = Window.newRollDialog
+    if dialog and dialog:IsShown() then dialog:Hide(); return true end
+    return Window.OpenNewRollDialog()
+end
 function Window.ShowHistory(link,lines,itemId,itemName)
     Window.Initialize();return Window.ShowHistory(link,lines,itemId,itemName)
 end

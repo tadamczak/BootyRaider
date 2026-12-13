@@ -241,7 +241,7 @@ local headerBackgrounds = {
         aspect = 16 / 9, uvRight = 896 / 1024, uvBottom = 504 / 512, cover = true, fade = false,
     },
     battlefieldSky = {
-        path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidHeaderBattlefield.tga", aspect = 8, tint = 0.48, cover = true,
+        path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidHeaderBattlefield.tga", aspect = 8, cover = true,
     },
     reliefSky = {
         path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidHeaderRelief.tga", aspect = 8, cover = true,

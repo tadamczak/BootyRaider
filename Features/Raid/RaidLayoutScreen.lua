@@ -402,10 +402,10 @@ function RaidManagement.CreateActionControls(page)
     controls.lootMasterMode = CreateLootToolbarButton(page, "Loot Master Mode", 140, "loot_tools")
     controls.lootConfig = CreateLootToolbarButton(page, "Raid Config", 96, "settings")
     controls.reycoin = CreateLootToolbarButton(page, "Reycoin List", 102, "lootmaster")
-    controls.reycoin:SetScript("OnClick", function() page.lootMasterController.OpenSoloReyCoin() end)
+    controls.reycoin:SetScript("OnClick", function() page.lootMasterController.ToggleSoloReyCoin() end)
     controls.newRoll = CreateLootToolbarButton(page, "New Roll", 88, "dice")
     controls.newRoll:SetScript("OnClick",function()
-        if Raider.Modules.MasterLootWindow then Raider.Modules.MasterLootWindow.OpenNewRollDialog() end
+        if Raider.Modules.MasterLootWindow then Raider.Modules.MasterLootWindow.ToggleNewRollDialog() end
     end)
     controls.lootRules = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Set Loot Rules", 102, 22)
     controls.lootRules.bootyClassicReserveIconSpace = true
@@ -417,7 +417,7 @@ function RaidManagement.CreateActionControls(page)
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.import, "import")
     controls.import:SetPoint("TOPRIGHT", page, "TOPRIGHT", -236, -42); controls.import:Hide()
     controls.shareSr = CreateLootToolbarButton(page, "Share SR", 88, "link")
-    UI.AttachTooltip(controls.shareSr, "Share SR", "Send the saved Soft Reserve URL to the raid as a Raid Warning.")
+    UI.AttachTooltip(controls.shareSr, "Share SR", "Open the saved Soft Reserve URL before sharing it as a Raid Warning.")
     controls.resetLoot = Raider.UI.ComponentsAPI.CreateButton(page, "BootyRaiderRaidResetLootButton", "Reset loot", 82, 22)
     controls.resetLoot.bootyClassicReserveIconSpace = true
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.resetLoot, "reset")
@@ -1390,7 +1390,11 @@ function RaidManagement.AttachActionHandlers(options)
     local importDialog = SoftReserve.CreateSoftReserveImportDialog(options)
     local lootRulesDialog = Loot.CreateLootRulesDialog(options)
     local newRaidDialog = Session.CreateStartDialog(options, controls)
-    local ShareWithUrl = SoftReserve.AttachReserveSharing(options)
+    local ToggleReserveSharing = SoftReserve.AttachReserveSharing(options)
+    local function SendRules()
+        local sent, message = Raider.Services.Raid.SendLootRules(options.getRules())
+        if not sent and message then options.printMessage(message) end
+    end
     options.page.lootRulesDialog = lootRulesDialog
     options.page.contestedItemsDialog = contestedItemsDialog
     options.page.softReserveImportDialog = importDialog
@@ -1429,14 +1433,18 @@ function RaidManagement.AttachActionHandlers(options)
     controls.import:SetScript("OnClick", function()
         importDialog:Open("")
     end)
-    controls.shareSr:SetScript("OnClick", function()
-        local sent, message = ShareWithUrl(options.shareSrUrl)
-        if not sent and message then options.printMessage(message) end
-    end)
+    controls.shareSr:SetScript("OnClick", ToggleReserveSharing)
     controls.lootRules:SetScript("OnClick", function() lootRulesDialog:Open() end)
     controls.sendLootRules:SetScript("OnClick", function()
-        local sent, message = Raider.Services.Raid.SendLootRules(options.getRules())
-        if not sent and message then options.printMessage(message) end
+        local dialog = options.page.shareRulesDialog
+        if dialog and dialog:IsShown() then dialog:Hide(); return end
+        if not dialog then
+            dialog = UI.Window.CreateProjectConfirmation("BootyRaiderShareRulesDialog", "Share Rules", "Share", "rules", {modal=false})
+            options.page.shareRulesDialog = dialog
+            if UI.WindowStack then UI.WindowStack.SetOwner(dialog, options.page) end
+            UI.RegisterEscapeDialog(dialog)
+        end
+        dialog:Open("Send the current loot rules to the raid as a Raid Warning?", SendRules)
     end)
     controls.live:SetScript("OnClick", function()
         if options.isTestRaid and options.isTestRaid() then return end

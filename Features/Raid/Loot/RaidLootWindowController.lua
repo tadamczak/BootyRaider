@@ -119,6 +119,10 @@ function Loot.CreateLootMasterController(options)
         if options.page.RefreshReyCoinList then options.page.RefreshReyCoinList() end
         reyPanel:Show(); reyPanel:Raise()
     end
+    controller.ToggleSoloReyCoin = function()
+        if options.page.reyCoinSolo and reyPanel:IsShown() then reyPanel:Hide()
+        else controller.OpenSoloReyCoin() end
+    end
     local alphaWatcher = Raider.UI.ComponentsAPI.CreateContainer(nil, options.dashboard)
     alphaWatcher.elapsed = 0; alphaWatcher.lootMasterController = controller
     alphaWatcher:Hide()
@@ -286,7 +290,7 @@ function Loot.CreateLootMasterController(options)
         newRoll=UI.CreateGoldToolbarButton(window,"dice")
         newRoll:SetPoint("RIGHT",sr,"LEFT",-2,0)
         UI.AttachTooltip(newRoll,"New Roll","Link an item and choose who may roll and which roll types are allowed.")
-        newRoll:SetScript("OnClick",function() if Raider.Modules.MasterLootWindow then Raider.Modules.MasterLootWindow.OpenNewRollDialog() end end)
+        newRoll:SetScript("OnClick",function() if Raider.Modules.MasterLootWindow then Raider.Modules.MasterLootWindow.ToggleNewRollDialog() end end)
         UI.AttachTooltip(sr, "SR", "Import SR or share the SR link.")
         UI.AttachTooltip(rules, "Loot Rules", "Set or share loot rules.")
         title = UI.CreateHeading(window, "Loot Master Mode", 3, "gold", "lootmaster")

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.37 — 2026-12-13
+
+- Match the cloud shapes and crop of both sky presets, and number the remaining Sons of Mukla choices from 1 to 3.
+- Restore the instance artwork when rejoining active Molten Core or Blackwing Lair.
+- Toggle the Share SR, Reycoin List, Share Rules and New Roll windows from their buttons.
+
 ## 2.1.0-dev.36 — 2026-12-13
 
 - Extend raid list hover through the matching right-hand fade.

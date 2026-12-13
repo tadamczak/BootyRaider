@@ -18,9 +18,9 @@ end
 
 Raider.RaidBackgrounds = BackgroundChoices({
     {value = "default", text = "Default"},
-    {value = "sonsOfMukla02", text = "Sons of Mukla 02"},
-    {value = "sonsOfMukla03", text = "Sons of Mukla 03"},
-    {value = "sonsOfMukla06", text = "Sons of Mukla 06"},
+    {value = "sonsOfMukla02", text = "Sons of Mukla 1"},
+    {value = "sonsOfMukla03", text = "Sons of Mukla 2"},
+    {value = "sonsOfMukla06", text = "Sons of Mukla 3"},
     {value = "battlefield", text = "Battlefield"},
     {value = "dragon", text = "Dragon"},
     {value = "ragnaros", text = "Ragnaros"},

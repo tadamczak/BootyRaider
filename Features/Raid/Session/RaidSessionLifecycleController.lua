@@ -174,6 +174,8 @@ function Session.CreateLifecycle(options, hideWarnings)
         if options.page.memberMenu then options.page.memberMenu:Hide() end
         if options.page.memberMenuDismiss then options.page.memberMenuDismiss:Hide() end
         if not detached and options.page.softReserveImportDialog then options.page.softReserveImportDialog:Hide() end
+        if not detached and options.page.shareSrDialog then options.page.shareSrDialog:Hide() end
+        if not detached and options.page.shareRulesDialog then options.page.shareRulesDialog:Hide() end
         if options.page.raidTypePanel then options.page.raidTypePanel:Hide() end
         if options.page.lmConfigSolo then options.page.lmConfigPanel:Hide();options.page.lmConfigOpen=false end
         if options.page.srEditor then options.page.srEditor:Hide() end

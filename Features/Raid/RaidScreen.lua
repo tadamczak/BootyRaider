@@ -217,7 +217,8 @@ function Screen.Create(parent, host)
             if updateArtwork then
                 local history = page.syncHistoryControls and page.syncHistoryControls.historyToolbar
                 local owner = page.filterToolbar:IsShown() and page.filterToolbar or (history and history:IsShown() and history)
-                local selected = hasSession and not Runtime.historicalLoaded and not attendance.syncEnded
+                local joinedActive = hasSession and Runtime.joinedActiveRaidId and attendance.syncRaidId == Runtime.joinedActiveRaidId
+                local selected = hasSession and (joinedActive or not Runtime.historicalLoaded) and not attendance.syncEnded
                     and activeRaidArtwork[attendance.raidName]
                 updateArtwork(selected, owner)
             end
@@ -277,6 +278,7 @@ function Screen.Create(parent, host)
         updateRaidMetadata=Raider.Database.UpdateRaidMetadata,
         showSavedPopup=function() UI.ShowOpaquePopup("BOOTY_RAIDER_ATTENDANCE_RELOAD") end,
         openSavedRaid=function()
+            Runtime.joinedActiveRaidId=nil
             Runtime.historicalLoaded=true
             Runtime.sessionController:Begin()
             Raider.raidScanReady=true

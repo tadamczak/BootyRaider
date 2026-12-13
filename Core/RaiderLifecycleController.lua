@@ -139,7 +139,10 @@ function Runtime.SaveSession(options)
     end
     local saved,failure,reconcilingRaid=Runtime.sessionController:Complete(options)
     if saved then
-        if not Raider.raidSessionDraft then Runtime.PauseRaidRecording() end
+        if not Raider.raidSessionDraft then
+            Runtime.joinedActiveRaidId=nil
+            Runtime.PauseRaidRecording()
+        end
         Runtime.CloseSessionPrompts();Runtime.RefreshViews()
     end
     return saved,failure,reconcilingRaid
@@ -147,6 +150,7 @@ end
 function Runtime.QuitSession(leaveOnly)
     local ok,reason=Runtime.sessionController:Quit(leaveOnly)
     if ok==false then return false,reason end
+    Runtime.joinedActiveRaidId=nil
     Runtime.pendingRecordingPrompt=nil
     Runtime.PauseRaidRecording()
     Runtime.CloseSessionPrompts()
@@ -159,7 +163,7 @@ function Runtime.OnSessionDeleted(previous,id)
     local view=Runtime.views.raid
     if view and view.CancelSessionSave then view:CancelSessionSave() end
     local ok,reason=Runtime.sessionController:Quit(true)
-    if ok==false then Runtime.Print(reason) end
+    if ok==false then Runtime.Print(reason) else Runtime.joinedActiveRaidId=nil end
     Runtime.PauseRaidRecording()
     Runtime.Print("The active raid session was deleted. Saved snapshots are preserved.")
 end
@@ -304,8 +308,13 @@ end
 function Runtime.OnRaidJoined(id)
     local attendance=RecordingAttendance()
     if not attendance or attendance.syncRaidId~=id then return end
+    -- Recovered sessions still need confirmation before recording the current
+    -- group. Track the explicit active join separately from that safeguard.
+    Runtime.joinedActiveRaidId=id
     ArmRecordingPrompt()
     Runtime.worldContext.Update()
+    local view=Runtime.views.raid
+    if view and view.page:IsVisible() then view:Refresh() end
 end
 function Runtime.ContinueSession(contextKey)
     Runtime.sessionController:Continue(contextKey)

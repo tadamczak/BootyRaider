@@ -623,18 +623,27 @@ function SoftReserve.RestoreDefaultWarningLayout(page)
 end
 
 function SoftReserve.AttachReserveSharing(options)
+    local UI = Raider.UI.ComponentsAPI
     local pendingShareAction = nil
-    local shareSrDialog = Raider.UI.ComponentsAPI.CreateTextPrompt("BootyRaiderShareSrDialog", "Share SR Link", "SR URL", "Save", function(value)
+    local shareSrDialog = UI.CreateTextPrompt("BootyRaiderShareSrDialog", "Share SR Link", "SR URL", "Share", function(value)
         value = string.gsub(tostring(value or ""), "^%s+", ""); value = string.gsub(value, "%s+$", "")
         if value == "" then return false, "SR URL is required." end
-        if not options.setSrUrl(value) then return false, "Unable to save the SR URL." end
+        if value ~= options.getSrUrl() and not options.setSrUrl(value) then return false, "Unable to save the SR URL." end
         local action = pendingShareAction or options.shareSrUrl
         local accepted, message = action(value)
-        if accepted then pendingShareAction = nil end
+        if accepted and action == options.shareSrUrl then options.printMessage("Soft Reserve link shared in Raid Warning.") end
         return accepted, message
     end, 500)
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(shareSrDialog, options.page) end
-    Raider.UI.ComponentsAPI.SetHeadingIcon(shareSrDialog.title,"link")
+    options.page.shareSrDialog = shareSrDialog
+    if UI.WindowStack then UI.WindowStack.SetOwner(shareSrDialog, options.page) end
+    UI.SetHeadingIcon(shareSrDialog.title,"link")
+    UI.RegisterEscapeDialog(shareSrDialog)
+    local previousHide = shareSrDialog:GetScript("OnHide")
+    shareSrDialog:SetScript("OnHide", function()
+        pendingShareAction = nil
+        shareSrDialog.edit:ClearFocus()
+        if previousHide then previousHide() end
+    end)
     local function ShareWithUrl(action)
         local url = options.getSrUrl()
         if url and url ~= "" then
@@ -654,5 +663,10 @@ function SoftReserve.AttachReserveSharing(options)
             return options.shareSrUrl(url)
         end)
     end
-    return ShareWithUrl
+    return function()
+        if shareSrDialog:IsShown() then shareSrDialog:Hide(); return end
+        pendingShareAction = options.shareSrUrl
+        shareSrDialog:Open()
+        shareSrDialog.edit:SetText(options.getSrUrl() or "")
+    end
 end
