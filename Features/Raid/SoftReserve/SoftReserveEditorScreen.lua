@@ -34,6 +34,7 @@ local function Dialog(name, title, page, height)
         self.save:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -inset, inset + extra/2)
     end
     UI.Window.StyleProjectDialog(frame, "raids")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(frame) end
     if UI.WindowStack then UI.WindowStack.SetOwner(frame, page) end
     return frame
 end
@@ -204,6 +205,7 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         if not hasRights and not allowed and table.getn(selected)>0 and not confirmed then
             if not frame.confirm then
                 frame.confirm=UI.Window.CreateProjectConfirmation("BootyRaiderReserveRightsConfirm","No SR loot rights","Save anyway","raids")
+                if Raider.Artwork then Raider.Artwork.AttachWindow(frame.confirm) end
                 if UI.WindowStack then UI.WindowStack.SetOwner(frame.confirm,frame) end
             end
             local confirm=frame.confirm

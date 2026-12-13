@@ -180,6 +180,7 @@ local function ActiveSessions(page,controls,width,y,bottomY)
                 local token=api.GetDeleteSessionToken(id)
                 if not controls.deleteActiveDialog then
                     controls.deleteActiveDialog=UI.Window.CreateProjectConfirmation("BootyRaiderDeleteActiveSession","Delete active session","Delete","trash")
+                    if Raider.Artwork then Raider.Artwork.AttachWindow(controls.deleteActiveDialog) end
                     controls.deleteActiveDialog:SetWidth(390)
                 end
                 local dialog=controls.deleteActiveDialog
@@ -550,7 +551,7 @@ function Session.AttachHistoryActions(options, controls, resetIssueAttention)
     options.page.editRaidDialog = editRaidDialog
     local pendingDeleteRaidId = nil
     StaticPopupDialogs["BOOTY_RAIDER_DELETE_RAID_SNAPSHOT"] = {
-        bootyProjectTitle = "Delete Raid", bootyProjectOwner = options.page,
+        bootyProjectDecorate = Raider.Artwork and Raider.Artwork.AttachWindow, bootyProjectTitle = "Delete Raid", bootyProjectOwner = options.page,
         text = "Delete this saved raid snapshot?", button1 = "Delete", button2 = "Cancel",
         OnAccept = function()
             if pendingDeleteRaidId and options.deleteRaidSnapshot(pendingDeleteRaidId) then

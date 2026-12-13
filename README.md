@@ -12,8 +12,9 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Open **Active Raids** or **Saved Raids** next to **New Raid** to choose which sessions to see.
 - Find **Sync status** at the bottom left of the raid lists. Open synchronization details with **Sync** on the toolbar.
 - Use **Enable data synchronization** in **Settings → General** to share raids and CSR with authorized officers.
-- Choose **Main background** for **Raid**, **Raid Stats** and **CSR** in **Settings → General**. In BootySuite, open **Settings → BootyRaider → General**. The gallery includes plain graphite **Default**, **Sons of Mukla 1–3**, **Battlefield**, **Dragon**, **Ragnaros** and **Black**. Active Blackwing Lair sessions use **Dragon**, and active Molten Core sessions use **Ragnaros**, including when rejoining through **Active Raids**.
-- Set **Header background** in the same section for the standalone BootyRaider title and tabs. Choose **Default** for plain graphite, **Battlefield Sky**, **Relief Sky** or **Black**. **BootySuite Header** is available in both background menus.
+- Choose **Main background** for **Raid**, **Raid Stats** and **CSR** in **Settings → General**. In BootySuite, open **Settings → BootyRaider → General**. The gallery includes plain graphite **Default**, **Sons of Mukla 1–3**, **Battlefield**, **Dragon**, **Ragnaros**, **Black** and **Dark rough**. Active Blackwing Lair sessions use **Dragon**, and active Molten Core sessions use **Ragnaros**, including when rejoining through **Active Raids**.
+- Set **Header background** in the same section for the standalone BootyRaider title and tabs. Choose **Default**, **Black**, **Dark rough**, **Relief Sky** or **Battlefield Sky**.
+- Set **Window background** and **Window header background** separately for dialogs and tool windows such as **Start New Raid**, **Raid synchronization** and **Loot Master Mode**.
 - The raid action bar includes **Loot Master Mode**, **New Roll**, **Reycoin List**, **Raid Config**, **Share SR**, and **Share Rules**.
 - Click **New Roll**, **Reycoin List**, **Share SR** or **Share Rules** again to close its window. Use **Share** in the sharing window to send a Raid Warning.
 - **Loot Master Mode** takes over from the Raid window until you close it. Minimize it to keep its header at its current position.
@@ -41,7 +42,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 ## Installation
 
-- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.29 or later and **BootyRaider** in `Interface/AddOns`.
+- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.30 or later and **BootyRaider** in `Interface/AddOns`.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use compatible BootyRaider builds. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.

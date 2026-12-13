@@ -62,6 +62,7 @@ function RaidManagement.CreateSideWarning(page, refreshOnDismiss, dismissText)
     UI.RegisterSkinCallback(function() UI.Window.ApplyProjectSurface(warning) end)
     warning:Hide()
     -- Keep warning cards above the roster and below dropdowns.
+    if Raider.Artwork then Raider.Artwork.AttachWindow(warning, 26, 32) end
     if UI.WindowStack then UI.WindowStack.Attach(warning, page, 100) end
     return warning
 end
@@ -483,6 +484,7 @@ function RaidManagement.MountList(page, chrome, options)
         timeout = 0, whileDead = 1, hideOnEscape = 1,
     }
     local removeSRDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderRemoveMemberSR", "Remove Soft Reserve", "Remove SR", "fix")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(removeSRDialog) end
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(removeSRDialog, page) end
     local controller = Roster.List.CreateListController({
         page = page, runMemberAction = options.runMemberAction, isSelected = options.isSelected,
@@ -1440,6 +1442,7 @@ function RaidManagement.AttachActionHandlers(options)
         if dialog and dialog:IsShown() then dialog:Hide(); return end
         if not dialog then
             dialog = UI.Window.CreateProjectConfirmation("BootyRaiderShareRulesDialog", "Share Rules", "Share", "rules", {modal=false})
+            if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
             options.page.shareRulesDialog = dialog
             if UI.WindowStack then UI.WindowStack.SetOwner(dialog, options.page) end
             UI.RegisterEscapeDialog(dialog)

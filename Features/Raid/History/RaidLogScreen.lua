@@ -173,6 +173,7 @@ local function Dialog(parent,title,width,height)
     frame.title=UI.CreateHeading(frame,title,3,"gold","rules")
     frame.close=UI.CreateWindowButton(frame,nil,"close")
     UI.Window.StyleProjectDialog(frame,"rules")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(frame) end
     if UI.WindowStack then UI.WindowStack.SetOwner(frame,parent) end
     frame.close:SetScript("OnClick",function() frame:Hide() end)
     local sizes=Raider.Database.Ensure().raidDialogSizes or {};Raider.Database.Ensure().raidDialogSizes=sizes

@@ -48,6 +48,7 @@ function SoftReserve.CreateSoftReserveImportDialog(options)
     dialog.close = Raider.UI.ComponentsAPI.CreateWindowButton(dialog, nil, "close")
     dialog.close:SetScript("OnClick", function() dialog:Hide() end)
     Raider.UI.ComponentsAPI.Window.StyleProjectDialog(dialog)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
     dialog:SetWidth(620); dialog:SetHeight(360); dialog.save:SetText("Import"); dialog.cancel:SetText("Cancel")
     dialog.urlLabel = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormalSmall")
     dialog.urlLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -36); dialog.urlLabel:SetText("SR URL")
@@ -115,6 +116,7 @@ local function CreateReserveWarning(page, createWarning, refresh, dialogName, di
     warning.dialog = Raider.UI.ComponentsAPI.CreateReadOnlyDialog(dialogName, dialogTitle, 430, 260, {0.18, 0.08, 0.01})
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(warning.dialog, warning) end
     Raider.UI.ComponentsAPI.Window.StyleProjectDialog(warning.dialog, "warning_triangle")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(warning.dialog) end
     warning.dialog.title:SetTextColor(1, 1, 1)
     warning.dialog.icon = warning.dialog.title.bootyHeadingIcon
     warning.dialog.ok:ClearAllPoints(); warning.dialog.ok:SetPoint("BOTTOMRIGHT", warning.dialog, "BOTTOMRIGHT", -8, 8)
@@ -209,6 +211,7 @@ function SoftReserve.CreateSoftReserveWarnings(page, clearUnmatched, refresh, ge
         timeout = 0, whileDead = 1, hideOnEscape = 1,
     }
     local confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BOOTY_RAIDER_CLEAR_UNMATCHED_SRDialog", "Fix Soft Reserves", "Remove", "fix")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR) end
     page.softReserveWarning.fixDialog = confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR, page.softReserveWarning) end
     page.softReserveWarning.fix:SetScript("OnClick", function() local spec=StaticPopupDialogs.BOOTY_RAIDER_CLEAR_UNMATCHED_SR; CenterOnScreen(confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR); confirmBOOTY_RAIDER_CLEAR_UNMATCHED_SR:Open(spec.text, spec.OnAccept) end)
@@ -245,6 +248,7 @@ function SoftReserve.CreateSoftReserveWarnings(page, clearUnmatched, refresh, ge
         timeout = 0, whileDead = 1, hideOnEscape = 1,
     }
     local confirmBOOTY_RAIDER_CLEAR_INVALID_SR = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BOOTY_RAIDER_CLEAR_INVALID_SRDialog", "Fix Soft Reserves", "Remove SR", "fix")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(confirmBOOTY_RAIDER_CLEAR_INVALID_SR) end
     invalidWarning.fixDialog = confirmBOOTY_RAIDER_CLEAR_INVALID_SR
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(confirmBOOTY_RAIDER_CLEAR_INVALID_SR, invalidWarning) end
     confirmBOOTY_RAIDER_CLEAR_INVALID_SR:SetWidth(300)
@@ -285,6 +289,7 @@ function SoftReserve.CreateSoftReserveFixDialog(page, applyAssignments, refresh)
     Raider.UI.ComponentsAPI.Window.ApplyPanelSurface(dialog, 1, true)
     dialog.title = Raider.UI.ComponentsAPI.CreateHeading(dialog, "", 1, "gold", "fix"); dialog.title:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -16); dialog.title:SetText("Fix Soft Reserve assignments")
     Raider.UI.ComponentsAPI.Window.StyleProjectDialog(dialog)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
     dialog.help = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontHighlightSmall"); dialog.help:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -36); dialog.help:SetText("Select a choice, then click players, or drag it onto a player.")
     dialog.leftTitle = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormal"); dialog.leftTitle:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -72); dialog.leftTitle:SetText("Raid members without SR")
     dialog.rightTitle = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontNormal"); dialog.rightTitle:SetPoint("TOPLEFT", dialog, "TOPLEFT", 354, -72); dialog.rightTitle:SetText("Available assignments")
@@ -639,6 +644,7 @@ function SoftReserve.AttachReserveSharing(options)
     shareSrDialog.cancel:ClearAllPoints()
     shareSrDialog.cancel:SetPoint("RIGHT", shareSrDialog.accept, "LEFT", -8, 0)
     options.page.shareSrDialog = shareSrDialog
+    if Raider.Artwork then Raider.Artwork.AttachWindow(shareSrDialog, 38, nil, true) end
     if UI.WindowStack then UI.WindowStack.SetOwner(shareSrDialog, options.page) end
     UI.SetHeadingIcon(shareSrDialog.title,"link")
     UI.RegisterEscapeDialog(shareSrDialog)

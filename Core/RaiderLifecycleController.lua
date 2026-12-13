@@ -227,13 +227,13 @@ local function RaidPromptOwner()
 end
 local function RegisterPrompts()
     StaticPopupDialogs["BOOTY_RAIDER_ATTENDANCE_RELOAD"]={
-        bootyProjectTitle="Save Raid",bootyProjectOwner=RaidPromptOwner,text="Raid data is saved in memory. Reload the UI now to write it to disk?",
+        bootyProjectDecorate=Raider.Artwork and Raider.Artwork.AttachWindow,bootyProjectTitle="Save Raid",bootyProjectOwner=RaidPromptOwner,text="Raid data is saved in memory. Reload the UI now to write it to disk?",
         button1="Reload now",button2="Later",OnAccept=Reload,
         OnCancel=function() Runtime.Print("Raid data remains in memory until /reload or normal logout.") end,
         timeout=0,whileDead=1,hideOnEscape=1,
     }
     StaticPopupDialogs["BOOTY_RAIDER_START_RAID_REMINDER"]={
-        bootyProjectTitle="Start Raid",bootyProjectOwner=RaidPromptOwner,
+        bootyProjectDecorate=Raider.Artwork and Raider.Artwork.AttachWindow,bootyProjectTitle="Start Raid",bootyProjectOwner=RaidPromptOwner,
         text="You entered a raid instance without an active BootyRaider session.",button1="Later",button2="New Raid",
         OnAccept=function() Raider.raidStartReminderContext=Raider.raidStartReminderShownContext end,
         OnCancel=function()
@@ -349,6 +349,7 @@ function Runtime.ShowEndedSessionPrompt(attendance)
     if view and view.CancelSessionSave then view:CancelSessionSave() end
     if not dialog then
         dialog=UI.Window.CreateProjectConfirmation("BootyRaiderSessionEnded","Raid ended","Continue Session","raids",{modal=false})
+        if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
         if UI.WindowStack then UI.WindowStack.SetOwner(dialog,RaidPromptOwner) end
         dialog:SetWidth(430);dialog.no:SetText("Quit");dialog.no:SetWidth(96);dialog.yes:SetWidth(132)
         dialog.yes:ClearAllPoints();dialog.yes:SetPoint("BOTTOMRIGHT",dialog,"BOTTOMRIGHT",-8,8)
@@ -408,6 +409,7 @@ local function ShowTransitionPrompt(contextKey)
     HideRecordingPrompt()
     if not Runtime.transitionPrompt then
         local dialog=UI.Window.CreateProjectConfirmation("BootyRaiderSessionTransition","Raid session is still active","Continue Session","raids",{modal=false})
+        if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
         if UI.WindowStack then UI.WindowStack.SetOwner(dialog, function()
             local host = Runtime.host
             return host and (host.windows and host.windows.raid or host.window)
@@ -662,6 +664,9 @@ local function ApplySettingChanges(keys)
     if not Runtime.initialized or not Raider.active then return end
     if (keys.profile or keys.hideMinimapIcon or keys.raidHeaderBackground)
         and Runtime.host and Runtime.host.standalone and Runtime.host.ApplySettings then Runtime.host.ApplySettings() end
+    if Raider.Artwork and (keys.profile or keys.raidWindowBackground or keys.raidWindowHeaderBackground) then
+        Raider.Artwork.RefreshWindows()
+    end
     local native,autoLoot,csr,statistics=false,false,false,false
     for key in pairs(keys) do
         if (key=="profile" or key=="raidSyncEnabled") and Raider.Modules.RaidSyncRuntime then Raider.Modules.RaidSyncRuntime.RefreshAuthority() end

@@ -58,6 +58,7 @@ function Loot.CreateSidePanels(page, view)
     view.lmConfigPanel:SetFrameLevel(page:GetFrameLevel() + 12)
     view.lmConfigPanel:Hide()
     view.lmConfigTitle = Raider.UI.ComponentsAPI.CreateLabel(view.lmConfigPanel, nil, "OVERLAY", "GameFontNormalSmall")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(view.lmConfigPanel, 28) end
     view.lmConfigTitle:SetPoint("TOPLEFT", view.lmConfigPanel, "TOPLEFT", 8, -8)
     view.lmConfigTitle:SetText("Loot Master Config")
     view.lmConfigClose = Raider.UI.ComponentsAPI.CreateWindowButton(view.lmConfigPanel, nil, "close")
@@ -95,6 +96,7 @@ function Loot.CreateSidePanels(page, view)
     view.reyCoinPanel:EnableMouse(true)
     view.reyCoinPanel:Hide()
     page.reyCoinPanel = view.reyCoinPanel
+    if Raider.Artwork then Raider.Artwork.AttachWindow(view.reyCoinPanel, 28) end
     view.reyCoinTitle = Raider.UI.ComponentsAPI.CreateLabel(view.reyCoinPanel, nil, "OVERLAY", "GameFontNormalSmall")
     view.reyCoinTitle:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 8, -8)
     view.reyCoinTitle:SetText("Reycoin list")
@@ -306,6 +308,7 @@ end
 
 function Loot.RegisterResetLootDialog(options)
     Loot.resetLootDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderResetLootDialog", "Reset Loot", "Reset Loot", "reset")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(Loot.resetLootDialog) end
     StaticPopupDialogs["BOOTY_RAIDER_RESET_LOOT"] = {
         text = "Reset all recorded raid loot?", button1 = "Reset loot", button2 = "Cancel",
         OnAccept = function()

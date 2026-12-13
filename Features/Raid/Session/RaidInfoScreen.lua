@@ -12,6 +12,7 @@ function RaidInfo.Create(parent, service)
     frame.title = UI.CreateHeading(frame, "", 3, "gold", "info"); frame.title:SetText("Raid Info")
     frame.close = UI.CreateWindowButton(frame, nil, "close")
     UI.Window.StyleProjectDialog(frame)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(frame) end
     frame:Hide()
     serial = serial + 1
     local scrollName = "BootyRaiderRaidInfoScroll" .. serial

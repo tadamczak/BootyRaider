@@ -36,6 +36,7 @@ local function Dialog(parent,title,width,height)
     frame.title=UI.CreateHeading(frame,title,3,"gold","raids")
     frame.close=UI.CreateWindowButton(frame,nil,"close")
     UI.Window.StyleProjectDialog(frame,"raids")
+    if Raider.Artwork and title ~= "Raid synchronization" then Raider.Artwork.AttachWindow(frame) end
     if UI.WindowStack then UI.WindowStack.SetOwner(frame,parent) end
     frame.close:SetScript("OnClick",function() frame:Hide() end)
     local sizes=Raider.Database.Ensure().raidDialogSizes or {};Raider.Database.Ensure().raidDialogSizes=sizes
@@ -1195,7 +1196,10 @@ function Sync.Create(parent,api)
             LayoutPoint(controller.toggleSync,"TOPLEFT",self,"TOPLEFT",toggleX,progressY)
             barRight=toggleX-6
         end
-        if controller.private then return end
+        if controller.private then
+            if Raider.Artwork then Raider.Artwork.AttachWindow(self, nil, -progressY + controller.retry:GetHeight() + progressGap) end
+            return
+        end
         local showCaption=w>=620 or not controller.toggleSync
         if showCaption then
             local labelWidth=math.max(1,math.ceil(controller.progress:GetStringWidth()))
@@ -1227,6 +1231,7 @@ function Sync.Create(parent,api)
         LayoutPoint(controller.officers,"TOPRIGHT",self,"TOPRIGHT",-14,-tabsTop)
         LayoutWidth(controller.officers,w-navWidth-24)
         LayoutHeight(controller.officers,tabsHeight)
+        if Raider.Artwork then Raider.Artwork.AttachWindow(self, nil, tabsTop + tabsHeight + progressGap) end
         local tableY=tabsTop+tabsHeight+15
         local previous=controller.visiblePageSize
         local sameLayout=previous and controller.pageWidth==w and controller.pageHeight==h

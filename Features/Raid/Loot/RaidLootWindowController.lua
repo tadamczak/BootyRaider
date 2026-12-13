@@ -37,6 +37,7 @@ function Loot.CreateLootMasterController(options)
     UI.RegisterSkinCallback(function() UI.Window.ApplyProjectSurface(window) end)
     window:Hide()
     if UI.WindowStack then UI.WindowStack.Register(window, {owner = options.page}) end
+    if Raider.Artwork then Raider.Artwork.AttachWindow(window, 26) end
     -- This controller owns a separate window; it never changes dashboard chrome or geometry.
     options.dashboard = window
     local controller = { dashboard = window, getSettings = options.getSettings }

@@ -239,26 +239,12 @@ local function HostReady(host)
     end
     return true
 end
-local headerBackgrounds = {
-    default = {
-        path = "Interface\\AddOns\\BootyLib\\Textures\\GraphiteBackground.tga",
-        aspect = 16 / 9, uvRight = 896 / 1024, uvBottom = 504 / 512, cover = true,
-    },
-    battlefieldSky = {
-        path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidHeaderBattlefield.tga", aspect = 8, cover = true,
-    },
-    reliefSky = {
-        path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidHeaderRelief.tga", aspect = 8, cover = true,
-    },
-    black = { color = { 0, 0, 0, 1 }, fade = false },
-    suiteHeader = { path = Raider.UI.ComponentsAPI.ClassicAsset("Surfaces\\header.tga"), aspect = 4 },
-}
 local standaloneHeaderArtwork = {
     path = "Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga", aspect = 6272 / 386, tint = 0.28,
 }
 standaloneHeaderArtwork.resolve = function()
     local value = Raider.Database.GetSetting("raidHeaderBackground")
-    return headerBackgrounds[Raider.RaidHeaderBackgrounds.Resolve(value).value]
+    return Raider.Artwork.Header(value)
 end
 local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,version=Raider.version,apiVersion=1,OnHostReady=HostReady,
     ownsCommands=true,protectedProfileName="BootyRaider Default",compactSettingsHeader=true,

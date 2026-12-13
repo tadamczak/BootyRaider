@@ -4,6 +4,7 @@ local Session = Raider.Modules.RaidSession
 function Session.CreateRecordingPrompt(owner)
     local UI = Raider.UI.ComponentsAPI
     local dialog = UI.Window.CreateProjectConfirmation("BootyRaiderLiveLoad", "Resume recording", "Resume recording", "start")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
     if UI.WindowStack then UI.WindowStack.SetOwner(dialog, owner) end
     dialog:SetWidth(390); dialog.yes:SetWidth(138)
     dialog.no:ClearAllPoints(); dialog.no:SetPoint("RIGHT", dialog.yes, "LEFT", -8, 0)
@@ -27,6 +28,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
         return checkbox
     end
     Raider.UI.ComponentsAPI.Window.StyleProjectDialog(saveDialog)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(saveDialog) end
     saveDialog.idLabel=Raider.UI.ComponentsAPI.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall");saveDialog.idLabel:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-42);saveDialog.idLabel:SetText("Raid ID")
     saveDialog.raidId=Raider.UI.ComponentsAPI.CreateFramedEditBox(saveDialog,nil,190);saveDialog.raidId:SetPoint("LEFT",saveDialog.idLabel,"RIGHT",8,0);saveDialog.raidId:SetMaxLetters(80)
     saveDialog.error=Raider.UI.ComponentsAPI.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall");saveDialog.error:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-68);saveDialog.error:SetWidth(264);saveDialog.error:SetTextColor(1,0.35,0.30);saveDialog.error:Hide()
@@ -58,6 +60,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     saveDialog.save:SetPoint("BOTTOMRIGHT", saveDialog, "BOTTOMRIGHT", -12, 12)
     local pendingSaveRequest, cancelSaveWait
     local overwriteDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderOverwriteRaid", "Replace Saved Raid", "Replace", "save")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(overwriteDialog) end
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(overwriteDialog, saveDialog) end
     saveDialog.overwriteDialog = overwriteDialog
     local function SetWaiting(waiting)
@@ -211,6 +214,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     end)
     controls.addStatistics:Hide()
     local leaveDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderLeaveSessionDialog", "Leave Session", "Leave", "quit")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(leaveDialog) end
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(leaveDialog, options.page) end
     options.page.quitDialog = leaveDialog
     controls.leave:SetScript("OnClick", function()
@@ -245,6 +249,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     closeButton:SetPoint("TOPRIGHT", sessionPrompt, "TOPRIGHT", -10, -10)
     Raider.UI.ComponentsAPI.AttachTooltip(closeButton, "Not now", "Keep the session data and pause tracking until you choose what to do.")
     Raider.UI.ComponentsAPI.Window.StyleProjectDialog(sessionPrompt)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(sessionPrompt) end
     promptTitle:SetHeight(16); promptTitle:SetJustifyV("MIDDLE")
     promptText:ClearAllPoints(); promptText:SetPoint("TOPLEFT", sessionPrompt.projectDivider, "BOTTOMLEFT", 6, -10)
     promptText:SetPoint("TOPRIGHT", sessionPrompt.projectDivider, "BOTTOMRIGHT", -6, -10)
@@ -284,7 +289,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     -- Keep its pooled window while installing the page-specific callbacks.
     local previousRaidReminder = StaticPopupDialogs["BOOTY_RAIDER_START_RAID_REMINDER"]
     StaticPopupDialogs["BOOTY_RAIDER_START_RAID_REMINDER"] = {
-        bootyProjectTitle = "Start Raid", bootyProjectOwner = options.page,
+        bootyProjectDecorate = Raider.Artwork and Raider.Artwork.AttachWindow, bootyProjectTitle = "Start Raid", bootyProjectOwner = options.page,
         bootyProjectFrame = previousRaidReminder and previousRaidReminder.bootyProjectFrame,
         text = "You entered a raid instance without an active Raider raid session.",
         button1 = "No", button2 = "Start New Raid",

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.41 — 2026-12-13
+
+- Add separate backgrounds for dialogs and tool windows, and keep Dark rough at title-bar scale.
+
 ## 2.1.0-dev.40 — 2026-12-13
 
 - Offer the BootySuite Header texture in both background pickers.

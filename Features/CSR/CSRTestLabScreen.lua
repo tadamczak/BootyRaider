@@ -13,6 +13,7 @@ function CSR.CreateTestLab(owner, onChanged, onExit)
     dialog.minimize = UI.CreateWindowButton(dialog, nil, "minimize")
     dialog.minimizeButton = dialog.minimize
     UI.Window.StyleProjectDialog(dialog)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
     dialog.minimize:SetPoint("RIGHT", dialog.close, "LEFT", -4, 0)
     dialog.title:SetPoint("RIGHT", dialog.minimize, "LEFT", -8, 0)
     dialog.host = UI.CreateContainer(nil, dialog)

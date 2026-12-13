@@ -37,6 +37,7 @@ panel:SetScript("OnDragStart", function() this:StartMoving() end)
 panel:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
 UI.Window.ApplyProjectSurface(panel)
 UI.RegisterSkinCallback(function() UI.Window.ApplyProjectSurface(panel) end)
+if Raider.Artwork then Raider.Artwork.AttachWindow(panel, 28) end
 
 local title = UI.CreateHeading(panel, "Master Loot", 3, "gold", "lootmaster")
 panel.title = title
@@ -641,6 +642,7 @@ local function ConfirmGive(roll, name)
     end
     if not giveConfirmation then
         giveConfirmation = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderGiveLoot", "Give Master Loot", "Give loot", "lootmaster", {modal = false})
+        if Raider.Artwork then Raider.Artwork.AttachWindow(giveConfirmation) end
         Raider.UI.ComponentsAPI.RegisterEscapeDialog(giveConfirmation)
         if Stack then Stack.SetOwner(giveConfirmation, panel) end
     end
@@ -679,6 +681,7 @@ restorePicker:SetMovable(true); restorePicker:RegisterForDrag("LeftButton")
 restorePicker:SetScript("OnDragStart", function() this:StartMoving() end)
 restorePicker:SetScript("OnDragStop", function() this:StopMovingOrSizing(); this.userMoved = true end)
 UI.Window.ApplyPanelSurface(restorePicker, 0.98)
+if Raider.Artwork then Raider.Artwork.AttachWindow(restorePicker, 32) end
 local restoreTitle = Raider.UI.ComponentsAPI.CreateLabel(restorePicker, nil, "OVERLAY", "GameFontNormalSmall")
 restoreTitle:SetPoint("TOPLEFT", restorePicker, "TOPLEFT", 12, -12)
 restoreTitle:SetText("Choose a prior roll only if this is the same corpse")
@@ -1278,6 +1281,7 @@ tracker:RegisterForDrag("LeftButton")
 tracker:SetScript("OnDragStart", function() this:StartMoving() end)
 tracker:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
 UI.Window.ApplyPanelSurface(tracker, 0.96)
+if Raider.Artwork then Raider.Artwork.AttachWindow(tracker, 32) end
 local trackerTitle = Raider.UI.ComponentsAPI.CreateLabel(tracker, nil, "OVERLAY", "GameFontNormalSmall")
 trackerTitle:SetPoint("TOPLEFT", tracker, "TOPLEFT", 12, -12); trackerTitle:SetWidth(240); trackerTitle:SetJustifyH("LEFT")
 trackerTitle:SetText("Ongoing rolls"); trackerTitle:SetTextColor(1, 0.82, 0.28)
@@ -1901,6 +1905,7 @@ historyDialog:SetMovable(true); historyDialog:RegisterForDrag("LeftButton")
 historyDialog:SetScript("OnDragStart", function() this:StartMoving() end)
 historyDialog:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
 UI.Window.ApplyPanelSurface(historyDialog, 0.98)
+if Raider.Artwork then Raider.Artwork.AttachWindow(historyDialog, 32) end
 local historyDialogTitle = Raider.UI.ComponentsAPI.CreateLabel(historyDialog, nil, "OVERLAY", "GameFontNormalSmall")
 historyDialogTitle:SetPoint("TOPLEFT", historyDialog, "TOPLEFT", 14, -12)
 historyDialogTitle:SetWidth(355); historyDialogTitle:SetJustifyH("LEFT")

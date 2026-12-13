@@ -28,6 +28,7 @@ function Loot.CreateLootRulesDialog(options)
     frame.divider:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -24); frame.divider:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -24); frame.divider:SetHeight(4)
     UI.RegisterSkinnedSurface(frame.divider, "content", nil, {0,0,0,0}, {0.68,0.54,0.27,1})
     UI.JoinSurfaceEdges(frame.divider, true, false)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(frame, 24, 28) end
     frame.minimize:SetScript("OnClick", function()
         frame.minimized = not frame.minimized
         LayoutHeader(frame.minimized)
@@ -142,6 +143,7 @@ function Loot.CreateHighlyContestedItemsDialog(options)
         return true
     end)
     dialog:SetWidth(560); dialog:SetHeight(400); dialog.save:SetText("Save"); dialog.cancel:SetText("Close")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(dialog, 36, nil, true) end
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(dialog, options.page) end
     dialog.description = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontHighlightSmall")
     dialog.description:SetPoint("TOPLEFT", dialog, "TOPLEFT", 16, -39); dialog.description:SetWidth(528); dialog.description:SetJustifyH("LEFT")

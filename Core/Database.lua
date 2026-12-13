@@ -25,15 +25,15 @@ Raider.RaidBackgrounds = BackgroundChoices({
     {value = "dragon", text = "Dragon"},
     {value = "ragnaros", text = "Ragnaros"},
     {value = "black", text = "Black"},
-    {value = "suiteHeader", text = "BootySuite Header"},
+    {value = "suiteHeader", text = "Dark rough"},
 })
 
 Raider.RaidHeaderBackgrounds = BackgroundChoices({
     {value = "default", text = "Default"},
-    {value = "battlefieldSky", text = "Battlefield Sky"},
-    {value = "reliefSky", text = "Relief Sky"},
     {value = "black", text = "Black"},
-    {value = "suiteHeader", text = "BootySuite Header"},
+    {value = "suiteHeader", text = "Dark rough"},
+    {value = "reliefSky", text = "Relief Sky"},
+    {value = "battlefieldSky", text = "Battlefield Sky"},
 })
 
 -- Retired panel expansion flags have no reader in the current settings UI.
@@ -191,6 +191,8 @@ local function InitializeDefaults(store)
     if store.raidSyncEnabled==nil then store.raidSyncEnabled=true end
     store.raidMainBackground = Raider.RaidBackgrounds.Resolve(store.raidMainBackground).value
     store.raidHeaderBackground = Raider.RaidHeaderBackgrounds.Resolve(store.raidHeaderBackground).value
+    store.raidWindowBackground = Raider.RaidBackgrounds.Resolve(store.raidWindowBackground).value
+    store.raidWindowHeaderBackground = Raider.RaidHeaderBackgrounds.Resolve(store.raidWindowHeaderBackground).value
     FreezeLegacyLootRules(store)
     if Raider.Services and Raider.Services.LootMessages then Raider.Services.LootMessages.EnsureDefaults(BootyRaiderDB) end
     if (tonumber(BootyRaiderDB.groupLayoutVersion) or 0) < 2 then
@@ -379,9 +381,9 @@ function Database.SetSetting(key,value)
         value=policy
     elseif key=="csrApplyCurrentRulesToExisting" and value~=nil and type(value)~="boolean" then
         return nil,"Choose whether current rules apply to existing CSR."
-    elseif key=="raidMainBackground" then
+    elseif key=="raidMainBackground" or key=="raidWindowBackground" then
         value=Raider.RaidBackgrounds.Resolve(value).value
-    elseif key=="raidHeaderBackground" then
+    elseif key=="raidHeaderBackground" or key=="raidWindowHeaderBackground" then
         value=Raider.RaidHeaderBackgrounds.Resolve(value).value
     end
     store[key]=value

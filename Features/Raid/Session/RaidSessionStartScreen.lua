@@ -71,6 +71,7 @@ function Session.CreateStartDialog(options, controls)
         return true
     end)
     UI.Window.StyleProjectDialog(newRaidDialog, "raids")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(newRaidDialog) end
     newRaidDialog:SetWidth(width)
     newRaidDialog:SetHeight(baseHeight)
     local title = newRaidDialog.title

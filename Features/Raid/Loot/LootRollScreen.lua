@@ -6,6 +6,7 @@ Raider.Modules.LootRollDialog = Dialog
 function Dialog.Create(options)
     local UI = Raider.UI.ComponentsAPI
     local frame = UI.Window.CreateProjectConfirmation("BootyRaiderNewRoll", "New Roll", "Start Roll", "dice", {modal=false})
+    if Raider.Artwork then Raider.Artwork.AttachWindow(frame) end
     if UI.WindowStack then
         UI.WindowStack.SetOwner(frame, function()
             local host = Raider.Runtime and Raider.Runtime.host

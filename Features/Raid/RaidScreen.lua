@@ -7,77 +7,17 @@ local UI = Raider.UI.ComponentsAPI
 local Raid = Raider.Modules.RaidManagement
 local Runtime = Raider.Runtime
 local Screen = Raider.Modules.Raid
-local backgroundDirectory = "Interface\\AddOns\\BootyRaider\\Textures\\RaidBackground\\"
-local graphitePath = "Interface\\AddOns\\BootyLib\\Textures\\GraphiteBackground.tga"
-local backgrounds = {
-    default = {path = graphitePath, aspect = 768 / 504, left = 64 / 1024, right = 832 / 1024, bottom = 504 / 512, fade = "graphite"},
-    battlefield = {
-        path = "Interface\\AddOns\\BootyLib\\Textures\\RaidContentBackground.tga",
-        aspect = (16 / 9) / 0.92, right = 1, bottom = 0.92, shade = 0.32, fade = "battlefield",
-    },
-    ragnaros = {path = backgroundDirectory .. "Ragnaros.tga", aspect = 1024 / 410, right = 1, bottom = 410 / 512, fade = true},
-    suiteHeader = {path = UI.ClassicAsset("Surfaces\\header.tga"), aspect = 4, right = 1, bottom = 1, fade = true},
-}
 local activeRaidArtwork = {["Blackwing Lair"] = "dragon", ["Molten Core"] = "ragnaros"}
 
 function Screen.CreateArtwork(page)
-    if not UI.CreateArtworkFade then return end
+    if not UI.CreateBoundArtwork then return end
     local bounds = UI.CreateContainer(nil, page)
-    local background = UI.CreateTexture(page, nil, "BACKGROUND")
-    background:SetAllPoints(bounds)
-
-    local fades, layoutFade = {}
-    local current, lastWidth, lastHeight
-    local left, right, bottom
-    local function UpdateCrop()
-        if not current or not bounds:IsVisible() then return end
-        local width, height = UI.GetFrameSpan(bounds)
-        if not width or not height or width <= 0 or height <= 0 then return end
-        if width == lastWidth and height == lastHeight then return end
-        if current ~= "black" then
-            UI.SetAspectCoverTexCoord(background, width, height, left, right, 0, bottom)
-        end
-        if layoutFade then layoutFade(width, height) end
-        lastWidth, lastHeight = width, height
-    end
-    -- Let the native anchors follow the window between the throttled Raid layouts.
-    bounds:SetScript("OnSizeChanged", UpdateCrop)
+    local setArtwork = UI.CreateBoundArtwork(page, bounds)
     local topOwner, topInset = page, 0
-    bounds:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
-    bounds:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
+    bounds:SetAllPoints(page)
     return function(selected, owner, inset)
         if not page:IsVisible() then return end
-        selected = selected or Raider.RaidBackgrounds.Resolve(BootyRaiderDB.raidMainBackground).value
-        if selected ~= current then
-            if layoutFade then layoutFade(0, 0) end
-            current = selected
-            layoutFade = nil
-            if current == "black" then
-                UI.SetTextureFill(background, 0, 0, 0, 1)
-                background:SetVertexColor(1, 1, 1, 1)
-            else
-                local style = backgrounds[current]
-                local path, shade
-                local edges
-                if style then
-                    path, shade = style.path, style.shade or 1
-                    left, right, bottom = style.left or 0, style.right, style.bottom
-                    background.bootyImageAspect = style.aspect
-                    edges = style.fade
-                else
-                    path = backgroundDirectory .. string.upper(string.sub(current, 1, 1)) .. string.sub(current, 2) .. ".tga"
-                    shade = 1
-                    left, right, bottom = 0, 896 / 1024, 504 / 512
-                    background.bootyImageAspect = 16 / 9
-                    edges = true
-                end
-                fades[edges] = fades[edges] or UI.CreateArtworkFade(page, background, edges)
-                layoutFade = fades[edges]
-                UI.SetTextureSource(background, path, left, right, 0, bottom)
-                background:SetVertexColor(shade, shade, shade, 1)
-            end
-            lastWidth, lastHeight = nil, nil
-        end
+        selected = selected or Raider.Database.GetSetting("raidMainBackground")
         owner, inset = owner or page, inset or 0
         if owner ~= topOwner or inset ~= topInset then
             bounds:ClearAllPoints()
@@ -85,7 +25,7 @@ function Screen.CreateArtwork(page)
             bounds:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
             topOwner, topInset = owner, inset
         end
-        UpdateCrop()
+        setArtwork(Raider.Artwork.Main(selected))
     end
 end
 

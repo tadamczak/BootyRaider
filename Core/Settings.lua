@@ -288,6 +288,10 @@ function Settings.Get()
             "Choose the background for Raid, Raid Stats and CSR. Active Blackwing Lair and Molten Core sessions use Dragon and Ragnaros.")
         BackgroundField("raidHeaderBackground", "Header background", Raider.RaidHeaderBackgrounds,
             "Choose the background behind the title and tabs in the standalone BootyRaider window.")
+        BackgroundField("raidWindowBackground", "Window background", Raider.RaidBackgrounds,
+            "Choose the background for BootyRaider dialogs and tool windows.")
+        BackgroundField("raidWindowHeaderBackground", "Window header background", Raider.RaidHeaderBackgrounds,
+            "Choose the background behind the titles of BootyRaider dialogs and tool windows.")
         SectionHeaderField("raidHideSectionHeader",{"Addon UI","Raid","General"})
         Field("raidClassColors","Use class colors","checkbox",{"Addon UI","Raid","General"})
         SectionHeaderField("raidStatsHideSectionHeader",{"Addon UI","Raid Stats","General"})

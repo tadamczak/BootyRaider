@@ -102,6 +102,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
         end,
     })
     controller.title = Raider.UI.ComponentsAPI.CreateHeading(page, "", 1, "gold", "raid_stats"); controller.title:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -10); controller.title:SetText("Raid Statistics")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(controller.itemDialog, 38, nil, true) end
     local raidNames = Raider.Services.RaidStatistics.GetRaidNames(); local raidNameIndex
     for raidNameIndex = 1, table.getn(raidNames) do controller.selectedRaids[raidNames[raidNameIndex]] = true end
     controller.filterPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, page); controller.filterPanel:SetPoint("TOPLEFT", page, "TOPLEFT", 2, -40); controller.filterPanel:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, -40); controller.filterPanel:SetHeight(66)
@@ -347,6 +348,8 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
         controller.editDialog:SetRaidType(controller.editingEntry.raidName);controller.editDialog.message:SetText("Save changes to this raid, its attendance, Soft Reserves and loot rules?");LayoutEditDialog();controller.editDialog:Show()
     end)
     UI.Window.StyleProjectDialog(controller.removeDialog); UI.Window.StyleProjectDialog(controller.editDialog)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(controller.removeDialog) end
+    if Raider.Artwork then Raider.Artwork.AttachWindow(controller.editDialog) end
     controller.playerHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "Player", 264, -150, 120, nil, false)
     controller.attendanceHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "Attendance", 386, -150, 66, nil, false)
     controller.srHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "SR", 454, -150, 50, nil, false)
