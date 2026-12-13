@@ -197,10 +197,10 @@ local function LootMasterFields()
     rarity.set=function(value) Raider.Database.SetSetting("lmAutoLootRarities",loot.SelectionMask(value,rarityNames)) end
     -- Retain the old per-bit profile keys without displaying separate checkboxes.
     for index,name in ipairs(rarityNames) do
-        MaskCheckbox("lmAutoLootRarities",name,path,2^(index-1));fields[table.getn(fields)].profileOnly=true
+        MaskCheckbox("lmAutoLootRarities",name,path,math.floor(2^(index-1)));fields[table.getn(fields)].profileOnly=true
     end
     for index,name in ipairs(loot.PresetNames) do
-        MaskCheckbox("lmAutoLootPresets",name,path,2^(index-1),true);fields[table.getn(fields)].profileOnly=true
+        MaskCheckbox("lmAutoLootPresets",name,path,math.floor(2^(index-1)),true);fields[table.getn(fields)].profileOnly=true
     end
     -- Full masks also preserve custom preset slots; legacy profiles still use the bit fields.
     for _,key in ipairs({"lmAutoLootPresets","lmAutoLootInclusionPresets"}) do Field(key,key,"text",path).profileOnly=true end

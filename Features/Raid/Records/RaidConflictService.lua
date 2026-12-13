@@ -971,13 +971,19 @@ local ImmediateMissingContext=C.MissingContext
 function C.MissingContext(state,raid,operation)
     local own=deferred[state]
     if not own or not raid or not raid.stateBootstrap then return ImmediateMissingContext(state,raid,operation) end
-    local ending=false
+    local ending,concurrent=false,false
     local changes={}
     for _,change in ipairs(operation.changes or {}) do
         changes[change.key]=change
         if change.key=="raid:lifecycle" and (change.deleted or change.value~="active") or string.find(change.key,"^raid:session%-deleted:") then ending=true end
+        local heads=raid.heads and raid.heads[change.key]
+        local head=heads and next(heads)
+        if head and (head~=change.base or next(heads,head)) then concurrent=true end
     end
     if LiveRaid(state,raid) and not ending then return {} end
+    -- A current linear change needs no ancestry walk. Active-session
+    -- deletion still checks all forked fields before preserving history.
+    if not concurrent and (not ending or multiCounts[raid]==0) then return {} end
     local version=tostring(raid.stateRevision or 0)..":"..tostring(state.bootstrapAnchorRevision or 0)..":"..table.getn(raid.operationIds or {})
     local known=own.contexts[operation.id]
     if known and known.version==version then return known.done and known.value or {pendingReconcile=true} end

@@ -240,7 +240,11 @@ local function HostReady(host)
     local ready,reason=Runtime.Initialize(host)
     if ready==false then return ready,reason end
     if not Runtime.defaultProfileCaptured then
-        BootyLib.Core.SettingsProfiles.Create({Raider.descriptor},{id="raider",scoped=true})
+        local profiles=BootyLib.Core.SettingsProfiles.Create({Raider.descriptor},{id="raider",scoped=true})
+        if Raider.Database.freshSettings then
+            local loaded,failure=profiles.Load(Raider.DefaultProfile.name)
+            if not loaded then return false,failure end
+        end
         Runtime.defaultProfileCaptured=true
     end
     if not Runtime.loginGreetingShown then
@@ -257,7 +261,8 @@ standaloneHeaderArtwork.resolve = function()
     return Raider.Artwork.Header(value)
 end
 local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,version=Raider.version,apiVersion=1,OnHostReady=HostReady,
-    ownsCommands=true,protectedProfileName="BootyRaider Default",compactSettingsHeader=true,settingsTitle="Settings",
+    ownsCommands=true,protectedProfileName="BootyRaider Default",shippedDefaultProfile=Raider.DefaultProfile,
+    compactSettingsHeader=true,settingsTitle="Settings",
     GetSettingsArtwork=Raider.Artwork.Settings,
     Initialize=Runtime.Initialize,Start=Runtime.Initialize,Stop=Runtime.Stop,IsBusy=Runtime.IsBusy,GetSettings=Raider.Settings.Get,
     OnActivationFailed=Runtime.OnActivationFailed,

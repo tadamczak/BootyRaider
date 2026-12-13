@@ -178,7 +178,12 @@ local function FreezeLegacyLootRules(store)
     store.raidLootRulesVersion = 1
 end
 
+local checkedInitialStore=false
 local function InitializeDefaults(store)
+    if not checkedInitialStore then
+        Database.freshSettings=next(store)==nil
+        checkedInitialStore=true
+    end
     BootyRaiderDB = store
     for key in pairs(retiredSettings) do store[key] = nil end
     if store.raidJournalDataVersion ~= 1 then
@@ -549,11 +554,16 @@ function Database.HasSoftReserveSnapshot(snapshotId)
     return false
 end
 
-function Database.DeleteSoftReserveSnapshot(snapshotId)
+function Database.DeleteSoftReserveSnapshot(snapshotId, expected)
     Database.Ensure()
     local history = BootyRaiderDB.softReserveHistory
-    if not snapshotId or not history or type(history.order) ~= "table" or type(history.raids) ~= "table" or not history.raids[snapshotId] then return false end
-    local ok, reason = CommitAudit(history.raids[snapshotId], "raid.snapshot.delete", {{key="saved:snapshot",deleted=true}}, {subject=snapshotId})
+    local snapshot=snapshotId and history and type(history.raids)=="table" and history.raids[snapshotId]
+    if not snapshot or type(history.order)~="table" then return false,"This saved raid no longer exists." end
+    if expected and (snapshot.syncRaidId~=expected.syncRaidId or snapshot.savedAt~=expected.savedAt or snapshot.modifiedAt~=expected.modifiedAt) then
+        return false,"This saved raid changed. Select it again before deleting it."
+    end
+    local ok, reason = CommitAudit(snapshot, "raid.snapshot.delete", {{key="saved:snapshot",deleted=true}}, {subject=snapshotId})
+    if not ok and reason=="reconciliation-pending" then return false,reason,snapshot.syncRaidId end
     if not ok then return false, reason end
     history.raids[snapshotId] = nil
     local index

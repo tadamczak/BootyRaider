@@ -811,7 +811,7 @@ function Replica.Create(options)
     end
     function api.GetDeleteSessionToken(id) return RevisionToken(Canonical(id)) end
     function api.DeleteSession(id,expected)
-        local allowed,reason=Authorized();if not allowed then return false,reason or "Current guild officer authority is required." end
+        if not Authorized() then return false,"Only guild officers and the guild master can delete an active raid." end
         id=Canonical(id)
         if not Raid(id) then return false,"Raid session not found." end
         if api.IsSessionDeleted(id) then return false,"This active session was already deleted." end
@@ -825,8 +825,9 @@ function Replica.Create(options)
         -- mixing their saved copies or allowing later live edits to resurrect it.
         local changes={{key="raid:session-deleted:"..J.NewRecordId(db),value=archive}}
         local valid,failure=Operations.ValidateOperation({raidId=id,changes=changes});if not valid then return false,failure end
-        local ok,operation=Commit(id,"raid.session.delete",changes,
+        local ok,operation=Operations.CommitPreparedLocal(db,api,id,"raid.session.delete",changes,
             {subject=(Record(id,"raid:metadata") or {}).id or id})
+        if not ok and operation=="reconciliation-pending" then return false,operation,id end
         if not ok then return false,operation end
         api.Flush(1,id)
         return true

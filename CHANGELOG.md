@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.55 — 2026-12-14
+
+- Ship matching Default and protected BootyRaider Default profiles.
+- Delete ordinary saved raids immediately while local history is being prepared.
+- Keep active-session deletion available during a roster refresh for current officers.
+
 ## 2.1.0-dev.54 — 2026-12-14
 
 - Fit the raid comparison table to the window and center its pagination.

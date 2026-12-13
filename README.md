@@ -65,6 +65,8 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 **Settings → Commands info** lists the command syntax and the `/bootyraider`
 alias. **Profile → Import** applies a profile export as unsaved changes.
 **Enable data synchronization** is on by default. A saved profile can opt out.
+A clean installation starts on **Default**, with an identical protected
+**BootyRaider Default** profile available to restore the shipped settings.
 **Profile → Reset All Settings** restores the current profile context's
 preferences to their defaults.
 
@@ -89,6 +91,7 @@ preferences to their defaults.
 - Removing a reopened, previously ended session keeps its saved raid **Ended**.
 - After deleting the session and its snapshot, you can reuse the Raid ID. If Raid Stats still holds the old ID, save under another ID or remove the old statistics in Raid Stats first.
 - Saved raids show the newest saves first; removed sessions stay out of the Sync list.
+- Use the trash action in **Active Raids** to remove a live session and in **Saved Raids** to delete its saved snapshot. Raid Stats has its own removal action.
 - Uncheck **Raid sync** for a private raid; previously shared copies remain.
 - In the Sync window, **Start Sync** enables syncing for the character. A private raid has its own **Enable Sync for this raid** action once character sync is on.
 - **Sync** shows the phase and the raid being transferred. The percentage covers the measured raid queue or one whole snapshot and stays visible between snapshot pages. Incompatible addons are reported next to the affected officer.

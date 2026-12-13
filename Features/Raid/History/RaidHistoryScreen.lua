@@ -51,6 +51,50 @@ local function AttachSyncTooltip(button)
             or "Start synchronization with authorized officers."
     end)
 end
+local function ConfirmRaidDeletion(controls,page,active,message,remove,onRemoved)
+    local key=active and "deleteActiveDialog" or "deleteSnapshotDialog"
+    local dialog=controls[key]
+    if not dialog then
+        dialog=UI.Window.CreateProjectConfirmation(active and "BootyRaiderDeleteActiveSession" or "BootyRaiderDeleteSavedSnapshot",
+            active and "Delete active session" or "Delete saved raid","Delete","trash")
+        if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
+        dialog:SetWidth(390);controls[key]=dialog
+        local onHide=dialog:GetScript("OnHide")
+        dialog:SetScript("OnHide",function()
+            if onHide then onHide() end
+            if dialog.cancelWait then dialog.cancelWait();dialog.cancelWait=nil end
+        end)
+    end
+    if UI.WindowStack then UI.WindowStack.SetOwner(dialog,page) end
+    local function Delete()
+        if not page:IsVisible() then return end
+        local ok,reason,raidId=remove()
+        if ok then dialog:Hide();onRemoved();return end
+        if reason=="reconciliation-pending" then
+            local replica=Raider.Runtime.replica
+            if raidId and replica and replica.AfterReconciliation then
+                dialog.cancelWait=replica.AfterReconciliation(raidId,function()
+                    dialog.cancelWait=nil
+                    if dialog:IsVisible() then Delete() end
+                end)
+                if dialog.cancelWait then
+                    dialog:Open("Finishing local raid history before deleting this raid.")
+                    UI.SetButtonEnabled(dialog.yes,false)
+                    return
+                end
+            end
+            reason="Raid history is still being prepared. Try deleting it again shortly."
+        elseif reason=="conflict-requires-resolution" then
+            reason="Resolve this raid's synchronization conflict before deleting it."
+        end
+        dialog.no:SetText("Close")
+        dialog:Open(reason or "This raid could not be deleted.")
+        UI.SetButtonEnabled(dialog.yes,false)
+    end
+    dialog:Hide()
+    dialog.no:SetText("Cancel");UI.SetButtonEnabled(dialog.yes,true)
+    dialog:Open(message,Delete)
+end
 local function FitColumns(page,controls,headers,values,available,actionWidth,flexibleColumn)
     if not controls.columnMeasure then
         local measure=UI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall")
@@ -204,20 +248,11 @@ local function ActiveSessions(page,controls,width,y,bottomY)
             UI.AttachTooltip(row.delete,"Delete active session","Remove this active session for synchronizing officers. Saved snapshots are preserved.")
             row.delete:SetScript("OnClick",function()
                 local api=Raider.Runtime.replica;local id=row.raidId
-                if not id or not Raider.Services.RankPolicy.CanManageHistory() then return end
+                if not id or not Raider.Services.RankPolicy.CanDeleteActiveRaid() then return end
                 local token=api.GetDeleteSessionToken(id)
-                if not controls.deleteActiveDialog then
-                    controls.deleteActiveDialog=UI.Window.CreateProjectConfirmation("BootyRaiderDeleteActiveSession","Delete active session","Delete","trash")
-                    if Raider.Artwork then Raider.Artwork.AttachWindow(controls.deleteActiveDialog) end
-                    controls.deleteActiveDialog:SetWidth(390)
-                end
-                local dialog=controls.deleteActiveDialog
-                if UI.WindowStack then UI.WindowStack.SetOwner(dialog,page) end
-                dialog:Open("Delete '"..tostring(row.name:GetText()).."' for all synchronizing officers? Unsaved session changes will be discarded. Saved snapshots will stay.",function()
-                    local ok,reason=api.DeleteSession(id,token)
-                    if not ok then Raider.Runtime.Print(reason) end
-                    Raider.Runtime.RefreshViews()
-                end)
+                ConfirmRaidDeletion(controls,page,true,"Delete '"..tostring(row.name:GetText())..
+                    "' for all synchronizing officers? Unsaved session changes will be discarded. Saved snapshots will stay.",
+                    function() return api.DeleteSession(id,token) end,Raider.Runtime.RefreshViews)
             end)
             UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false)
             AttachRowHover(row,{row.join,row.sync,row.delete})
@@ -264,7 +299,7 @@ local function ActiveSessions(page,controls,width,y,bottomY)
                 row.join:ClearAllPoints();row.join:SetPoint("LEFT",row,"RIGHT",rowInset-actionWidth,0)
                 row.sync:ClearAllPoints();row.sync:SetPoint("LEFT",row.join,"RIGHT",2,0);SyncButtonState(row.sync,api.IsRaidSyncEnabled(entry.id))
                 row.delete:ClearAllPoints();row.delete:SetPoint("LEFT",row.sync,"RIGHT",2,0)
-                UI.SetButtonEnabled(row.delete,Raider.Services.RankPolicy.CanManageHistory())
+                UI.SetButtonEnabled(row.delete,Raider.Services.RankPolicy.CanDeleteActiveRaid())
                 UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false);UI.SetAlternatingRowColor(row,nil,index)
                 UpdateRowFade(row,contentWidth-rowWidth)
                 row:SetHeight(rowHeight);row:Show();rowY=rowY-rowHeight-2
@@ -309,8 +344,14 @@ local function HideSavedRaids(controls)
     end
 end
 
+function Session.CloseRaidDeletion(controls)
+    if not controls then return end
+    if controls.deleteActiveDialog then controls.deleteActiveDialog:Hide() end
+    if controls.deleteSnapshotDialog then controls.deleteSnapshotDialog:Hide() end
+end
 function Session.HideRaidHistoryControls(controls)
     controls.raidListTab=nil
+    Session.CloseRaidDeletion(controls)
     HideActiveSessions(controls)
     HideSavedRaids(controls)
     for _,key in ipairs({"syncStatus","historyToolbar","activeRaids","savedRaids","testRaid","raidSync"}) do
@@ -568,20 +609,6 @@ function Session.AttachHistoryActions(options, controls, resetIssueAttention)
             options.refresh()
         end, options.showSavedPopup)
     options.page.editRaidDialog = editRaidDialog
-    local pendingDeleteRaidId = nil
-    StaticPopupDialogs["BOOTY_RAIDER_DELETE_RAID_SNAPSHOT"] = {
-        bootyProjectDecorate = Raider.Artwork and Raider.Artwork.AttachWindow, bootyProjectTitle = "Delete Raid", bootyProjectOwner = options.page,
-        text = "Delete this saved raid snapshot?", button1 = "Delete", button2 = "Cancel",
-        OnAccept = function()
-            if pendingDeleteRaidId and options.deleteRaidSnapshot(pendingDeleteRaidId) then
-                if options.page.selectedRaidHistoryId == pendingDeleteRaidId then options.page.selectedRaidHistoryId = nil end
-                Session.ShowRaidHistoryControls(options.page, controls, options.isInRaid())
-            end
-            pendingDeleteRaidId = nil
-        end,
-        OnCancel = function() pendingDeleteRaidId = nil end,
-        timeout = 0, whileDead = 1, hideOnEscape = 1,
-    }
     local historyIndex
     for historyIndex = 1, 10 do
         controls.historyButtons[historyIndex]:SetScript("OnClick", function()
@@ -594,8 +621,14 @@ function Session.AttachHistoryActions(options, controls, resetIssueAttention)
         controls.historyDeleteButtons[historyIndex]:SetScript("OnClick", function()
             local snapshot = options.page.raidHistorySnapshots and options.page.raidHistorySnapshots[this.historyIndex]
             if not snapshot then return end
-            pendingDeleteRaidId = snapshot.id
-            Raider.UI.ComponentsAPI.ShowOpaquePopup("BOOTY_RAIDER_DELETE_RAID_SNAPSHOT")
+            local id=snapshot.id
+            local expected={syncRaidId=snapshot.syncRaidId,savedAt=snapshot.savedAt,modifiedAt=snapshot.modifiedAt}
+            ConfirmRaidDeletion(controls,options.page,false,"Delete saved raid '"..tostring(id).."'?",
+                function() return options.deleteRaidSnapshot(id,expected) end,
+                function()
+                    if options.page.selectedRaidHistoryId==id then options.page.selectedRaidHistoryId=nil end
+                    Session.ShowRaidHistoryControls(options.page,controls,options.isInRaid())
+                end)
         end)
         controls.historyEditButtons[historyIndex]:SetScript("OnClick", function()
             if not Raider.Services.RankPolicy.CanManageHistory() then return end
