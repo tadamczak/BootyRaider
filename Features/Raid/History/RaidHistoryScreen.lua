@@ -30,7 +30,12 @@ local function SyncButtonState(button,enabled)
     button.bootySyncEnabled=enabled and true or false
     local key=enabled and "refresh" or "disable"
     UI.SetTextureSource(button.icon, UI.ClassicAsset("Icons\\"..key..".tga"))
-    UI.AttachTooltip(button,enabled and "Raid sync: on" or "Raid sync: off",enabled and "Stop synchronization on this character. Previously shared copies remain with other officers." or "Start synchronization with authorized officers.")
+end
+local function AttachSyncTooltip(button)
+    UI.AttachTooltip(button,function() return button.bootySyncEnabled and "Raid sync: on" or "Raid sync: off" end,function()
+        return button.bootySyncEnabled and "Stop synchronization on this character. Previously shared copies remain with other officers."
+            or "Start synchronization with authorized officers."
+    end)
 end
 local function FitColumns(page,controls,headers,values,available,actionWidth,flexibleColumn)
     if not controls.columnMeasure then
@@ -85,13 +90,54 @@ local function CreateRowFade(owner,anchor)
     return fade
 end
 
+local function PaintRowContinuation(row)
+    if not row.memberBackground then return end
+    local red,green,blue=unpack(row.memberBackground)
+    local hover=row.raidHoverAlpha
+    if hover then
+        red,green,blue=red+(1-red)*hover,green+(1-green)*hover,blue+(1-blue)*hover
+    end
+    if row.actionBackground then row.actionBackground:SetTexture(red,green,blue,1) end
+    if row.backgroundFade:IsShown() then
+        row.backgroundFade:SetGradientAlpha("HORIZONTAL",red,green,blue,1,red,green,blue,0)
+    end
+end
+
 local function UpdateRowFade(row,width)
     local fade=row.backgroundFade
-    if width<=0 then fade:Hide();return end
-    local red,green,blue=unpack(row.memberBackground)
-    fade:SetWidth(math.min(64,width))
-    fade:SetGradientAlpha("HORIZONTAL",red,green,blue,1,red,green,blue,0)
-    fade:Show()
+    if width>0 then fade:SetWidth(math.min(64,width));fade:Show()
+    else fade:Hide() end
+    PaintRowContinuation(row)
+end
+
+local function SetRowHoverTarget(row,target)
+    local previous=row.raidHoverTarget
+    if previous==target then return end
+    row.raidHoverTarget=target
+    if previous and target then return end
+    if target then
+        row.raidHoverAlpha=UI.SelectableTableRowEnter(row)
+    else
+        row.raidHoverAlpha=nil
+        UI.SelectableTableRowLeave(row)
+    end
+    PaintRowContinuation(row)
+end
+
+local function AttachRowHover(row,actions)
+    local function Leave(target)
+        -- A late leave from the old control must not clear the new hover.
+        if target==row.raidHoverTarget then SetRowHoverTarget(row,nil) end
+    end
+    row:SetScript("OnEnter",function() SetRowHoverTarget(row,row) end)
+    row:SetScript("OnLeave",function() Leave(row) end)
+    row:SetScript("OnHide",function() SetRowHoverTarget(row,nil) end)
+    for _,button in pairs(actions) do
+        local enter,leave,hide=button:GetScript("OnEnter"),button:GetScript("OnLeave"),button:GetScript("OnHide")
+        button:SetScript("OnEnter",function() if enter then enter() end;SetRowHoverTarget(row,this) end)
+        button:SetScript("OnLeave",function() if leave then leave() end;Leave(this) end)
+        button:SetScript("OnHide",function() if hide then hide() end;Leave(this) end)
+    end
 end
 
 local function ActiveSessions(page,controls,width,y,bottomY)
@@ -122,7 +168,7 @@ local function ActiveSessions(page,controls,width,y,bottomY)
                 Raider.Runtime.RefreshViews()
             end)
             row.sync=UI.CreateGoldToolbarButton(row,"refresh");row.sync:SetWidth(24);row.sync:SetHeight(24)
-            UI.AttachTooltip(row.sync,"Raid sync","Toggle synchronization on this character. Stopping does not remove copies already shared with other officers.")
+            AttachSyncTooltip(row.sync)
             row.sync:SetScript("OnClick",function() Session.ToggleRaidSync(row.raidId) end)
             row.delete=UI.CreateGoldToolbarButton(row,"trash");row.delete:SetWidth(24);row.delete:SetHeight(24)
             UI.AttachTooltip(row.delete,"Delete active session","Remove this active session for synchronizing officers. Saved snapshots are preserved.")
@@ -142,6 +188,8 @@ local function ActiveSessions(page,controls,width,y,bottomY)
                     Raider.Runtime.RefreshViews()
                 end)
             end)
+            UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false)
+            AttachRowHover(row,{row.join,row.sync,row.delete})
             controls.activeRows[index]=row
         end
         controls.activeEmpty=UI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall");controls.activeEmpty:SetText("No active raid sessions")
@@ -207,7 +255,7 @@ local function ActiveSessions(page,controls,width,y,bottomY)
                 visibleCount=index
             end
         end
-        if not row.raidId then row:Hide() end
+        if not row.raidId then SetRowHoverTarget(row,nil);row:Hide() end
     end
     controls.activeVisibleCount=visibleCount
     local canGoBack=controls.activeOffset>0
@@ -222,12 +270,15 @@ end
 local function HideActiveSessions(controls)
     if controls.deleteActiveDialog then controls.deleteActiveDialog:Hide() end
     for _,key in ipairs({"activeTitle","activeEmpty","activePrevious","activeNext"}) do if controls[key] then controls[key]:Hide() end end
-    for _,row in ipairs(controls.activeRows or {}) do row:Hide() end
+    for _,row in ipairs(controls.activeRows or {}) do SetRowHoverTarget(row,nil);row:Hide() end
     for _,label in ipairs(controls.activeHeaders or {}) do label:Hide() end
 end
 
 local function HideSavedRaids(controls)
-    for _,button in ipairs(controls.historyButtons or {}) do if button.sync then button.sync:Hide() end end
+    for _,button in ipairs(controls.historyButtons or {}) do
+        SetRowHoverTarget(button,nil)
+        if button.sync then button.sync:Hide() end
+    end
     controls.historyScroll:Hide()
     UI.SetScrollBarVisible(getglobal("BootyRaiderRaidHistoryScrollScrollBar"),false)
     controls.loadRaid:Hide(); controls.historyTitle:Hide(); controls.historyEmpty:Hide()
@@ -298,7 +349,7 @@ local function MeasureHistory(width, controls)
             if not button.storage then button.storage=UI.CreateLabel(button,nil,"OVERLAY","GameFontHighlightSmall");button.author=UI.CreateLabel(button,nil,"OVERLAY","GameFontHighlightSmall");button.status=UI.CreateLabel(button,nil,"OVERLAY","GameFontHighlightSmall") end
             if not button.sync then
                 button.sync=UI.CreateGoldToolbarButton(controls.historyCanvas,"refresh");button.sync:SetWidth(24);button.sync:SetHeight(24)
-                UI.AttachTooltip(button.sync,"Raid sync","Toggle synchronization on this character. Stopping does not remove previously shared copies.")
+                AttachSyncTooltip(button.sync)
                 button.sync:SetScript("OnClick",function() Session.ToggleRaidSync(button.syncRaidId) end)
             end
             button.syncRaidId=snapshot.syncRaidId
@@ -322,6 +373,7 @@ local function MeasureHistory(width, controls)
             Raider.UI.ComponentsAPI.StyleSelectableTableRow(button, math.mod(index, 2) == 0, page.selectedRaidHistoryId == snapshot.id)
             if not button.bootySnapshotTooltip then
                 button.bootySnapshotTooltip=true
+                AttachRowHover(button,{load,edit,log,button.sync,deleteButton})
                 UI.AttachTooltip(button,function() return button.status:GetText() end,function()
                     if button.status:GetText()=="Session removed" then
                         return "The active session was removed. Open this snapshot to recover the saved roster in a new session."
@@ -330,9 +382,7 @@ local function MeasureHistory(width, controls)
                 end)
             end
             Raider.UI.ComponentsAPI.SetAlternatingRowColor(button, nil, index)
-            local red,green,blue=unpack(button.memberBackground)
             button.actionBackground:SetWidth(actionWidth)
-            button.actionBackground:SetTexture(red,green,blue,1)
             button.actionBackground:Show()
             UpdateRowFade(button,width-dataWidth-actionWidth)
             load:SetWidth(24); load:SetHeight(24); deleteButton:SetWidth(24); deleteButton:SetHeight(24)
@@ -350,6 +400,7 @@ local function MeasureHistory(width, controls)
             deleteButton:ClearAllPoints(); deleteButton:SetPoint("LEFT", button.sync, "RIGHT", 2, 0); deleteButton:Show()
             y = y - height - 2
         else
+            SetRowHoverTarget(button,nil)
             if button.actionBackground then button.actionBackground:Hide();button.backgroundFade:Hide() end
             if button.sync then button.sync:Hide() end;button.number:Hide(); button:Hide(); load:Hide(); deleteButton:Hide(); if edit then edit:Hide() end; if log then log:Hide() end
         end

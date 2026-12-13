@@ -285,7 +285,7 @@ function Settings.Get()
         Field("raidSyncEnabled","Synchronize raids and CSR with other officers","checkbox",{"General"},nil,nil,nil,nil,
             "Share raid changes with authorized guild officers. Only saved, ended raids appear in Raid Stats and contribute to CSR.")
         BackgroundField("raidMainBackground", "Main background", Raider.RaidBackgrounds,
-            "Choose the background behind the main Raid page. Default uses a plain graphite texture.")
+            "Choose the background for Raid, Raid Stats and CSR. Active Blackwing Lair and Molten Core sessions use Dragon and Ragnaros.")
         BackgroundField("raidHeaderBackground", "Header background", Raider.RaidHeaderBackgrounds,
             "Choose the background behind the title and tabs in the standalone BootyRaider window.")
         SectionHeaderField("raidHideSectionHeader",{"Addon UI","Raid","General"})

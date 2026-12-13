@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.36 — 2026-12-13
+
+- Extend raid list hover through the matching right-hand fade.
+- Share the selected main background with Raid Stats and CSR and use Dragon for active Blackwing Lair and Ragnaros for active Molten Core.
+- Match both sky presets' framing, bring out Battlefield Sky's colors, and balance the graphite side fades.
+
 ## 2.1.0-dev.35 — 2026-12-13
 
 - Choose Default, Battlefield Sky, Relief Sky or Black for the standalone header.

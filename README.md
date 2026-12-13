@@ -11,7 +11,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Raid sessions, attendance and loot history, including players who leave early.
 - Open **Active Raids** or **Saved Raids** next to **New Raid** to choose which sessions to see.
 - Find **Sync status** at the bottom left of the raid lists. Open synchronization details with **Sync** on the toolbar.
-- Choose **Main background** in **Settings → General**. In BootySuite, open **Settings → BootyRaider → General**. The gallery includes plain graphite **Default**, **Sons of Mukla 02, 03 and 06**, **Battlefield**, **Dragon**, **Ragnaros** and **Black**.
+- Choose **Main background** for **Raid**, **Raid Stats** and **CSR** in **Settings → General**. In BootySuite, open **Settings → BootyRaider → General**. The gallery includes plain graphite **Default**, **Sons of Mukla 02, 03 and 06**, **Battlefield**, **Dragon**, **Ragnaros** and **Black**. Active Blackwing Lair sessions use **Dragon**, and active Molten Core sessions use **Ragnaros**.
 - Set **Header background** in the same section for the standalone BootyRaider title and tabs. Choose **Default** for plain graphite, **Battlefield Sky** for the original clouds, **Relief Sky** or **Black**.
 - The raid action bar includes **Loot Master Mode**, **New Roll**, **Reycoin List**, **Raid Config**, **Share SR**, and **Share Rules**.
 - **Loot Master Mode** takes over from the Raid window until you close it. Minimize it to keep its header at its current position.
@@ -39,7 +39,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 ## Installation
 
-- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.26 or later and **BootyRaider** in `Interface/AddOns`.
+- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.27 or later and **BootyRaider** in `Interface/AddOns`.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use compatible BootyRaider builds. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.

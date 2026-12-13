@@ -46,6 +46,7 @@ end
 function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidStatistics, options, createTestLab)
     options = options or {}
     local page = UI.CreateResponsiveCanvas(host, "BootyRaiderCSRPage")
+    local updateArtwork = options.createArtwork and options.createArtwork(page)
     local controller = { page = page, rows = {}, detailRows = {}, detailLines = {}, viewButtons = {},
         summary = { players = {} }, selectedRaids = {}, expanded = {}, sortStates = {},
         nodes = {}, pairs = {}, groups = {}, layoutRows = {}, groupMode = "default", showArchived = true,
@@ -437,7 +438,16 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         self.bodyHeight, self.bodyWidth = math.max(48, height - self.bodyTop - 8), available
         return self.bodyTop + self.bodyHeight + 8
     end
-    function controller:Layout() UI.LayoutResponsiveCanvas(page, LayoutContent, self); self:SyncFilterDivider() end
+    local function RefreshBackground()
+        if updateArtwork and controller.filterBottom then
+            updateArtwork(nil, nil, controller.filterBottom + 4)
+        end
+    end
+    function controller:Layout()
+        UI.LayoutResponsiveCanvas(page, LayoutContent, self)
+        self:SyncFilterDivider()
+        RefreshBackground()
+    end
     local previousPageScroll = page.layoutViewport:GetScript("OnVerticalScroll")
     page.layoutViewport:SetScript("OnVerticalScroll", function()
         if previousPageScroll then previousPageScroll() end
@@ -649,5 +659,6 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
             controller.groupBy.panel:Hide(); controller.groupBy.panel.dismiss:Hide(); page:Hide(); host:Hide()
         end,
         Refresh = function(self) controller:Refresh() end,
+        RefreshBackground = RefreshBackground,
         OnResize = function(self) controller.raidPanel:Hide(); controller.groupBy.panel:Hide(); controller:RefreshLayout() end }
 end

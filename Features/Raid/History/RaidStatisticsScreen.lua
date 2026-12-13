@@ -5,6 +5,7 @@ Raider.Modules = Raider.Modules or {}
 local RaidStatistics = {}
 Raider.Modules.RaidStatistics = RaidStatistics
 local FILTER_SETTINGS={"raidStatsShowRaidFilter","raidStatsShowSearchFilter","raidStatsShowFromFilter","raidStatsShowToFilter","raidStatsShowSelectAll"}
+local sectionHeaderHeight = 38
 local function ContentTopInset(host)
     if host.bootyContentTopInset then return host.bootyContentTopInset end
     local owner=host.bootyContentPanel
@@ -78,8 +79,9 @@ local function ShowDirectItem(owner, target)
     elseif owner.itemName then UI.AnchorTooltip(target);GameTooltip:SetText(owner.itemName);GameTooltip:Show() end
 end
 
-function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
+function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, createArtwork)
     local page=UI.CreateResponsiveCanvas(host,"BootyRaiderRaidStatisticsPage")
+    local updateArtwork = createArtwork and createArtwork(page)
     local isHostVisible = host.IsVisible or host.IsShown
     local controller = { page = page, getEntries = getEntries, deleteEntry = deleteEntry, updateEntry = updateEntry, selectedHistoryIds = {}, raidButtons = {}, rows = {}, filteredEntries = {}, selectedRaids = {}, visibleHistoryIds = {}, availableHistoryIds = {}, modelDirty = true, summaryDirty = true, emptySummary = { players = {} } }
     page.statisticsController = controller
@@ -438,13 +440,21 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
     controller.headers={controller.playerHeader,controller.attendanceHeader,controller.srHeader,controller.lootHeader}
     controller.editHeaders={controller.playerHeader,controller.attendanceHeader,controller.srHeader}
     controller.visibleHeaders={}
+    local function RefreshBackground()
+        if not updateArtwork then return end
+        if controller.filterPanel:IsShown() then
+            updateArtwork(nil, controller.filterPanel)
+        else
+            updateArtwork(nil, nil, controller.title:IsShown() and sectionHeaderHeight or 0)
+        end
+    end
     local function LayoutContent(width,height,self)
         local available=math.max(80,width-16)
         local settings=BootyRaiderDB or {}
         local hideHeader=settings.raidStatsHideSectionHeader
         if hideHeader==nil then hideHeader=host.bootyHideSectionHeaderByDefault end
         local hiddenTopInset=hideHeader and ContentTopInset(host) or 0
-        local filterTop=hideHeader and -hiddenTopInset or 38
+        local filterTop=hideHeader and -hiddenTopInset or sectionHeaderHeight
         self.title:ClearAllPoints();self.title:SetPoint("TOPLEFT",page,"TOPLEFT",8,-8);UI.FitButtonLabel(self.title,available)
         if hideHeader then self.title:Hide() else self.title:Show() end
         for index=table.getn(self.flow),1,-1 do table.remove(self.flow,index) end
@@ -469,7 +479,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         for _,key in ipairs({"from","to"}) do
             self[key.."Date"]:SetWidth(math.max(24,self[key.."Group"]:GetWidth()-(key=="from" and 54 or 38)))
         end
-        local top=hasFilters and (filterTop+filterBottom+8) or (hideHeader and 8-hiddenTopInset or 38)
+        local top=hasFilters and (filterTop+filterBottom+8) or (hideHeader and 8-hiddenTopInset or sectionHeaderHeight)
         local stacked=available<650
         local historyShare=(34+(settings.raidStatsListShowId~=false and 38 or 0)+(settings.raidStatsListShowTime~=false and 28 or 0))/100
         local historyWidth=(stacked and available or math.min(270,available*0.34))*historyShare
@@ -510,7 +520,10 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         self.playerRect.x=playerX;self.playerRect.y=rowsTop+22;self.playerRect.width=playerWidth;self.playerRect.height=math.max(48,height-rowsTop-30)
         return self.playerRect.y+self.playerRect.height+8
     end
-    function controller:Layout() UI.LayoutResponsiveCanvas(page,LayoutContent,self) end
+    function controller:Layout()
+        UI.LayoutResponsiveCanvas(page,LayoutContent,self)
+        RefreshBackground()
+    end
     function controller:LayoutColumns(width)
         local settings=BootyRaiderDB or {}
         local single=self.singleRaid~=nil
@@ -738,6 +751,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         Hide = function(self) controller.raidPanel:Hide(); controller.raidDismiss:Hide(); controller.dateDismiss:Hide(); controller.itemDialog:Hide(); controller.datePicker:Hide(); controller.editDialog:Hide(); controller.removeDialog:Hide(); if controller.lootRulesDialog then controller.lootRulesDialog:Close() end;page:Hide();host:Hide() end,
         Show = function(self) host:Show();page:Show(); controller:Refresh() end,
         Refresh = function(self) controller:Refresh() end,
+        RefreshBackground = RefreshBackground,
         OnResize = function(self) controller.datePicker:Hide(); controller.raidPanel:Hide(); controller:Render() end,
         SelectRaid = function(self, raidId) ClearEditDraft(controller);for selectedId in pairs(controller.selectedHistoryIds) do controller.selectedHistoryIds[selectedId]=nil end; if raidId then controller.selectedHistoryIds[raidId]=true end; controller.raidScroll.offset = 0; controller.scroll.offset = 0; controller:Refresh() end,
     }

@@ -88,7 +88,8 @@ end
 local function CreateStatistics(parent,host)
     Runtime.Initialize(host)
     local view=CreateView(parent,host,"raidStatistics",function(body)
-        local controller=Raider.Modules.RaidStatistics.Create(body,Raider.Database.GetRaidStatistics,Raider.Database.DeleteRaidStatistic,Raider.Database.UpdateRaidStatistic)
+        local controller=Raider.Modules.RaidStatistics.Create(body,Raider.Database.GetRaidStatistics,
+            Raider.Database.DeleteRaidStatistic,Raider.Database.UpdateRaidStatistic,Raid.CreateArtwork)
         controller.frame=controller.page;return controller
     end)
     Runtime.views.raidStatistics=view
@@ -102,7 +103,8 @@ local function CreateCSR(parent,host)
                 Runtime.OpenView("raidStatistics")
                 local statistics=Runtime.GetView("raidStatistics")
                 if statistics and statistics.SelectRaid then statistics:SelectRaid(id) end
-            end,{canManageHistory=Raider.Services.RankPolicy.CanManageHistory,setSourceArchived=Raider.Database.SetCSRSourceArchived})
+            end,{canManageHistory=Raider.Services.RankPolicy.CanManageHistory,setSourceArchived=Raider.Database.SetCSRSourceArchived,
+                createArtwork=Raid.CreateArtwork})
         controller.frame=controller.page;return controller
     end)
     Runtime.views.csr=view
@@ -235,18 +237,20 @@ local function HostReady(host)
 end
 local headerBackgrounds = {
     default = {
-        path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidBackground\\Default.tga",
+        path = "Interface\\AddOns\\BootyLib\\Textures\\GraphiteBackground.tga",
         aspect = 16 / 9, uvRight = 896 / 1024, uvBottom = 504 / 512, cover = true, fade = false,
     },
     battlefieldSky = {
-        path = "Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga", aspect = 6272 / 386, tint = 0.28,
+        path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidHeaderBattlefield.tga", aspect = 8, tint = 0.48, cover = true,
     },
     reliefSky = {
         path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidHeaderRelief.tga", aspect = 8, cover = true,
     },
     black = { color = { 0, 0, 0, 1 }, fade = false },
 }
-local standaloneHeaderArtwork = headerBackgrounds.battlefieldSky
+local standaloneHeaderArtwork = {
+    path = "Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga", aspect = 6272 / 386, tint = 0.28,
+}
 standaloneHeaderArtwork.resolve = function()
     local value = Raider.Database.GetSetting("raidHeaderBackground")
     return headerBackgrounds[Raider.RaidHeaderBackgrounds.Resolve(value).value]

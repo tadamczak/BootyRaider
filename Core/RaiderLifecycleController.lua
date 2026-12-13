@@ -667,6 +667,11 @@ local function ApplySettingChanges(keys)
     if view then view:Refresh() end
     if csr and Runtime.views.csr then Runtime.views.csr:Refresh() end
     if statistics and Runtime.views.raidStatistics then Runtime.views.raidStatistics:Refresh() end
+    if keys.raidMainBackground then
+        local csrView, statisticsView = Runtime.views.csr, Runtime.views.raidStatistics
+        if not csr and csrView and csrView.RefreshBackground then csrView.RefreshBackground() end
+        if not statistics and statisticsView and statisticsView.RefreshBackground then statisticsView.RefreshBackground() end
+    end
 end
 function Runtime.BeginSettingsBatch()
     Runtime.settingsBatchDepth=(Runtime.settingsBatchDepth or 0)+1

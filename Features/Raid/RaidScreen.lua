@@ -8,79 +8,80 @@ local Raid = Raider.Modules.RaidManagement
 local Runtime = Raider.Runtime
 local Screen = Raider.Modules.Raid
 local backgroundDirectory = "Interface\\AddOns\\BootyRaider\\Textures\\RaidBackground\\"
-local battlefieldPath = "Interface\\AddOns\\BootyLib\\Textures\\RaidContentBackground.tga"
-local battlefieldBottom = 0.92
+local graphitePath = "Interface\\AddOns\\BootyLib\\Textures\\GraphiteBackground.tga"
+local backgrounds = {
+    default = {path = graphitePath, aspect = 768 / 504, left = 64 / 1024, right = 832 / 1024, bottom = 504 / 512, fade = "sides"},
+    battlefield = {
+        path = "Interface\\AddOns\\BootyLib\\Textures\\RaidContentBackground.tga",
+        aspect = (16 / 9) / 0.92, right = 1, bottom = 0.92, shade = 0.32, fade = false,
+    },
+    ragnaros = {path = backgroundDirectory .. "Ragnaros.tga", aspect = 1024 / 410, right = 1, bottom = 410 / 512, fade = true},
+}
+local activeRaidArtwork = {["Blackwing Lair"] = "dragon", ["Molten Core"] = "ragnaros"}
 
-local function CreateRaidArtwork(page)
+function Screen.CreateArtwork(page)
     if not UI.CreateArtworkFade then return end
     local bounds = UI.CreateContainer(nil, page)
     local background = UI.CreateTexture(page, nil, "BACKGROUND")
     background:SetAllPoints(bounds)
 
-    local layoutFade = UI.CreateArtworkFade(page, background)
-    local layoutRagnarosFade
-
+    local fades, layoutFade = {}
     local current, lastWidth, lastHeight
-    local right, bottom, battlefield
+    local left, right, bottom
     local function UpdateCrop()
         if not current or not bounds:IsVisible() then return end
         local width, height = bounds:GetWidth(), bounds:GetHeight()
         if not width or not height or width <= 0 or height <= 0 then return end
         if width == lastWidth and height == lastHeight then return end
         if current ~= "black" then
-            UI.SetAspectCoverTexCoord(background, width, height, 0, right, 0, bottom)
+            UI.SetAspectCoverTexCoord(background, width, height, left, right, 0, bottom)
         end
-        if height ~= lastHeight then layoutFade(width, battlefield and height or 0) end
-        if current == "ragnaros" then layoutRagnarosFade(width, height) end
+        if layoutFade then layoutFade(width, height) end
         lastWidth, lastHeight = width, height
     end
     -- Let the native anchors follow the window between the throttled Raid layouts.
     bounds:SetScript("OnSizeChanged", UpdateCrop)
-    local topOwner = page
+    local topOwner, topInset = page, 0
     bounds:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
     bounds:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
-    return function()
-        local selected = Raider.RaidBackgrounds.Resolve(BootyRaiderDB.raidMainBackground).value
+    return function(selected, owner, inset)
+        if not page:IsVisible() then return end
+        selected = selected or Raider.RaidBackgrounds.Resolve(BootyRaiderDB.raidMainBackground).value
         if selected ~= current then
-            if current == "ragnaros" then layoutRagnarosFade(0, 0) end
+            if layoutFade then layoutFade(0, 0) end
             current = selected
-            battlefield = current == "battlefield"
+            layoutFade = nil
             if current == "black" then
                 UI.SetTextureFill(background, 0, 0, 0, 1)
                 background:SetVertexColor(1, 1, 1, 1)
             else
-                local path, aspect, shade
-                if battlefield then
-                    path, aspect, shade = battlefieldPath, (16 / 9) / battlefieldBottom, 0.32
-                    right, bottom = 1, battlefieldBottom
+                local style = backgrounds[current]
+                local path, shade
+                if style then
+                    path, shade = style.path, style.shade or 1
+                    left, right, bottom = style.left or 0, style.right, style.bottom
+                    background.bootyImageAspect = style.aspect
+                    if style.fade ~= nil then
+                        fades[current] = fades[current] or UI.CreateArtworkFade(page, background, style.fade)
+                        layoutFade = fades[current]
+                    end
                 else
                     path = backgroundDirectory .. string.upper(string.sub(current, 1, 1)) .. string.sub(current, 2) .. ".tga"
-                    aspect, shade = 16 / 9, 1
-                    -- The 16:9 art and the wider Ragnaros relief have different TGA padding.
-                    right, bottom = 896 / 1024, 504 / 512
-                    if current == "ragnaros" then
-                        aspect, right, bottom = 1024 / 410, 1, 410 / 512
-                        layoutRagnarosFade = layoutRagnarosFade or UI.CreateArtworkFade(page, background, true)
-                    end
+                    shade = 1
+                    left, right, bottom = 0, 896 / 1024, 504 / 512
+                    background.bootyImageAspect = 16 / 9
                 end
-                background.bootyImageAspect = aspect
-                UI.SetTextureSource(background, path, 0, right, 0, bottom)
+                UI.SetTextureSource(background, path, left, right, 0, bottom)
                 background:SetVertexColor(shade, shade, shade, 1)
             end
             lastWidth, lastHeight = nil, nil
         end
-        local historyToolbar = page.syncHistoryControls and page.syncHistoryControls.historyToolbar
-        local owner = page
-        if page.filterToolbar:IsShown() then
-            owner = page.filterToolbar
-        elseif historyToolbar and historyToolbar:IsShown() then
-            owner = historyToolbar
-        end
-        if owner ~= topOwner then
+        owner, inset = owner or page, inset or 0
+        if owner ~= topOwner or inset ~= topInset then
             bounds:ClearAllPoints()
-            bounds:SetPoint("TOPLEFT", owner, owner == page and "TOPLEFT" or "BOTTOMLEFT", 0, 0)
+            bounds:SetPoint("TOPLEFT", owner, owner == page and "TOPLEFT" or "BOTTOMLEFT", 0, -inset)
             bounds:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
-            topOwner = owner
+            topOwner, topInset = owner, inset
         end
         UpdateCrop()
     end
@@ -92,7 +93,7 @@ function Screen.Create(parent, host)
     page.bootyStandalone = host and host.standalone or false
     page:SetAllPoints(parent);page.bootyWidthOwner=parent;page.bootyHeightOwner=parent
     page.bootyWidthInset=0;page.bootyHeightInset=0;page:Hide()
-    local updateArtwork = CreateRaidArtwork(page)
+    local updateArtwork = Screen.CreateArtwork(page)
     local function SizePage()
         local width,height=UI.GetFrameSpan(parent)
         page:SetWidth(math.max(1,width));page:SetHeight(math.max(1,height))
@@ -211,10 +212,17 @@ function Screen.Create(parent, host)
         if not page:IsVisible() and not (page.lootMasterController and page.lootMasterController.IsVisible()) then return end
         if page:IsVisible() then
             Raid.RefreshPage(renderer)
-            if updateArtwork then updateArtwork() end
             local attendance=Runtime.GetAttendance()
+            local hasSession = Raider.Services.RaidRes.HasSession(attendance)
+            if updateArtwork then
+                local history = page.syncHistoryControls and page.syncHistoryControls.historyToolbar
+                local owner = page.filterToolbar:IsShown() and page.filterToolbar or (history and history:IsShown() and history)
+                local selected = hasSession and not Runtime.historicalLoaded and not attendance.syncEnded
+                    and activeRaidArtwork[attendance.raidName]
+                updateArtwork(selected, owner)
+            end
             local label=UI.IsClassicSkin() and page.classicRaidName or page.refreshControls.title
-            if not Runtime.IsTestRaid() and Raider.Services.RaidRes.HasSession(attendance) and label:IsShown() then
+            if not Runtime.IsTestRaid() and hasSession and label:IsShown() then
                 raidTypeButton:ClearAllPoints();raidTypeButton:SetAllPoints(label);raidTypeButton:Show()
             else raidTypeButton:Hide();if page.raidTypePanel then page.raidTypePanel:Hide() end end
         end
