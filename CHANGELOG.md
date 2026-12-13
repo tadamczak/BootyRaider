@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.38 — 2026-12-13
+
+- Rename the General sync toggle to Enable data synchronization and add the supplied artwork to standalone About.
+
 ## 2.1.0-dev.37 — 2026-12-13
 
 - Match the cloud shapes and crop of both sky presets, and number the remaining Sons of Mukla choices from 1 to 3.

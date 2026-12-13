@@ -116,6 +116,10 @@ local function CreateAbout(parent,host)
         return Raider.UI.ComponentsAPI.CreateProductAboutPanel(body,{
             name="BootyRaider", version=Raider.version, releaseVersion=release,
             author="BootyRaider © 2026 Bootybaker. All rights reserved.", showHeading=false,
+            backgroundArtwork={
+                path="Interface\\AddOns\\BootyRaider\\Textures\\AboutBackground.tga",
+                aspect=16/9, uvBottom=576/1024, tint=0.55,
+            },
         })
     end)
 end
