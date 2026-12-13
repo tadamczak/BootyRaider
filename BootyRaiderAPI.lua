@@ -123,16 +123,26 @@ local function CreateAbout(parent,host)
         })
     end)
 end
+local rollSyntax="/br roll <item link> [players] [Tmog OS MS RC SR]"
+local rollPlayers="Players: space-separated names; omit for everyone. Types: choose one or more; omit for OS/MS/RC and eligible Tmog."
+local rollTypes="Tmog: appearance; OS: off-spec; MS: main-spec; RC: Reycoin; SR: Soft Reserve. Requires raid leader, assistant or Loot Master."
+local navigationCommands={
+    {"/br raid","Open Raid."},
+    {"/br stats","Open Raid Stats."},
+    {"/br csr","Open CSR."},
+    {"/br config","Open Settings."},
+}
+Raider.CommandGuide={{"/br or /bootyraider","Show available commands. Both prefixes work with every command below."}}
+for _,entry in ipairs(navigationCommands) do table.insert(Raider.CommandGuide,entry) end
+table.insert(Raider.CommandGuide,{"/br roll","Show custom roll syntax and options."})
+table.insert(Raider.CommandGuide,{rollSyntax,"Start a custom roll. "..rollPlayers.." "..rollTypes})
 local function RollHelp()
-    Runtime.Print("/br roll <item link> [players] [Tmog OS MS RC SR] - start a custom roll.")
-    Runtime.Print("Players: space-separated names; omit for everyone. Types: choose one or more; omit for OS/MS/RC and eligible Tmog.")
-    Runtime.Print("Tmog: appearance; OS: off-spec; MS: main-spec; RC: Reycoin; SR: Soft Reserve. Requires raid leader, assistant or Loot Master.")
+    Runtime.Print(rollSyntax.." - start a custom roll.")
+    Runtime.Print(rollPlayers)
+    Runtime.Print(rollTypes)
 end
 local function CommandHelp()
-    Runtime.Print("/br raid - Open Raid.")
-    Runtime.Print("/br stats - Open Raid Stats.")
-    Runtime.Print("/br csr - Open CSR.")
-    Runtime.Print("/br config - Open Settings.")
+    for _,entry in ipairs(navigationCommands) do Runtime.Print(entry[1].." - "..entry[2]) end
     RollHelp()
 end
 function Raider.HandleCommand(text)

@@ -47,7 +47,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 ## Installation
 
-- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.35 or later and **BootyRaider** in `Interface/AddOns`.
+- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.36 or later and **BootyRaider** in `Interface/AddOns`.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use compatible BootyRaider builds. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.
@@ -60,6 +60,11 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - `/br csr` — CSR balances.
 - `/br config` — settings.
 - `/br roll` — custom-roll syntax and options.
+
+**Settings → Commands info** lists the command syntax and the `/bootyraider`
+alias. **Profile → Import** applies a profile export as unsaved changes.
+**Profile → Reset All Settings** restores the current profile context's
+preferences to their defaults.
 
 ## Session basics
 

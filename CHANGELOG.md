@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.48 — 2026-12-13
+
+- Align Loot Master preset fields and shorten their actions.
+- List addon commands in Settings and show supported variables above message fields.
+
 ## 2.1.0-dev.47 — 2026-12-13
 
 - Check and repair Soft Reserves for offline and departed raid participants.

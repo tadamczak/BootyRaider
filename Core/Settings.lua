@@ -122,7 +122,7 @@ local function PresetEditor(loot,path,kind,title,prefix,definitionKey)
     for _,suffix in ipairs({"Editor","Name","Items","Status"}) do refresh[prefix..suffix]=true end
     local function DraftField(suffix,label,fieldType,property)
         local field=Field(prefix..suffix,label,fieldType,path)
-        field.profile=false;field.persist=false;field.onChange=nil;field.fullWidth=true
+        field.profile=false;field.persist=false;field.onChange=nil
         if property then
             field.get=function() return draft[property] end
             field.set=function(value) draft[property]=value end
@@ -150,7 +150,7 @@ local function PresetEditor(loot,path,kind,title,prefix,definitionKey)
     items.tooltip="Comma-separated item names or patterns. * matches any text. Exclusions always win."
     local function Action(suffix,label,callback)
         local action=DraftField(suffix,label,"action")
-        action.fullWidth=nil;action.row=prefix.."Actions";action.refreshKeys=refresh;action.action=callback
+        action.actionWidth=60;action.row=prefix.."Actions";action.refreshKeys=refresh;action.action=callback
         return action
     end
     Action("Add","Add",function(store) Select(0,store) end)
@@ -360,17 +360,31 @@ function Settings.Get()
         LootMasterFields()
         for _,definition in ipairs(Raider.Services.LootMessages.Definitions) do
             local path={"Addon Messages","Loot Master",definition.group,definition[2]}
-            Field(definition.enabledKey,"Send "..definition[2],"checkbox",path)
+            Field(definition.enabledKey,"Enable "..definition[2],"checkbox",path)
             local enabledKey,messageKey=definition.enabledKey,definition[1]
             if definition.whisperKey then
-                Field(definition.whisperKey,"Send in whisper","checkbox",path,nil,nil,nil,
+                Field(definition.whisperKey,"Enable whisper delivery","checkbox",path,nil,nil,nil,
                     function(store) return store[enabledKey]~=false end,"Send only to the player concerned, instead of raid chat.")
             end
-            local message=Field(definition.textKey,definition[2],"text",path,nil,nil,nil,
-                function(store) return store[enabledKey]~=false end,"Available variables: "..(definition[4]~="" and definition[4] or "none")..". Variables are optional.")
+            if definition[4]~="" then
+                local caption="Available variables: "..definition[4]
+                local variables=Field(definition.textKey.."Variables",caption,"status",path)
+                variables.persist=false;variables.onChange=nil;variables.get=function() return caption end
+            end
+            local message=Field(definition.textKey,"Message","text",path,nil,nil,nil,
+                function(store) return store[enabledKey]~=false end)
+            message.inlineLabel=true
             message.preview=function(store,drafts) return Raider.Services.LootMessages.Preview(messageKey,store,drafts) end
         end
         AddSectionResets()
+        for index,command in ipairs(Raider.CommandGuide or {}) do
+            local path={"Commands info"}
+            local usage=Field("commandUsage"..index,command[1],"heading",path)
+            usage.persist=false;usage.onChange=nil
+            local description=Field("commandDescription"..index,command[2],"status",path)
+            local text=command[2]
+            description.persist=false;description.onChange=nil;description.get=function() return text end
+        end
     end
     return {id="raider",label="Raid",db=db,fields=fields,onChange=Raider.OnSettingChanged}
 end
