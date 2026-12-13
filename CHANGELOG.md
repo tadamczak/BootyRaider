@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.44 — 2026-12-13
+
+- Use full-size artwork with Default's crop and edge shading for Dark rough backgrounds.
+
 ## 2.1.0-dev.43 — 2026-12-13
 
 - Fix Dark rough body rendering, keep active raid artwork after reload and match the Raid Stats menu background to Settings.

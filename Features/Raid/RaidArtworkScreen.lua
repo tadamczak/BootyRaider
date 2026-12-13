@@ -12,7 +12,8 @@ local main = {
     default = {path = graphite, aspect = 768 / 504, uvLeft = 64 / 1024, uvRight = 832 / 1024, uvBottom = 504 / 512, cover = true, fade = "graphite"},
     battlefield = {path = libraryTextures .. "RaidContentBackground.tga", aspect = (16 / 9) / 0.92, uvBottom = 0.92, tint = 0.32, cover = true, fade = "battlefield"},
     ragnaros = {path = textures .. "RaidBackground\\Ragnaros.tga", aspect = 1024 / 410, uvBottom = 410 / 512, cover = true, fade = true},
-    suiteHeader = {path = rough, repeatHeight = 48, fade = true},
+    suiteHeader = {path = libraryTextures .. "DarkRoughBackground.tga", aspect = 16 / 9,
+        uvRight = 896 / 1024, uvBottom = 504 / 512, cover = true, fade = "graphite"},
     black = black,
 }
 local header = {
