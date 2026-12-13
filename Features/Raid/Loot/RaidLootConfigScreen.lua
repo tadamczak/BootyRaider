@@ -54,20 +54,16 @@ function Loot.CreateSidePanels(page, view)
     view.lmConfigPanel:SetWidth(340)
     view.lmConfigPanel:SetPoint("TOPLEFT", page, "TOPRIGHT", 0, 0)
     view.lmConfigPanel:SetPoint("BOTTOMLEFT", page, "BOTTOMRIGHT", 0, 0)
-    Raider.UI.ComponentsAPI.Window.ApplyPanelSurface(view.lmConfigPanel, 0.96)
     view.lmConfigPanel:SetFrameLevel(page:GetFrameLevel() + 12)
     view.lmConfigPanel:Hide()
     view.lmConfigTitle = Raider.UI.ComponentsAPI.CreateLabel(view.lmConfigPanel, nil, "OVERLAY", "GameFontNormalSmall")
-    if Raider.Artwork then Raider.Artwork.AttachWindow(view.lmConfigPanel, 28) end
-    view.lmConfigTitle:SetPoint("TOPLEFT", view.lmConfigPanel, "TOPLEFT", 8, -8)
     view.lmConfigTitle:SetText("Loot Master Config")
     view.lmConfigClose = Raider.UI.ComponentsAPI.CreateWindowButton(view.lmConfigPanel, nil, "close")
-    view.lmConfigClose:SetPoint("TOPRIGHT", view.lmConfigPanel, "TOPRIGHT", -6, -6)
+    view.lmConfigPanel.title, view.lmConfigPanel.close = view.lmConfigTitle, view.lmConfigClose
+    UI.Window.StyleProjectDialog(view.lmConfigPanel, "settings", true)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(view.lmConfigPanel) end
     view.lmConfigClose:SetScript("OnClick", function() page.lmConfigOpen = false; view.lmConfigPanel:Hide() end)
     page.lmConfigClose = view.lmConfigClose
-    view.lmConfigTitle:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
-    Raider.UI.ComponentsAPI.SetHeadingIcon(view.lmConfigTitle,"settings")
-    view.lmConfigTitle:SetPoint("TOPRIGHT",view.lmConfigPanel,"TOPRIGHT",-34,-8)
     Loot.CreateAutoLootControls(page, view)
     view.lmConfigToggle = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 18, 18)
     Raider.UI.ComponentsAPI.SetClassicButtonCompact(view.lmConfigToggle, true)

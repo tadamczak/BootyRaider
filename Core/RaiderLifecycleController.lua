@@ -557,6 +557,8 @@ function Runtime.Initialize(host)
         showSavedPopup=function() UI.ShowOpaquePopup("BOOTY_RAIDER_ATTENDANCE_RELOAD") end,
         canStartNewRaid=function()
             if Raider.raidSessionDraft or Raider.raidScanReady or Runtime.IsTestRaid() then return false,"Finish the current session or scan first." end
+            local allowed,reason=Raider.Modules.RaidSession.CheckActiveRaidLimit(Runtime.replica)
+            if not allowed then return false,reason end
             return Raider.Modules.RaidSyncRuntime.CanJoinRaid()
         end,
         applyRaidPreset=Raider.Services.AutoLoot.ApplyRaidPreset,

@@ -48,6 +48,10 @@ local function ResolveHeader()
     return Artwork.Header(Raider.Database.GetSetting("raidWindowHeaderBackground"))
 end
 
+function Artwork.Settings()
+    return ResolveHeader(), ResolveBody()
+end
+
 local windows = {}
 function Artwork.AttachWindow(frame, headerBottom, bodyTop, skinnedPanel)
     if not UI.CreateBoundArtwork then return end
@@ -59,7 +63,7 @@ function Artwork.AttachWindow(frame, headerBottom, bodyTop, skinnedPanel)
             existing.body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -existing.inset, existing.inset)
             existing.top = bodyTop
         end
-        return
+        return existing.refresh
     end
     local divider = frame.projectDivider
     -- Classic panels can allocate their opaque fill when the skin is switched.
@@ -90,6 +94,7 @@ function Artwork.AttachWindow(frame, headerBottom, bodyTop, skinnedPanel)
     end
     windows[frame] = {refresh = Refresh, body = body, top = bodyTop, inset = inset}
     if frame:IsVisible() then Refresh() end
+    return Refresh
 end
 
 function Artwork.RefreshWindows()

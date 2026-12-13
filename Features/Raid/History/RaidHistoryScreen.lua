@@ -4,8 +4,16 @@ local Session = Raider.Modules.RaidSession
 local UI=Raider.UI.ComponentsAPI
 local listInset, rowInset = 8, 4
 local titleOffset, headingsOffset, rowsOffset = 38, 62, 82
+local activeRaidLimit = 10
 local function ShortRaid(name) return Raider.Services.RaidRes.ShortRaidName(name) end
 local function Stamp(value) return value and date("%Y-%m-%d %H:%M",value) or "Not saved yet" end
+
+function Session.CheckActiveRaidLimit(replica)
+    if replica and replica.CountActiveRaids and replica.CountActiveRaids() >= activeRaidLimit then
+        return false, "You have too many active raids (maximum 10). End or remove one before starting another."
+    end
+    return true
+end
 
 function Session.RefreshSyncStatus(page)
     local controls=page.syncHistoryControls
@@ -16,7 +24,13 @@ function Session.RefreshSyncStatus(page)
     local prefix=string.format("|cff%02x%02x%02xSync status:|r |cffffffff",math.floor(gold[1]*255),math.floor(gold[2]*255),math.floor(gold[3]*255))
     controls.syncStatus:SetText(prefix..(status and status.syncStatus or "Up to date").."|r")
     local canJoin=Raider.Modules.RaidSyncRuntime.CanJoinRaid()
-    UI.SetButtonEnabled(controls.scan,controls.canStartRaid and canJoin)
+    local belowLimit, reason=Session.CheckActiveRaidLimit(replica)
+    controls.scan.activeRaidLimitReason=reason
+    if controls.scan.limitTooltip then
+        if belowLimit then controls.scan.limitTooltip:Hide()
+        else controls.scan.limitTooltip:Show() end
+    end
+    UI.SetButtonEnabled(controls.scan,controls.canStartRaid and canJoin and belowLimit)
 end
 
 function Session.ToggleRaidSync(id)
@@ -148,10 +162,24 @@ local function ActiveSessions(page,controls,width,y,bottomY)
     if not controls.activeTitle then
         controls.activeTitle=UI.CreateLabel(page,nil,"OVERLAY","GameFontNormal")
         controls.activeTitle:SetText("Active raid sessions");UI.SetHeadingIcon(controls.activeTitle,"ping")
-        controls.activeRows={};controls.activeOffset=0;controls.activeHeaders={};controls.activePageOffsets={}
+        controls.activeRows={};controls.activeHeaders={}
+        controls.activeScroll=UI.CreateScrollFrame("BootyRaiderActiveRaidsScroll",page,"UIPanelScrollFrameTemplate")
+        controls.activeBar=getglobal("BootyRaiderActiveRaidsScrollScrollBar")
+        UI.RegisterSkinnedScrollBar(controls.activeBar)
+        controls.activeCanvas=UI.CreateContainer(nil,controls.activeScroll)
+        controls.activeCanvas:SetWidth(1);controls.activeCanvas:SetHeight(1)
+        controls.activeScroll:SetScrollChild(controls.activeCanvas)
+        controls.activeScroll:EnableMouseWheel(true)
+        controls.activeScroll:SetScript("OnMouseWheel",function()
+            local scroll=controls.activeScroll
+            local maximum=scroll.bootyActiveMaximum or 0
+            local offset=scroll:GetVerticalScroll()-(arg1 or 0)*28
+            scroll:SetVerticalScroll(math.max(0,math.min(maximum,offset)))
+            UI.ApplyScrollRange(scroll,controls.activeBar,maximum)
+        end)
         for index,text in ipairs({"#","Raid ID","Raid","Members","Created At","Storage","Last Saved","Actions"}) do controls.activeHeaders[index]=UI.CreateColumnLabel(page,text,"gold") end
-        for index=1,4 do
-            local row=UI.CreateButton(page,nil,"",width,26);row.name=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall")
+        for index=1,activeRaidLimit do
+            local row=UI.CreateButton(controls.activeCanvas,nil,"",width,26);row.name=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall")
             row.backgroundFade=CreateRowFade(row,row)
             row.raidType=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall")
             row.number=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall");row.members=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall");row.created=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall")
@@ -196,56 +224,35 @@ local function ActiveSessions(page,controls,width,y,bottomY)
             controls.activeRows[index]=row
         end
         controls.activeEmpty=UI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall");controls.activeEmpty:SetText("No active raid sessions")
-        controls.activePrevious=UI.CreateButton(page,nil,"<",24,22)
-        controls.activeNext=UI.CreateButton(page,nil,">",24,22)
-        controls.activePrevious:SetScript("OnClick",function()
-            controls.activeOffset=table.remove(controls.activePageOffsets) or 0
-            Raider.Runtime.RefreshViews()
-        end)
-        controls.activeNext:SetScript("OnClick",function()
-            table.insert(controls.activePageOffsets,controls.activeOffset)
-            controls.activeOffset=controls.activeOffset+controls.activeVisibleCount
-            Raider.Runtime.RefreshViews()
-        end)
     end
     controls.activeTitle:SetFont(controls.historyTitle:GetFont())
-    local list,total=api.ListActiveRaids(controls.activeOffset,4)
-    if controls.activeOffset>=total and controls.activeOffset>0 then
-        controls.activeOffset=0;controls.activePageOffsets={};list,total=api.ListActiveRaids(0,4)
-    end
+    local list,total=api.ListActiveRaids(0,activeRaidLimit)
     controls.activeTitle:ClearAllPoints();controls.activeTitle:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-titleOffset);controls.activeTitle:Show()
-    controls.activePrevious:ClearAllPoints();controls.activePrevious:SetPoint("TOPRIGHT",page,"TOPRIGHT",-40,y-30)
-    controls.activeNext:ClearAllPoints();controls.activeNext:SetPoint("TOPRIGHT",page,"TOPRIGHT",-8,y-30)
     local values={}
-    for index,entry in ipairs(list) do local info=api.GetRaidInfo(entry.id);values[index]={tostring(controls.activeOffset+index),entry.name,ShortRaid(entry.raidType),tostring(entry.memberCount or 0).."/"..tostring(entry.memberLimit or "?"),entry.createdAt and date("%Y-%m-%d %H:%M",entry.createdAt) or "Unknown",info.storage,Stamp(info.lastSave),""} end
-    local actionWidth = 84
-    local reservedFadeWidth = math.min(40, math.max(1, math.floor(width * 0.055)))
-    local columnsWidth = math.max(actionWidth + 1, width - reservedFadeWidth)
-    local widths,dataWidth=FitRaidListColumns(page,controls,controls.activeHeaders,values,columnsWidth,actionWidth)
-    local rowWidth = dataWidth + actionWidth
-    local x=listInset
-    for index,label in ipairs(controls.activeHeaders) do label:ClearAllPoints();label:SetPoint("TOPLEFT",page,"TOPLEFT",x,y-headingsOffset);label:SetWidth(widths[index]-6);label:SetJustifyH("LEFT");label:Show();x=x+widths[index] end
-    local rowY,visibleCount=y-rowsOffset,0
-    for index,row in ipairs(controls.activeRows) do
-        local entry=visibleCount==index-1 and list[index]
-        row.raidId=nil
-        if entry then
-            row:ClearAllPoints();row:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,rowY);row:SetWidth(rowWidth)
-            local labels={row.number,row.name,row.raidType,row.members,row.created,row.storage,row.lastSaved}
-            local rowValues=values[index]
-            local cellX=0;local rowHeight=26
-            for column,label in ipairs(labels) do
-                local inset=column==1 and rowInset or 0
-                local cellWidth=widths[column]-4-inset
-                label:ClearAllPoints();label:SetPoint("LEFT",row,"LEFT",cellX+inset,0);label:SetWidth(cellWidth)
-                label:SetJustifyH("LEFT");label:SetJustifyV("MIDDLE");label:SetText(rowValues[column]);label:SetHeight(0)
-                rowHeight=math.max(rowHeight,UI.MeasureTextHeight(label,cellWidth,true)+10);cellX=cellX+widths[column]
-            end
-            local room=rowY-bottomY
-            if rowHeight<=room or index==1 then
-                if rowHeight>room then
-                    rowHeight=math.max(26,room)
-                    for _,label in ipairs(labels) do label:SetHeight(rowHeight-10) end
+    for index,entry in ipairs(list) do local info=api.GetRaidInfo(entry.id);values[index]={tostring(index),entry.name,ShortRaid(entry.raidType),tostring(entry.memberCount or 0).."/"..tostring(entry.memberLimit or "?"),entry.createdAt and date("%Y-%m-%d %H:%M",entry.createdAt) or "Unknown",info.storage,Stamp(info.lastSave),""} end
+    local function Measure(contentWidth)
+        local actionWidth = 84
+        local reservedFadeWidth = math.min(40, math.max(1, math.floor(contentWidth * 0.055)))
+        local columnsWidth = math.max(actionWidth + 1, contentWidth - reservedFadeWidth)
+        local widths,dataWidth=FitRaidListColumns(page,controls,controls.activeHeaders,values,columnsWidth,actionWidth)
+        local rowWidth = dataWidth + actionWidth
+        local x=listInset
+        for index,label in ipairs(controls.activeHeaders) do label:ClearAllPoints();label:SetPoint("TOPLEFT",page,"TOPLEFT",x,y-headingsOffset);label:SetWidth(widths[index]-6);label:SetJustifyH("LEFT");label:Show();x=x+widths[index] end
+        local rowY=0
+        for index,row in ipairs(controls.activeRows) do
+            local entry=list[index]
+            row.raidId=nil
+            if entry then
+                row:ClearAllPoints();row:SetPoint("TOPLEFT",controls.activeCanvas,"TOPLEFT",0,rowY);row:SetWidth(rowWidth)
+                local labels={row.number,row.name,row.raidType,row.members,row.created,row.storage,row.lastSaved}
+                local rowValues=values[index]
+                local cellX=0;local rowHeight=26
+                for column,label in ipairs(labels) do
+                    local inset=column==1 and rowInset or 0
+                    local cellWidth=widths[column]-4-inset
+                    label:ClearAllPoints();label:SetPoint("LEFT",row,"LEFT",cellX+inset,0);label:SetWidth(cellWidth)
+                    label:SetJustifyH("LEFT");label:SetJustifyV("MIDDLE");label:SetText(rowValues[column]);label:SetHeight(0)
+                    rowHeight=math.max(rowHeight,UI.MeasureTextHeight(label,cellWidth,true)+10);cellX=cellX+widths[column]
                 end
                 row.raidId=entry.id
                 row.join:ClearAllPoints();row.join:SetPoint("LEFT",row,"RIGHT",rowInset-actionWidth,0)
@@ -253,26 +260,32 @@ local function ActiveSessions(page,controls,width,y,bottomY)
                 row.delete:ClearAllPoints();row.delete:SetPoint("LEFT",row.sync,"RIGHT",2,0)
                 UI.SetButtonEnabled(row.delete,Raider.Services.RankPolicy.CanManageHistory())
                 UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false);UI.SetAlternatingRowColor(row,nil,index)
-                UpdateRowFade(row,width-rowWidth)
+                UpdateRowFade(row,contentWidth-rowWidth)
                 row:SetHeight(rowHeight);row:Show();rowY=rowY-rowHeight-2
-                visibleCount=index
             end
+            if not row.raidId then SetRowHoverTarget(row,nil);row:Hide() end
         end
-        if not row.raidId then SetRowHoverTarget(row,nil);row:Hide() end
+        return -rowY
     end
-    controls.activeVisibleCount=visibleCount
-    local canGoBack=controls.activeOffset>0
-    local canGoForward=controls.activeOffset+visibleCount<total
-    if canGoBack or canGoForward then controls.activePrevious:Show();controls.activeNext:Show()
-    else controls.activePrevious:Hide();controls.activeNext:Hide() end
-    UI.SetButtonEnabled(controls.activePrevious,canGoBack);UI.SetButtonEnabled(controls.activeNext,canGoForward)
+    local viewportHeight=math.max(1,y-rowsOffset-bottomY)
+    local contentWidth,contentHeight,_,maximum=UI.ResolveScrollLayout(width,viewportHeight,UI.ScrollGutter,Measure)
+    local scroll=controls.activeScroll
+    scroll:ClearAllPoints();scroll:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-rowsOffset)
+    scroll:SetWidth(contentWidth);scroll:SetHeight(viewportHeight)
+    controls.activeCanvas:SetWidth(contentWidth);controls.activeCanvas:SetHeight(math.max(1,contentHeight))
+    scroll.bootyActiveMaximum=maximum
+    scroll:Show()
+    UI.LayoutScrollBar(controls.activeBar,page,listInset+contentWidth+3,y-rowsOffset-12,viewportHeight-24)
+    if scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
+    UI.ApplyScrollRange(scroll,controls.activeBar,maximum)
     controls.activeEmpty:ClearAllPoints();controls.activeEmpty:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-rowsOffset-rowInset)
     if total==0 then controls.activeEmpty:Show() else controls.activeEmpty:Hide() end
 end
 
 local function HideActiveSessions(controls)
     if controls.deleteActiveDialog then controls.deleteActiveDialog:Hide() end
-    for _,key in ipairs({"activeTitle","activeEmpty","activePrevious","activeNext"}) do if controls[key] then controls[key]:Hide() end end
+    for _,key in ipairs({"activeTitle","activeEmpty","activeScroll"}) do if controls[key] then controls[key]:Hide() end end
+    UI.SetScrollBarVisible(controls.activeBar,false)
     for _,row in ipairs(controls.activeRows or {}) do SetRowHoverTarget(row,nil);row:Hide() end
     for _,label in ipairs(controls.activeHeaders or {}) do label:Hide() end
 end

@@ -37,7 +37,12 @@ function Loot.CreateLootMasterController(options)
     UI.RegisterSkinCallback(function() UI.Window.ApplyProjectSurface(window) end)
     window:Hide()
     if UI.WindowStack then UI.WindowStack.Register(window, {owner = options.page}) end
-    if Raider.Artwork then Raider.Artwork.AttachWindow(window, 26) end
+    local divider = UI.CreateToolbarSurface(window, true, false, true)
+    divider:SetPoint("TOPLEFT", window, "TOPLEFT", 4, -26)
+    divider:SetPoint("TOPRIGHT", window, "TOPRIGHT", -4, -26)
+    divider:SetHeight(4)
+    window.projectDivider = divider
+    local refreshArtwork = Raider.Artwork and Raider.Artwork.AttachWindow(window)
     -- This controller owns a separate window; it never changes dashboard chrome or geometry.
     options.dashboard = window
     local controller = { dashboard = window, getSettings = options.getSettings }
@@ -141,6 +146,7 @@ function Loot.CreateLootMasterController(options)
     local menus = {}
     local close, minimize, config, reycoin, sr, rules, grip, title, newRoll
     local suspendedRaid
+    local resizing, layoutWidth, layoutHeight
 
     local function SaveGeometry()
         local settings = options.getSettings()
@@ -173,6 +179,19 @@ function Loot.CreateLootMasterController(options)
         UI.FitButtonLabel(title, available); title:SetHeight(18)
     end
 
+    local function LayoutRoster(force)
+        if not window:IsVisible() or not compact then return end
+        local width, height = window:GetWidth(), window:GetHeight()
+        if not force and width == layoutWidth and height == layoutHeight then return end
+        layoutWidth, layoutHeight = width, height
+        if refreshArtwork then refreshArtwork() end
+        LayoutToolbar()
+        if window.minimized then return end
+        options.refreshListView(compact, rows, members, selectedName, sortKey, true, options.getSettings())
+        compact.listHeaderUI.level:Hide(); compact.listHeaderUI.levelButton:Hide()
+        compact.listHeaderUI.online:Hide(); compact.listHeaderUI.onlineButton:Hide()
+    end
+
     controller.Refresh = function()
         if not window:IsVisible() or not compact then return end
         local settings=options.getSettings()
@@ -182,9 +201,8 @@ function Loot.CreateLootMasterController(options)
         elseif not alphaWatcher:GetScript("OnUpdate") then
             alphaWatcher.elapsed=0;alphaWatcher:SetScript("OnUpdate",OnLootMasterAlphaUpdate);alphaWatcher:Show()
         end
-        LayoutToolbar()
         UI.SetButtonEnabled(newRoll, Raider.Modules.MasterLootWindow and Raider.Modules.MasterLootWindow.CanStartManualRoll and Raider.Modules.MasterLootWindow.CanStartManualRoll() or false)
-        if window.minimized then return end
+        if window.minimized then LayoutRoster(true); return end
         local data = options.page.listRenderer.getData()
         local source = data and data.members or emptyFilters
         for index = table.getn(members), 1, -1 do table.remove(members, index) end
@@ -195,10 +213,7 @@ function Loot.CreateLootMasterController(options)
         end
         if not found then selectedName = nil end
         table.sort(members, compact.listRenderer.sortMembers)
-        Roster.List.HideListTable(compact, rows)
-        options.refreshListView(compact, rows, members, selectedName, sortKey, true, options.getSettings())
-        compact.listHeaderUI.level:Hide(); compact.listHeaderUI.levelButton:Hide()
-        compact.listHeaderUI.online:Hide(); compact.listHeaderUI.onlineButton:Hide()
+        LayoutRoster(true)
     end
     controller.RefreshLoot = function(names)
         if window:IsVisible() and not window.minimized and compact then
@@ -305,9 +320,12 @@ function Loot.CreateLootMasterController(options)
         controller.newRollButton = newRoll
         grip = UI.CreateResizeGrip(window)
         controller.resizeGrip = grip
-        grip:SetScript("OnMouseDown", function() window:StartSizing("BOTTOMRIGHT") end)
-        grip:SetScript("OnMouseUp", function() window:StopMovingOrSizing(); SaveGeometry(); controller.Refresh() end)
-        grip:SetScript("OnHide", function() window:StopMovingOrSizing() end)
+        UI.Dashboard.BindResize(window, grip, {
+            begin = function() resizing = true end,
+            cancel = function() resizing = nil end,
+            refresh = function() LayoutRoster() end,
+            finish = function() LayoutRoster(); SaveGeometry() end,
+        })
         controller.closeButton = close; controller.minimizeButton = minimize
     end
 
@@ -368,7 +386,7 @@ function Loot.CreateLootMasterController(options)
     end
     window:SetScript("OnDragStart", function() window:StartMoving() end)
     window:SetScript("OnDragStop", function() window:StopMovingOrSizing(); controller.ReanchorPanels(); SaveGeometry() end)
-    window:SetScript("OnSizeChanged", function() controller.Refresh() end)
+    window:SetScript("OnSizeChanged", function() if not resizing then LayoutRoster() end end)
     window:SetScript("OnHide", function()
         window:StopMovingOrSizing(); HideMenus(); controller.closePanels()
         alphaWatcher:Hide(); alphaWatcher:SetScript("OnUpdate", nil)

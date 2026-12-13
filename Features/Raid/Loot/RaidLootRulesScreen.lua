@@ -91,6 +91,7 @@ function Loot.CreateLootRulesDialog(options)
 end
 
 function Loot.CreateHighlyContestedItemsDialog(options)
+    local UI = Raider.UI.ComponentsAPI
     local dialog
     dialog = Raider.UI.ComponentsAPI.CreateTextEditor("BootyRaiderHighlyContestedItemsDialog", "Set Highly Contested Items", 8000, function(value)
         local items = {}
@@ -101,7 +102,10 @@ function Loot.CreateHighlyContestedItemsDialog(options)
         return true
     end)
     dialog:SetWidth(560); dialog:SetHeight(400); dialog.save:SetText("Save"); dialog.cancel:SetText("Close")
-    if Raider.Artwork then Raider.Artwork.AttachWindow(dialog, 36, nil, true) end
+    UI.Window.StyleProjectDialog(dialog, "rules", true)
+    dialog.save:ClearAllPoints(); dialog.save:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -8, 8)
+    dialog.cancel:ClearAllPoints(); dialog.cancel:SetPoint("RIGHT", dialog.save, "LEFT", -8, 0)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(dialog, options.page) end
     dialog.description = Raider.UI.ComponentsAPI.CreateLabel(dialog, nil, "OVERLAY", "GameFontHighlightSmall")
     dialog.description:SetPoint("TOPLEFT", dialog, "TOPLEFT", 16, -39); dialog.description:SetWidth(528); dialog.description:SetJustifyH("LEFT")

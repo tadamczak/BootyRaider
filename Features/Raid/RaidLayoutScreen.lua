@@ -305,7 +305,13 @@ function RaidManagement.CreateActionControls(page)
     controls.scan:SetPoint("CENTER", page, "CENTER", 0, 12); controls.scan:Hide()
     controls.loadRaid = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Load", 78, 24); controls.loadRaid:Hide(); Raider.UI.ComponentsAPI.SetButtonEnabled(controls.loadRaid, false)
     Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.scan, 0.35, 0.35, 0.35, 1)
-    Raider.UI.ComponentsAPI.AttachTooltip(controls.scan, "New Raid", "Create a new raid session with a unique ID and scan the current raid roster.")
+    Raider.UI.ComponentsAPI.AttachTooltip(controls.scan, "New Raid", function()
+        return controls.scan.activeRaidLimitReason or "Create a new raid session with a unique ID and scan the current raid roster."
+    end)
+    local limitTooltip = Raider.UI.ComponentsAPI.CreateContainer(nil, controls.scan)
+    limitTooltip:SetAllPoints(controls.scan);limitTooltip:EnableMouse(true);limitTooltip:Hide()
+    Raider.UI.ComponentsAPI.AttachTooltip(limitTooltip,"New Raid",function() return controls.scan.activeRaidLimitReason end,nil,true)
+    controls.scan.limitTooltip=limitTooltip
     Raider.UI.ComponentsAPI.AttachTooltip(controls.loadRaid, "Load Raid", "Load the selected saved raid snapshot.", true)
     controls.testRaid = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Test Raid", 88, 24); controls.testRaid:Hide()
     Raider.UI.ComponentsAPI.AttachTooltip(controls.testRaid, "Test Raid", "Open a transient 40-player raid sandbox. Test data is never saved.")
@@ -953,7 +959,8 @@ end
 function RaidManagement.UpdateConvertRaidButton(page, lootMasterMode)
     local button = page.convertRaidButton
     if not button then return end
-    if lootMasterMode or Raider.Services.Raid.IsInRaid() or page.syncHistoryControls and page.syncHistoryControls.historyToolbar and page.syncHistoryControls.historyToolbar:IsShown() then button:Hide(); return end
+    if lootMasterMode or page.isTestRaid and page.isTestRaid() or Raider.Services.Raid.IsInRaid()
+        or page.syncHistoryControls and page.syncHistoryControls.historyToolbar and page.syncHistoryControls.historyToolbar:IsShown() then button:Hide(); return end
     PlaceConvertRaidButton(page, button)
     button:Show()
     Raider.UI.ComponentsAPI.SetButtonEnabled(button, Raider.Services.Raid.CanConvertPartyToRaid())
@@ -1060,9 +1067,10 @@ function RaidManagement.CreateQuickActions(options, loadSelectedRaid)
         local active = ActiveSession()
         local test = options.isTestRaid and options.isTestRaid() and true or false
         local attendance = options.getAttendance()
+        local belowLimit = Session.CheckActiveRaidLimit(Raider.Runtime and Raider.Runtime.replica)
         return {
             active = active, test = test, primaryLabel = active and "Open Raid" or "Start new raid",
-            canStart = not active,
+            canStart = not active and belowLimit,
             canTest = not active, canLoad = not active,
             canSave = active and not test and attendance ~= nil, canQuit = active,
             canTools = active and attendance ~= nil,
@@ -1419,6 +1427,8 @@ function RaidManagement.AttachActionHandlers(options)
         options.refresh()
     end)
     controls.scan:SetScript("OnClick", function()
+        local allowed,reason=Session.CheckActiveRaidLimit(Raider.Runtime and Raider.Runtime.replica)
+        if not allowed then options.reportError(reason); return end
         newRaidDialog:Open()
     end)
     controls.testRaid:SetScript("OnClick", function()

@@ -639,14 +639,24 @@ function SoftReserve.AttachReserveSharing(options)
         if accepted and action == options.shareSrUrl then options.printMessage("Soft Reserve link shared in Raid Warning.") end
         return accepted, message
     end, 500)
+    UI.Window.StyleProjectDialog(shareSrDialog, "link", true)
+    shareSrDialog:SetHeight(108)
+    shareSrDialog.label:ClearAllPoints()
+    shareSrDialog.label:SetPoint("LEFT", shareSrDialog, "TOPLEFT", 8, -43)
+    shareSrDialog.edit:ClearAllPoints()
+    shareSrDialog.edit:SetPoint("LEFT", shareSrDialog.label, "RIGHT", 8, 0)
+    shareSrDialog.edit:SetPoint("TOPRIGHT", shareSrDialog, "TOPRIGHT", -8, -32)
+    shareSrDialog.edit:SetHeight(22)
+    shareSrDialog.message:ClearAllPoints()
+    shareSrDialog.message:SetPoint("TOPLEFT", shareSrDialog, "TOPLEFT", 8, -60)
+    shareSrDialog.message:SetWidth(344)
     shareSrDialog.accept:ClearAllPoints()
-    shareSrDialog.accept:SetPoint("BOTTOMRIGHT", shareSrDialog, "BOTTOMRIGHT", -14, 16)
+    shareSrDialog.accept:SetPoint("BOTTOMRIGHT", shareSrDialog, "BOTTOMRIGHT", -8, 8)
     shareSrDialog.cancel:ClearAllPoints()
     shareSrDialog.cancel:SetPoint("RIGHT", shareSrDialog.accept, "LEFT", -8, 0)
     options.page.shareSrDialog = shareSrDialog
-    if Raider.Artwork then Raider.Artwork.AttachWindow(shareSrDialog, 38, nil, true) end
+    if Raider.Artwork then Raider.Artwork.AttachWindow(shareSrDialog) end
     if UI.WindowStack then UI.WindowStack.SetOwner(shareSrDialog, options.page) end
-    UI.SetHeadingIcon(shareSrDialog.title,"link")
     UI.RegisterEscapeDialog(shareSrDialog)
     local previousHide = shareSrDialog:GetScript("OnHide")
     shareSrDialog:SetScript("OnHide", function()

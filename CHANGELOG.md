@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.45 — 2026-12-13
+
+- Align Share SR Link, Highly Contested Items and Loot Master Config with the compact project dialogs.
+- Keep the Loot Master Mode header divider fixed and pace roster layout during resizing.
+- Use a single scrollable Active Raids list and cap new sessions at ten; hide Convert to Raid in Test Raid.
+- Apply Window background and Window header background to Raider Settings.
+
 ## 2.1.0-dev.44 — 2026-12-13
 
 - Use full-size artwork with Default's crop and edge shading for Dark rough backgrounds.

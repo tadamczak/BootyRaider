@@ -2152,15 +2152,18 @@ function Replica.Create(options)
     end
     local function RaidList()
         if state.catalog then return state.catalog end
-        local list={};local journal=J.Ensure(db)
+        local list,activeCount={},0;local journal=J.Ensure(db)
         for id in pairs(journal.raids) do
             local entry
             if CatchingUp(id) then entry=PreviousCatalogEntry(id) else entry=CatalogEntry(id) end
             state.catalogEntries[id]=entry
-            if entry then table.insert(list,entry) end
+            if entry then
+                table.insert(list,entry)
+                if entry.state~="ended" then activeCount=activeCount+1 end
+            end
         end
         table.sort(list,function(a,b)if a.updatedAt==b.updatedAt then return a.id<b.id end return a.updatedAt>b.updatedAt end)
-        state.catalog=list;return list
+        state.catalog,state.activeCatalogCount=list,activeCount;return list
     end
     function api.ListRaids(offset,limit)
         return Page(RaidList(),offset,limit)
@@ -2168,6 +2171,10 @@ function Replica.Create(options)
     function api.ListActiveRaids(offset,limit)
         local list={};for _,entry in ipairs(RaidList()) do if entry.state~="ended" then table.insert(list,entry) end end
         return Page(list,offset,limit)
+    end
+    function api.CountActiveRaids()
+        RaidList()
+        return state.activeCatalogCount
     end
     function api.ListMergeCandidates(id,offset,limit)
         local list,result=RaidList(),{};id=Canonical(id)
