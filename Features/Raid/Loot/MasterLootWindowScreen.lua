@@ -1307,7 +1307,7 @@ trackerItem:SetScript("OnClick", function()
         if ChatFrameEditBox then ChatFrameEditBox:SetFocus(); ChatFrameEditBox:Insert(roll.link) end
     elseif arg1 == "LeftButton" and IsControlKeyDown() then
         if DressUpItemLink then DressUpItemLink(roll.link) end
-    else ShowItemTooltip(this, nil, roll.link) end
+    end
 end)
 local trackerStatus = Raider.UI.ComponentsAPI.CreateLabel(tracker, nil, "OVERLAY", "GameFontHighlightSmall")
 trackerStatus:SetPoint("TOPLEFT", tracker, "TOPLEFT", 12, -59); trackerStatus:SetWidth(276); trackerStatus:SetJustifyH("LEFT")

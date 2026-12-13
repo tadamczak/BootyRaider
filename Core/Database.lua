@@ -618,13 +618,16 @@ function Database.CanManageHistory()
     return false, "Guild permissions are unavailable."
 end
 
-function Database.DeleteRaidStatistic(raidId)
+function Database.DeleteRaidStatistic(raidId, expectedSyncRaidId)
     local allowed, reason = Database.CanManageHistory()
     if not allowed then return false, reason end
     Database.Ensure()
     local canonical, entry = FindSavedRaid(BootyRaiderDB.raidStatistics, raidId)
-    if not entry then return false end
+    if not entry or expectedSyncRaidId and entry.syncRaidId~=expectedSyncRaidId then
+        return false,"This saved raid changed. Select it again before removing it."
+    end
     local ok, failure = CommitAudit(entry, "raid.statistic.delete", {{key="saved:statistic",deleted=true}}, {subject=canonical})
+    if not ok and failure=="reconciliation-pending" then return false, failure, entry.syncRaidId end
     if not ok then return false, failure end
     return RemoveRaidStatistic(canonical)
 end

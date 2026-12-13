@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.42 — 2026-12-13
+
+- Streamline Loot Rules and Raid Log, and retry confirmed Raid Stats removals after synchronization.
+- Limit item interactions to linked names and align the RollFor export border.
+
 ## 2.1.0-dev.41 — 2026-12-13
 
 - Add separate backgrounds for dialogs and tool windows, and keep Dark rough at title-bar scale.

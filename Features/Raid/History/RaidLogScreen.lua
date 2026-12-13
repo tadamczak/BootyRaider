@@ -3,7 +3,8 @@ local UI = Raider.UI.ComponentsAPI
 local Log = {}
 Raider.Modules.RaidLog = Log
 local serial = 0
-local pageSize = 8
+local logTop, rowHeight, inset, footerHeight, pagerGap = 82, 24, 8, 22, 4
+local pageLimit = 50
 local captions = {
     ["raid.leave"]="Left session", ["raid.reopen"]="Reopened raid", ["raid.start"]="Started raid", ["raid.save"]="Saved raid", ["raid.end"]="Ended raid",
     ["raid.metadata"]="Changed raid details", ["raid.edit"]="Edited saved raid", ["raid.delete"]="Deleted raid",
@@ -220,12 +221,42 @@ function Log.Close()
     if dialog then dialog:Close() end
 end
 
+local function CreatePager(parent, owner)
+    local function Arrow(direction)
+        local icon = UI.ClassicAsset("Icons\\chevron_" .. direction .. ".tga")
+        local button = UI.CreateIconButton(parent, nil, icon, 22, 4, UI.Theme.colors.goldIcon)
+        UI.AttachGoldHoverBorder(button, 0.35, 0.35, 0.35, 1)
+        return button
+    end
+    owner.count = UI.CreateLabel(parent, nil, "OVERLAY", "GameFontHighlightSmall")
+    owner.count:SetWidth(56); owner.count:SetHeight(22)
+    owner.count:SetJustifyH("CENTER"); owner.count:SetJustifyV("MIDDLE")
+    owner.previous = Arrow("left"); owner.previous:SetPoint("RIGHT", owner.count, "LEFT", -pagerGap, 0)
+    owner.next = Arrow("right"); owner.next:SetPoint("LEFT", owner.count, "RIGHT", pagerGap, 0)
+end
+
+local function SetPage(owner, page, pages, visible)
+    owner.count:SetText(page .. "/" .. pages)
+    UI.SetButtonEnabled(owner.previous, page > 1)
+    UI.SetButtonEnabled(owner.next, page < pages)
+    local method = visible and "Show" or "Hide"
+    owner.count[method](owner.count); owner.previous[method](owner.previous); owner.next[method](owner.next)
+end
+
+local function CreateOK(frame)
+    local button = UI.CreateButton(frame, nil, "OK", 72, footerHeight)
+    UI.StyleActionButton(button)
+    button:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, inset)
+    button:SetScript("OnClick", function() frame:Hide() end)
+    return button
+end
+
 function Log.Create(parent)
     serial=serial+1
     local id=serial
     local frame=Dialog(parent,"Raid Log",820,340)
     local controller={frame=frame,rows={},offset=0}
-    local recordingButton=UI.CreateButton(frame,nil,"Start Recording",146,26)
+    local recordingButton=UI.CreateButton(frame,nil,"Start Recording",146,22)
     controller.recordingButton=recordingButton
     UI.StyleActionButton(recordingButton)
     UI.AttachTooltip(recordingButton,"Raid Log Recording","Choose whether to record future officer actions from this character for this raid.")
@@ -239,21 +270,19 @@ function Log.Create(parent)
         controller:Refresh()
     end)
     recordingButton:Hide()
-    controller.hint=Label(frame,"Click an action for before/after details.",10,-36,800)
+    controller.hint=Label(frame,"Click an action for before/after details.",inset,-36,800)
+    controller.hint:SetHeight(22);controller.hint:SetJustifyV("MIDDLE")
+    controller.ok=CreateOK(frame)
     local headings={"Timestamp","Nickname","Action"}
-    local positions,widths={10,156,260},{140,98,550}
+    local positions,widths={inset,154,258},{140,98,550}
     controller.headings={}
     for index=1,3 do
-        local label=Label(frame,headings[index],positions[index],-58,widths[index])
+        local label=Label(frame,headings[index],positions[index],-64,widths[index])
         label:SetTextColor(unpack(UI.Theme.colors.goldText));controller.headings[index]=label
     end
-    controller.empty=Label(frame,"No officer changes recorded for this raid.",10,-84,800)
-    controller.previous=UI.CreateButton(frame,nil,"<",26,22)
-    controller.next=UI.CreateButton(frame,nil,">",26,22)
-    controller.previous:SetPoint("BOTTOMLEFT",frame,"BOTTOMLEFT",10,10)
-    controller.next:SetPoint("LEFT",controller.previous,"RIGHT",6,0)
-    controller.count=UI.CreateLabel(frame,nil,"OVERLAY","GameFontHighlightSmall")
-    controller.count:SetPoint("LEFT",controller.next,"RIGHT",8,0)
+    controller.empty=Label(frame,"No officer changes recorded for this raid.",inset,-logTop,800)
+    controller.empty:SetHeight(rowHeight);controller.empty:SetJustifyV("MIDDLE")
+    CreatePager(frame,controller)
 
     local detail
     local function ItemControl(parent)
@@ -272,19 +301,23 @@ function Log.Create(parent)
     end
     local function Cell(parent)
         local cell=UI.CreateContainer(nil,parent);cell.links={}
+        UI.ApplyInsetSurface(cell,"ruleRow")
         cell.caption=Label(cell,"",0,0,100);cell.caption:SetTextColor(unpack(UI.Theme.colors.goldText))
         cell.text=Label(cell,"",0,-18,100);cell.text:SetTextColor(1,1,1)
         if cell.text.SetWordWrap then cell.text:SetWordWrap(true) end
         if cell.text.SetNonSpaceWrap then cell.text:SetNonSpaceWrap(true) end
         return cell
     end
-    local function LayoutCell(cell,value,field,label,width)
-        cell:SetWidth(width);cell.caption:SetText(label..":");cell.caption:SetWidth(0);cell.caption:SetHeight(0)
-        local captionWidth=math.min(cell.caption:GetStringWidth(),width*0.6)
-        cell.caption:SetWidth(captionWidth)
+    local function LayoutCell(cell,value,field,label,width,index)
+        local padding=6
+        cell:SetWidth(width)
+        UI.SetAlternatingRowColor(cell,nil,index)
+        local captionWidth=math.min(120,math.floor(width*0.40))
+        cell.caption:ClearAllPoints();cell.caption:SetPoint("TOPLEFT",cell,"TOPLEFT",padding,-5)
+        cell.caption:SetText(label..":");cell.caption:SetWidth(captionWidth);cell.caption:SetHeight(0)
         local captionHeight=UI.MeasureTextHeight(cell.caption,captionWidth,true);cell.caption:SetHeight(captionHeight)
-        local valueX=captionWidth+8;local valueWidth=math.max(1,width-valueX)
-        local y=0;local items=field=="items" or field=="srItems" or field=="lootItems" or field=="item" or field=="itemId"
+        local valueX=captionWidth+padding+8;local valueWidth=math.max(1,width-valueX-padding)
+        local y=5;local items=field=="items" or field=="srItems" or field=="lootItems" or field=="item" or field=="itemId"
         local values=items and ItemValues(value,field) or nil
         local count=values and table.getn(values) or 0
         if count>0 then
@@ -301,8 +334,9 @@ function Log.Create(parent)
                 control.label:SetWidth(0);control.label:SetHeight(0)
                 control:SetWidth(math.max(1,math.min(valueWidth,control.label:GetStringWidth())))
                 control.label:SetWidth(valueWidth)
-                local height=math.max(18,UI.MeasureTextHeight(control.label,valueWidth,true));control.label:SetHeight(height);control:SetHeight(height)
-                control:EnableMouse(control.itemId~=nil);control:Show();y=y+height+2
+                local height=UI.MeasureTextHeight(control.label,valueWidth,true);control.label:SetHeight(height);control:SetHeight(height)
+                control:EnableMouse(control.itemId~=nil);control:Show();y=y+height
+                if index<math.min(count,40) or count>40 then y=y+4 end
             end
             if count>40 then cell.text:SetText(White((count-40).." additional items."));cell.text:Show() end
         else cell.text:SetText(White(items and "None" or Value(value,field)));cell.text:Show() end
@@ -311,33 +345,61 @@ function Log.Create(parent)
             local height=UI.MeasureTextHeight(cell.text,valueWidth,true);cell.text:SetHeight(height);y=y+height
         end
         for index=math.min(count,40)+1,table.getn(cell.links) do cell.links[index].itemId=nil;cell.links[index]:Hide() end
-        y=math.max(y,captionHeight);cell:SetHeight(y);cell:Show();return y
+        cell:Show();return math.max(y,5+captionHeight)+5
     end
     local function LayoutDetails(width,height)
         if not detail or not detail.entry then return end
-        detail.summary:SetWidth(width-20);detail.summary:SetHeight(0)
-        local summaryHeight=UI.MeasureTextHeight(detail.summary,width-20,true);detail.summary:SetHeight(summaryHeight)
-        local top=36+summaryHeight+8;local bodyHeight=math.max(1,height-top-40)
-        detail.body:ClearAllPoints();detail.body:SetPoint("TOPLEFT",detail,"TOPLEFT",10,-top);detail.body:SetWidth(width-20);detail.body:SetHeight(bodyHeight)
-        UI.LayoutResponsiveCanvas(detail.canvas,function(available)
-            local gap=16;local column=math.max(1,(available-gap)/2)
-            detail.before:SetWidth(column);detail.after:ClearAllPoints();detail.after:SetPoint("TOPLEFT",detail.canvas,"TOPLEFT",column+gap,0);detail.after:SetWidth(column)
-            local y=24
-            for index,field in ipairs(detail.fields or {}) do
-                local row=detail.fieldRows[index]
-                if not row then row={left=Cell(detail.canvas),right=Cell(detail.canvas)};detail.fieldRows[index]=row end
-                row.left:ClearAllPoints();row.left:SetPoint("TOPLEFT",detail.canvas,"TOPLEFT",0,-y)
-                row.right:ClearAllPoints();row.right:SetPoint("TOPLEFT",detail.canvas,"TOPLEFT",column+gap,-y)
-                local left=LayoutCell(row.left,field.before,field.field,field.leftLabel,column)
-                local right=LayoutCell(row.right,field.after,field.field,field.rightLabel,column)
-                y=y+math.max(left,right)+8
+        local top=34
+        local contentWidth=width-2*inset
+        for _,field in ipairs(detail.summary) do
+            if field.value:IsShown() then
+                field.label:ClearAllPoints();field.label:SetPoint("TOPLEFT",detail,"TOPLEFT",inset,-top)
+                field.value:SetWidth(contentWidth-55);field.value:SetHeight(0)
+                local textHeight=UI.MeasureTextHeight(field.value,contentWidth-55,true)
+                field.value:SetHeight(textHeight);top=top+math.max(14,textHeight)+5
             end
-            for index=table.getn(detail.fields or {})+1,table.getn(detail.fieldRows) do detail.fieldRows[index].left:Hide();detail.fieldRows[index].right:Hide() end
-            detail.empty:ClearAllPoints();detail.empty:SetPoint("TOPLEFT",detail.canvas,"TOPLEFT",0,-y);detail.empty:SetWidth(available)
-            if table.getn(detail.fields or {})==0 then detail.empty:SetText("No record details.");detail.empty:Show();y=y+20
-            elseif detail.fields.omitted then detail.empty:SetText("Further changed fields omitted from this summary.");detail.empty:Show();y=y+28 else detail.empty:Hide() end
+        end
+        local bottom=inset+footerHeight+pagerGap
+        local bodyHeight=math.max(1,height-top-bottom)
+        detail.body:ClearAllPoints();detail.body:SetPoint("TOPLEFT",detail,"TOPLEFT",inset,-top)
+        detail.body:SetWidth(contentWidth);detail.body:SetHeight(bodyHeight)
+        UI.LayoutResponsiveCanvas(detail.canvas,function(available)
+            local gap, cellInset = 6, 3
+            local column=math.max(1,(available-gap)/2)
+            detail.beforePanel:SetWidth(column);detail.afterPanel:SetWidth(column)
+            detail.afterPanel:ClearAllPoints();detail.afterPanel:SetPoint("TOPLEFT",detail.canvas,"TOPLEFT",column+gap,0)
+            local cellWidth=math.max(1,column-2*cellInset)
+            detail.before:SetWidth(cellWidth);detail.after:SetWidth(cellWidth)
+            local y=23
+            for index,field in ipairs(detail.fields) do
+                local row=detail.fieldRows[index]
+                if not row then
+                    row={left=Cell(detail.beforePanel),right=Cell(detail.afterPanel)}
+                    detail.fieldRows[index]=row
+                end
+                row.left:ClearAllPoints();row.left:SetPoint("TOPLEFT",detail.beforePanel,"TOPLEFT",cellInset,-y)
+                row.right:ClearAllPoints();row.right:SetPoint("TOPLEFT",detail.afterPanel,"TOPLEFT",cellInset,-y)
+                local left=LayoutCell(row.left,field.before,field.field,field.leftLabel,cellWidth,index)
+                local right=LayoutCell(row.right,field.after,field.field,field.rightLabel,cellWidth,index)
+                local height=math.max(left,right)
+                row.left:SetHeight(height);row.right:SetHeight(height)
+                y=y+height
+            end
+            for index=table.getn(detail.fields)+1,table.getn(detail.fieldRows) do
+                detail.fieldRows[index].left:Hide();detail.fieldRows[index].right:Hide()
+            end
+            local empty=table.getn(detail.fields)==0
+            detail.beforePanel:SetHeight(y+3);detail.afterPanel:SetHeight(y+3)
+            if empty then detail.beforePanel:Hide();detail.afterPanel:Hide();y=0
+            else detail.beforePanel:Show();detail.afterPanel:Show();y=y+3 end
+            detail.empty:ClearAllPoints();detail.empty:SetPoint("TOPLEFT",detail.canvas,"TOPLEFT",0,-y)
+            detail.empty:SetWidth(available)
+            if empty or detail.fields.omitted then
+                detail.empty:SetText(empty and "No record details." or "Further changed fields omitted from this summary.")
+                detail.empty:Show();y=y+24
+            else detail.empty:Hide() end
             return y
-        end,nil,width-20,bodyHeight)
+        end,nil,contentWidth,bodyHeight)
     end
     local function ShowChange()
         if not detail or not detail.entry then return end
@@ -349,34 +411,49 @@ function Log.Create(parent)
         else change,total=Raider.Services.RaidAudit.GetChange(detail.entry.id,detail.index) end
         if change and change.operationStatus then detail.entry.status=change.operationStatus end
         local action=string.gsub(string.gsub(Log.FormatAction(detail.entry),"|c%x%x%x%x%x%x%x%x",""),"|r","")
-        detail.summary:SetText(Gold("Who:").." "..White(detail.entry.author or "Unknown").."\n"..Gold("Action:").." "..White(action).."\n"..Gold("Time:").." "..White(Timestamp(detail.entry.timestamp)))
-        if change and change.status and change.status~="accepted" then detail.summary:SetText(detail.summary:GetText().."\n"..Gold("Status:").." "..White(statusCaptions[change.status] or change.status)) end
+        detail.summary[1].value:SetText(detail.entry.author or "Unknown")
+        detail.summary[2].value:SetText(action)
+        detail.summary[3].value:SetText(Timestamp(detail.entry.timestamp))
+        local status=change and change.status
+        local statusField=detail.summary[4]
+        if status and status~="accepted" then
+            statusField.value:SetText(statusCaptions[status] or status);statusField.label:Show();statusField.value:Show()
+        else statusField.label:Hide();statusField.value:Hide() end
         detail.fields=DetailsFields(change)
-        detail.count:SetText(total==0 and "No changes" or ("Change "..detail.index.." / "..total))
-        UI.SetButtonEnabled(detail.previous,detail.index>1);UI.SetButtonEnabled(detail.next,detail.index<total)
+        SetPage(detail,total==0 and 0 or detail.index,total,total>1)
         detail.canvas.layoutViewport:SetVerticalScroll(0)
         LayoutDetails(detail:GetWidth(),detail:GetHeight())
     end
     function controller:ShowDetails(entry)
         if not self:IsVisible() or not entry then return end
         if not detail then
-            detail=Dialog(frame,"Raid Log details",660,348);self.details=detail;detail.fieldRows={}
-            detail.summary=Label(detail,"",10,-36,640);detail.summary:SetTextColor(1,1,1)
-            if detail.summary.SetWordWrap then detail.summary:SetWordWrap(true) end
-            if detail.summary.SetNonSpaceWrap then detail.summary:SetNonSpaceWrap(true) end
+            detail=Dialog(frame,"Raid Log details",560,290);self.details=detail;detail.fieldRows={}
+            detail.summary={}
+            for index,caption in ipairs({"Who:","Action:","Time:","Status:"}) do
+                local label=Label(detail,caption,inset,0,50);label:SetTextColor(unpack(UI.Theme.colors.goldText))
+                local value=Label(detail,"",inset+55,0,0)
+                value:ClearAllPoints();value:SetPoint("TOPLEFT",label,"TOPLEFT",55,0)
+                if value.SetWordWrap then value:SetWordWrap(true) end
+                if value.SetNonSpaceWrap then value:SetNonSpaceWrap(true) end
+                detail.summary[index]={label=label,value=value}
+            end
             detail.body=UI.CreateContainer(nil,detail)
             detail.canvas=UI.CreateResponsiveCanvas(detail.body,"BootyRaiderLogDetail"..id)
-            detail.before=Label(detail.canvas,"Before",0,0,300);detail.before:SetTextColor(unpack(UI.Theme.colors.goldText))
-            detail.after=Label(detail.canvas,"After",320,0,300);detail.after:SetTextColor(unpack(UI.Theme.colors.goldText))
-            detail.empty=Label(detail.canvas,"",0,0,640)
-            detail.previous=UI.CreateButton(detail,nil,"<",26,22);detail.next=UI.CreateButton(detail,nil,">",26,22)
-            detail.previous:SetPoint("BOTTOMLEFT",detail,"BOTTOMLEFT",10,8);detail.next:SetPoint("LEFT",detail.previous,"RIGHT",6,0)
-            detail.count=UI.CreateLabel(detail,nil,"OVERLAY","GameFontHighlightSmall");detail.count:SetPoint("LEFT",detail.next,"RIGHT",8,0)
+            detail.beforePanel=UI.CreateContainer(nil,detail.canvas)
+            detail.afterPanel=UI.CreateContainer(nil,detail.canvas)
+            detail.beforePanel:SetPoint("TOPLEFT",detail.canvas,"TOPLEFT",0,0)
+            UI.ApplyInsetSurface(detail.beforePanel,"inset");UI.ApplyInsetSurface(detail.afterPanel,"inset")
+            detail.before=Label(detail.beforePanel,"Before",7,-5,0);detail.before:SetTextColor(unpack(UI.Theme.colors.goldText))
+            detail.after=Label(detail.afterPanel,"After",7,-5,0);detail.after:SetTextColor(unpack(UI.Theme.colors.goldText))
+            detail.empty=Label(detail.canvas,"",0,0,0)
+            detail.ok=CreateOK(detail)
+            CreatePager(detail,detail)
+            detail.count:SetPoint("BOTTOM",detail,"BOTTOM",0,inset)
             detail.previous:SetScript("OnClick",function() detail.index=detail.index-1;ShowChange() end)
             detail.next:SetScript("OnClick",function() detail.index=detail.index+1;ShowChange() end)
             function detail:LayoutContent(w,h) if self:IsShown() then LayoutDetails(w,h) end end
             detail:SetScript("OnHide",function()
-                detail.entry=nil;detail.fields=nil;detail.summary:SetText("")
+                detail.entry=nil;detail.fields=nil
                 for _,row in ipairs(detail.fieldRows) do for _,cell in ipairs({row.left,row.right}) do
                     cell:Hide();for _,link in ipairs(cell.links) do link.itemId=nil;link:Hide() end
                 end end
@@ -386,11 +463,14 @@ function Log.Create(parent)
         if UI.WindowStack then UI.WindowStack.Raise(detail,frame) end
     end
 
-    for index=1,pageSize do
+    local function CreateRow(index)
         local row=UI.CreateControl(nil,frame)
-        row:SetWidth(800);row:SetHeight(26);row.cells={}
+        row:SetWidth(800);row:SetHeight(rowHeight);row.cells={}
         for cell=1,3 do
-            row.cells[cell]=Label(row,"",positions[cell]-10,-5,widths[cell])
+            local label=Label(row,"",0,0,widths[cell])
+            label:ClearAllPoints();label:SetPoint("LEFT",row,"LEFT",positions[cell]-inset,0)
+            label:SetHeight(rowHeight-10);label:SetJustifyV("MIDDLE")
+            row.cells[cell]=label
             if cell==1 then row.cells[cell]:SetTextColor(unpack(UI.Theme.colors.goldText)) end
             if row.cells[cell].SetWordWrap then row.cells[cell]:SetWordWrap(false) end
         end
@@ -401,10 +481,11 @@ function Log.Create(parent)
         end)
         UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false)
         controller.rows[index]=row
+        return row
     end
 
     function controller:Refresh()
-        local pageSize=self.pageSize or 8
+        local pageSize=self.pageSize or 1
         if not self:IsVisible() or not self.raidId then return end
         local journal=Raider.Services.RaidJournal
         local state=journal and journal.GetStateStatus and journal.GetStateStatus(BootyRaiderDB,self.raidId)
@@ -419,19 +500,21 @@ function Log.Create(parent)
             if recordingButton.bootyActionIconKey~=icon then UI.SetActionButtonIcon(recordingButton,icon) end
             recordingButton:ClearAllPoints()
             if showOnlyStart then recordingButton:SetPoint("CENTER",frame,"CENTER",0,0)
-            else recordingButton:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",-10,10) end
+            else recordingButton:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-inset,-36) end
             recordingButton:Show()
         end
-        for _,widget in ipairs({self.hint,self.previous,self.next,self.count}) do if showOnlyStart then widget:Hide() else widget:Show() end end
+        self.hint:SetWidth(self.contentWidth-(self.recording and recordingButton:GetWidth()+inset or 0))
+        if showOnlyStart then self.hint:Hide() else self.hint:Show() end
         for _,heading in ipairs(self.headings) do if showOnlyStart then heading:Hide() else heading:Show() end end
         if showOnlyStart then
-            self.total=nil
+            self.total=nil;SetPage(self,0,0,false)
             self.empty:Hide()
             if detail then detail:Hide() end
             for _,row in ipairs(self.rows) do row.entry=nil;row:Hide() end
             return
         end
         self.hint:SetText(state and state.ready and not state.historyComplete and "Raid data is ready. Earlier actions are still downloading." or "Click an action for before/after details.")
+        self.offset=math.floor(self.offset/pageSize)*pageSize
         local entries,total=self.provider(self.raidId,self.offset,pageSize)
         if type(entries)~="table" or type(total)~="number" then error("Raid Log provider must return entries and total") end
         local offset=math.max(0,math.floor(math.max(0,total-1)/pageSize)*pageSize)
@@ -439,36 +522,38 @@ function Log.Create(parent)
             self.offset=offset;entries,total=self.provider(self.raidId,self.offset,pageSize)
         end
         self.total=total
-        local y=80
-        for index=1,pageSize do
-            local row,entry=self.rows[index],entries[index]
+        local y=logTop
+        local visible=math.min(pageSize,table.getn(entries))
+        for index=1,visible do
+            local row=self.rows[index] or CreateRow(index)
+            local entry=entries[index]
             row.entry=entry
-            if entry then
-                local texts={Timestamp(entry.timestamp),tostring(entry.author or "Unknown"),Log.FormatAction(entry)}
-                local height=26
-                for cell=1,3 do
-                    row.cells[cell]:SetText(texts[cell]);row.cells[cell]:SetHeight(16)
-                end
-                row:ClearAllPoints();row:SetPoint("TOPLEFT",frame,"TOPLEFT",10,-y)
-                row:SetHeight(height);row:Show();y=y+height
-            else
-                row:Hide()
-                for cell=1,3 do row.cells[cell]:SetText("") end
-            end
+            row.cells[1]:SetText(Timestamp(entry.timestamp))
+            row.cells[2]:SetText(tostring(entry.author or "Unknown"))
+            row.cells[3]:SetText(Log.FormatAction(entry));row.cells[3]:SetWidth(self.contentWidth-250)
+            row:SetWidth(self.contentWidth)
+            row:ClearAllPoints();row:SetPoint("TOPLEFT",frame,"TOPLEFT",inset,-y)
+            row:Show();y=y+rowHeight
         end
-        for index=pageSize+1,8 do self.rows[index].entry=nil;self.rows[index]:Hide() end
-        if total==0 then self.empty:Show();y=112 else self.empty:Hide() end
-        -- Keep the user-selected window height.
-        self.count:SetText(total==0 and "0 actions" or (self.offset+1).."-"..math.min(self.offset+pageSize,total).." / "..total.." actions")
-        UI.SetButtonEnabled(self.previous,self.offset>0)
-        UI.SetButtonEnabled(self.next,self.offset+pageSize<total)
+        for index=visible+1,table.getn(self.rows) do
+            local row=self.rows[index]
+            row.entry=nil;row:Hide()
+        end
+        if total==0 then self.empty:Show();y=y+rowHeight else self.empty:Hide() end
+        self.count:ClearAllPoints();self.count:SetPoint("TOP",frame,"TOP",0,-y-pagerGap)
+        SetPage(self,total==0 and 0 or (math.floor(self.offset/pageSize)+1),math.ceil(total/pageSize),true)
         if detail and detail:IsVisible() and detail.entry then ShowChange() end
     end
     function frame:LayoutContent(w,h)
-        controller.hint:SetWidth(w-20);controller.empty:SetWidth(w-20)
-        local previous=controller.pageSize;controller.pageSize=math.max(1,math.min(pageSize,math.floor((h-116)/26)))
-        local actionWidth=w-270;controller.headings[3]:SetWidth(actionWidth)
-        for _,row in ipairs(controller.rows) do row:SetWidth(w-20);row.cells[3]:SetWidth(actionWidth) end
+        local contentWidth=w-2*inset
+        controller.contentWidth=contentWidth
+        controller.hint:SetWidth(contentWidth-(controller.recording and recordingButton:GetWidth()+inset or 0))
+        controller.empty:SetWidth(contentWidth)
+        local previous=controller.pageSize
+        local available=h-logTop-inset-footerHeight-controller.count:GetHeight()-2*pagerGap
+        controller.pageSize=math.max(1,math.min(pageLimit,math.floor(available/rowHeight)))
+        controller.headings[3]:SetWidth(contentWidth-250)
+        for _,row in ipairs(controller.rows) do row:SetWidth(contentWidth);row.cells[3]:SetWidth(contentWidth-250) end
         if previous~=nil and previous~=controller.pageSize and controller:IsVisible() and controller.raidId then controller:Refresh() end
     end
     function controller:Open(raidId,provider)
@@ -479,12 +564,12 @@ function Log.Create(parent)
     end
     function controller:Close() frame:Hide() end
     function controller:IsVisible() return frame:IsVisible() end
-    controller.previous:SetScript("OnClick",function() controller.offset=math.max(0,controller.offset-(controller.pageSize or pageSize));controller:Refresh() end)
+    controller.previous:SetScript("OnClick",function() controller.offset=math.max(0,controller.offset-controller.pageSize);controller:Refresh() end)
     controller.next:SetScript("OnClick",function()
-        if controller.offset+(controller.pageSize or pageSize)<(controller.total or 0) then controller.offset=controller.offset+(controller.pageSize or pageSize);controller:Refresh() end
+        if controller.offset+controller.pageSize<(controller.total or 0) then controller.offset=controller.offset+controller.pageSize;controller:Refresh() end
     end)
     frame:SetScript("OnHide",function()
-        if detail then detail:Hide();detail.entry=nil;detail.fields=nil;detail.summary:SetText("") end
+        if detail then detail:Hide();detail.entry=nil;detail.fields=nil end
         for _,row in ipairs(controller.rows) do row.entry=nil;for _,cell in ipairs(row.cells) do cell:SetText("") end end
         controller.provider=nil;controller.raidId=nil;controller.total=nil;controller.revision=nil
     end)

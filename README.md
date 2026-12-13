@@ -26,7 +26,8 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Tmog uses equipment slots, including all main-hand, off-hand and ranged items.
 - Soft Reserve import, matching for late arrivals and manual edits. Use **Add Item** to enter a reserve by name.
 - SR-only roll invitations list players with valid reserves, including explicit loot-rights exceptions.
-- Raid Stats and CSR points from saved, ended raids.
+- Raid Stats and CSR points from saved, ended raids. Select one raid and confirm **Remove** to remove its statistics and CSR from history. If the journal is being reconciled, keep the confirmation open while the removal waits.
+- Resize **Raid Log** to change the number of visible actions. Select an action to compare its **Before** and **After** values. Hover linked item names to see their tooltips.
 - CSR can be read outside WoW from existing saved data using the shared Lua calculation.
 - Configure rank points and archive days in **Settings → BootyRaider → Addon UI → CSR → Rules**.
 - New raids retain their rules; **Apply current rules to existing CSR** temporarily recalculates history.
@@ -42,7 +43,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 ## Installation
 
-- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.30 or later and **BootyRaider** in `Interface/AddOns`.
+- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.31 or later and **BootyRaider** in `Interface/AddOns`.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use compatible BootyRaider builds. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.

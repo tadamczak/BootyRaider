@@ -55,11 +55,11 @@ local function OnSoftReserveEditClick()
     local row = this.ownerRow
     if row and row.controller and row.controller.onEditSoftReserve then row.controller.onEditSoftReserve(row) end
 end
-local function OpenLootItem(owner)
+local function OpenLootItem(owner, target)
     if not IsShiftKeyDown() and not IsControlKeyDown() and Raider.Modules.MasterLootWindow and Raider.Modules.MasterLootWindow.ShowHistory then
         Raider.Modules.MasterLootWindow.ShowHistory(owner.itemLink or owner.itemName, owner.rollHistory, owner.itemId, owner.itemName)
     else
-        Raider.UI.ComponentsAPI.HandleItemClick(owner)
+        Raider.UI.ComponentsAPI.HandleItemClick(owner, target)
     end
 end
 
@@ -149,8 +149,8 @@ function List.CreateListRow(parent, index, controller)
     else
         row.srHit:SetScript("OnEnter", function() ShowSoftReserveItem(this, this) end)
         row.srHit:SetScript("OnLeave", OnSoftReserveLeave)
+        row.srHit:SetScript("OnClick", OnSoftReserveClick)
     end
-    row.srHit:SetScript("OnClick", OnSoftReserveClick)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     Raider.UI.ComponentsAPI.ApplyInsetSurface(row, "borderedRow")
     row.lootPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, row)
@@ -200,8 +200,9 @@ function List.CreateListRow(parent, index, controller)
         if not UI.CreateItemNameTarget then
             lootRow.hit:SetScript("OnEnter", function() UI.ShowItemTooltip(this) end)
             lootRow.hit:SetScript("OnLeave", OnSoftReserveLeave)
+            lootRow.hit:SetScript("OnClick", function() OpenLootItem(this) end)
         end
-        lootRow.hit:SetScript("OnClick", function() OpenLootItem(this) end); lootRow.hit:Hide()
+        lootRow.hit:Hide()
         row.lootRows[lootIndex] = lootRow
     end
     row.lootScroll = Raider.UI.ComponentsAPI.CreateScrollFrame((parent.bootyLootScrollPrefix or "BootyRaiderRaidLootScroll") .. index, row.lootPanel, "FauxScrollFrameTemplate")

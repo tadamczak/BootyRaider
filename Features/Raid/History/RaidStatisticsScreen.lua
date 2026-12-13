@@ -87,6 +87,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
     page.statisticsController = controller
     host.statisticsController = controller
     controller.itemDialog = Raider.UI.ComponentsAPI.CreateItemListDialog("BootyRaiderRaidStatisticsItems",{
+        suppressRowHover=function(kind) return kind=="loot" end,
         getSize=function(kind)
             local sizes=Raider.Database.Ensure().raidStatsItemWindowSizes
             local size=type(sizes)=="table" and sizes[kind]
@@ -196,20 +197,19 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
         if UI.WindowStack then UI.WindowStack.Register(dialog, {owner = page}) end
         return dialog
     end
-    controller.removeDialog = CreateModal("BootyRaiderRemoveRaidStatisticDialog", "Remove raid from history?", 145)
-    controller.removeDialog.message = Raider.UI.ComponentsAPI.CreateLabel(controller.removeDialog, nil, "OVERLAY", "GameFontHighlight")
-    controller.removeDialog.message:SetPoint("TOPLEFT", controller.removeDialog, "TOPLEFT", 18, -50); controller.removeDialog.message:SetWidth(324); controller.removeDialog.message:SetJustifyH("LEFT")
-    controller.removeDialog.cancel = Raider.UI.ComponentsAPI.CreateButton(controller.removeDialog, nil, "Cancel", 86, 24); controller.removeDialog.cancel:SetPoint("BOTTOMLEFT", controller.removeDialog, "BOTTOMLEFT", 72, 18)
-    controller.removeDialog.remove = Raider.UI.ComponentsAPI.CreateButton(controller.removeDialog, nil, "Remove", 86, 24); controller.removeDialog.remove:SetPoint("BOTTOMRIGHT", controller.removeDialog, "BOTTOMRIGHT", -72, 18)
-    controller.removeDialog.cancel:SetScript("OnClick", function() controller.removeDialog:Hide() end)
-    controller.removeDialog.remove:SetScript("OnClick", function()
-        if not CanManageHistory() then controller.removeDialog:Hide(); controller:Refresh(); return end
-        local raidId = controller.removeDialog.raidId
-        controller.removeDialog:Hide()
-        if raidId and controller.deleteEntry and controller.deleteEntry(raidId) then
-            controller.selectedHistoryIds[raidId] = nil
-            controller:Refresh()
+    local removeDialog = UI.Window.CreateProjectConfirmation("BootyRaiderRemoveRaidStatisticDialog", "Remove raid from history?", "Remove", "trash")
+    controller.removeDialog = removeDialog
+    if Raider.Artwork then Raider.Artwork.AttachWindow(removeDialog) end
+    if UI.WindowStack then UI.WindowStack.SetOwner(removeDialog, page) end
+    local pendingRemove
+    local hideRemoveDialog=removeDialog:GetScript("OnHide")
+    removeDialog:SetScript("OnHide",function()
+        if hideRemoveDialog then hideRemoveDialog() end
+        if pendingRemove then
+            local request=pendingRemove
+            pendingRemove=nil;request.cancel()
         end
+        UI.SetButtonEnabled(removeDialog.yes,true)
     end)
     controller.editDialog = CreateModal("BootyRaiderEditRaidStatisticDialog", "Save raid changes", 275)
     local function CreateEditCheckbox(label, y)
@@ -281,12 +281,47 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
         controller.editMode=true;controller.editError:Hide();controller:Render()
     end
     local function OnRemoveRaid()
-        if not CanManageHistory() then return end
-        controller.removeDialog.raidId = this.raidId
-        controller.removeDialog.message:SetText("Remove raid " .. tostring(this.raidId or "") .. " from Raid Statistics and CSR history?")
-        local messageHeight=math.max(32,UI.MeasureTextHeight(controller.removeDialog.message,controller.removeDialog:GetWidth()-16))
-        controller.removeDialog.message:SetHeight(messageHeight);controller.removeDialog:SetHeight(messageHeight+78)
-        controller.removeDialog:Show()
+        local raidId = this.raidId
+        if not raidId or not controller.deleteEntry or not CanManageHistory() then return end
+        local expectedSyncRaidId = controller.singleRaid and controller.singleRaid.syncRaidId
+        local function OpenConfirmation(message,action)
+            removeDialog:Open(message,action)
+            if UI.WindowStack then UI.WindowStack.Raise(removeDialog,page) end
+        end
+        local function Remove()
+            if not CanManageHistory() then removeDialog:Hide();controller:Refresh();return end
+            local ok, reason, reconcilingRaid = controller.deleteEntry(raidId,expectedSyncRaidId)
+            if not ok then
+                if reason=="reconciliation-pending" then
+                    local replica=Raider.Runtime and Raider.Runtime.replica
+                    if reconcilingRaid and replica and replica.AfterReconciliation then
+                        expectedSyncRaidId=reconcilingRaid
+                        local request={}
+                        request.cancel=replica.AfterReconciliation(reconcilingRaid,function()
+                            if pendingRemove~=request then return end
+                            pendingRemove=nil
+                            UI.SetButtonEnabled(removeDialog.yes,true)
+                            if removeDialog:IsVisible() then Remove() end
+                        end)
+                        if request.cancel then
+                            pendingRemove=request
+                            OpenConfirmation("Waiting for raid synchronization before removing " .. raidId .. ".")
+                            UI.SetButtonEnabled(removeDialog.yes,false)
+                            return
+                        end
+                    end
+                    reason="Raid data is still being prepared. Try again shortly."
+                elseif reason=="conflict-requires-resolution" then
+                    reason="Resolve the synchronization conflict for this raid before removing it."
+                end
+                OpenConfirmation(reason or "This saved raid could not be removed.",Remove)
+                return
+            end
+            removeDialog:Hide()
+            controller.selectedHistoryIds[raidId] = nil
+            controller:Refresh()
+        end
+        OpenConfirmation("Remove raid " .. raidId .. " from Raid Statistics and CSR history?",Remove)
     end
     controller.headerEdit:SetScript("OnClick", OnEditRaid); controller.headerRemove:SetScript("OnClick", OnRemoveRaid)
     local function EditFailure(message)
@@ -312,8 +347,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
                 printMessage=function() end,
             })
             controller.lootRulesDialog.title:SetText("Loot Rules - saved raid")
-            controller.lootRulesDialog.save:SetText("Apply")
-            UI.AttachTooltip(controller.lootRulesDialog.save,"Apply to draft","Apply these rules to the edited raid. Save raid changes to keep them.")
+            UI.AttachTooltip(controller.lootRulesDialog.save,"Save loot rules","Save these rules to the edited raid. Use Save raid changes to keep them.")
         end
         controller.lootRulesDialog:Open()
     end)
@@ -347,8 +381,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
         controller.editError:Hide();controller.editDialog.raidId=controller.editingRaidId;controller.editDialog.attendance:SetChecked(controller.editingEntry.attendanceEnabled~=false and 1 or nil);controller.editDialog.csr:SetChecked(controller.editingEntry.csrEnabled~=false and 1 or nil)
         controller.editDialog:SetRaidType(controller.editingEntry.raidName);controller.editDialog.message:SetText("Save changes to this raid, its attendance, Soft Reserves and loot rules?");LayoutEditDialog();controller.editDialog:Show()
     end)
-    UI.Window.StyleProjectDialog(controller.removeDialog); UI.Window.StyleProjectDialog(controller.editDialog)
-    if Raider.Artwork then Raider.Artwork.AttachWindow(controller.removeDialog) end
+    UI.Window.StyleProjectDialog(controller.editDialog)
     if Raider.Artwork then Raider.Artwork.AttachWindow(controller.editDialog) end
     controller.playerHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "Player", 264, -150, 120, nil, false)
     controller.attendanceHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "Attendance", 386, -150, 66, nil, false)
@@ -373,8 +406,9 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
         else
             row.srDirect:SetScript("OnEnter", function() ShowDirectItem(this, this) end)
             row.srDirect:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            row.srDirect:SetScript("OnClick", function() UI.HandleItemClick(this) end)
         end
-        row.srDirect:SetScript("OnClick", function() UI.HandleItemClick(this) end); row.srDirect:Hide()
+        row.srDirect:Hide()
         row.srMissing = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.srMissing:SetPoint("LEFT", row, "LEFT", 190, 0); row.srMissing:SetText("-"); row.srMissing:Hide()
         row.loot = Raider.UI.ComponentsAPI.CreateIconButton(row, nil, "Interface\\Icons\\INV_Misc_Bag_10", 20, 2); row.loot:SetPoint("RIGHT", row, "RIGHT", -8, 0); row.loot.ownerRow = row; row.loot.itemKind = "loot"; row.loot.statisticsController = controller; row.loot:SetScript("OnClick", OnItemsClick)
         row.nameEdit=UI.CreateFramedEditBox(row,nil,110);row.nameEdit.ownerRow=row;row.nameEdit:SetScript("OnTextChanged",function() UpdateEditMember(this.ownerRow) end);row.nameEdit:Hide()
@@ -411,15 +445,15 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
     UI.AttachTooltip(controller.selectAll,"Select all","Select or deselect every raid currently shown by these filters.")
     controller.filterControls={controller.raidFilter,controller.searchGroup,controller.fromGroup,controller.toGroup,controller.selectAllGroup}
     controller.flow={}
-    for _,dialog in ipairs({controller.removeDialog,controller.editDialog}) do
+    do
+        local dialog=controller.editDialog
         dialog:SetWidth(320)
         if not dialog.close then dialog.close=UI.CreateWindowButton(dialog,nil,"close");dialog.close:SetPoint("TOPRIGHT",dialog,"TOPRIGHT",-6,-6);dialog.close:SetScript("OnClick",function() this:GetParent():Hide() end) end
-        local action=dialog.remove or dialog.save
+        local action=dialog.save
         UI.StyleActionButton(action);UI.StyleActionButton(dialog.cancel)
         action:ClearAllPoints();action:SetPoint("BOTTOMRIGHT",dialog,"BOTTOMRIGHT",-8,8)
         dialog.cancel:ClearAllPoints();dialog.cancel:SetPoint("RIGHT",action,"LEFT",-8,0)
     end
-    controller.removeDialog.message:ClearAllPoints();controller.removeDialog.message:SetPoint("TOPLEFT",controller.removeDialog,"TOPLEFT",8,-36);controller.removeDialog.message:SetWidth(304);controller.removeDialog.message:SetJustifyH("CENTER")
     controller.editDialog.message:ClearAllPoints();controller.editDialog.message:SetPoint("TOPLEFT",controller.editDialog,"TOPLEFT",8,-36);controller.editDialog.message:SetWidth(304)
     controller.editDialog.attendance:ClearAllPoints();controller.editDialog.attendance:SetPoint("TOPLEFT",controller.editDialog,"TOPLEFT",8,-84)
     controller.editDialog.csr:ClearAllPoints();controller.editDialog.csr:SetPoint("TOPLEFT",controller.editDialog,"TOPLEFT",8,-114)

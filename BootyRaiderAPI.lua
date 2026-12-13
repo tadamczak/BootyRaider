@@ -247,7 +247,7 @@ standaloneHeaderArtwork.resolve = function()
     return Raider.Artwork.Header(value)
 end
 local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,version=Raider.version,apiVersion=1,OnHostReady=HostReady,
-    ownsCommands=true,protectedProfileName="BootyRaider Default",compactSettingsHeader=true,
+    ownsCommands=true,protectedProfileName="BootyRaider Default",compactSettingsHeader=true,settingsTitle="Settings",
     Initialize=Runtime.Initialize,Start=Runtime.Initialize,Stop=Runtime.Stop,IsBusy=Runtime.IsBusy,GetSettings=Raider.Settings.Get,
     OnActivationFailed=Runtime.OnActivationFailed,
     GetDatabase=Raider.Database.Ensure,GetProfilingTargets=Raider.GetProfilingTargets,GetDatabaseStatistics=Raider.GetDatabaseStatistics,GetQuickMenu=QuickMenu,ResetSettings=Raider.Settings.Reset,OnSettingChanged=Raider.OnSettingChanged,Command=Raider.HandleCommand,
