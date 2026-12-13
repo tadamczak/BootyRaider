@@ -27,7 +27,8 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Configure auto-loot presets and Loot Master window opacity in **Settings → BootyRaider → Addon UI → Raid → Loot Master Mode**. Default preset inclusions cover MC cores and BWL Elementium Ore.
 - Rank checkboxes grant extra rights; ordinary MS / OS / eligible Tmog rolls do not require them.
 - Tmog uses equipment slots, including all main-hand, off-hand and ranged items.
-- Soft Reserve import, matching for late arrivals and manual edits. Use **Add Item** to enter a reserve by name.
+- Soft Reserve import, matching for late arrivals and manual edits. Type a name or Shift-click an item into the focused field, then click **Add Item**. Players who opt out via **Fix Soft Reserve assignments** or submit an empty reservation appear as **No soft reserve** and clear the Missing SR warning for their character.
+- **Set Highly Contested Items** provides separate defaults for Blackwing Lair, Molten Core and Onyxia's Lair. Molten Core priority notes are shown in the list. **Share Rules** lists **Standard MS/OS** for ranks with standard rolling rights only.
 - SR-only roll invitations list players with valid reserves, including explicit loot-rights exceptions.
 - Raid Stats and CSR points from saved, ended raids. Select one raid and confirm **Remove** to remove its statistics and CSR from history. If the addon is still preparing local raid history, keep the confirmation open while the removal waits.
 - Resize **Raid Log** to change the number of visible actions. Select an action to compare its **Before** and **After** values. Hover linked item names to see their tooltips.

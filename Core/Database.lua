@@ -340,7 +340,7 @@ local ownedExact = {
     groupLayoutVersion=true, useBootyRaidTab=true, useBootyRaidLogo=true,
     outOfFocusOpacity=true, reyCoinPanelWidth=true, reyCoinPanelHeight=true,
     masterLootWindowWidth=true, masterLootWindowHeight=true,
-    lootRulesByRank=true, highlyContestedItems=true, highlyContestedItemsCustomized=true,
+    lootRulesByRank=true, highlyContestedItems=true, highlyContestedItemsCustomized=true, highlyContestedItemsByRaid=true,
     softReserveHistory=true, presentation=true, raidLootRulesVersion=true, hideMinimapIcon=true,
 }
 function Database.OwnsField(key)
@@ -454,26 +454,38 @@ function Database.SaveLootRules(rules)
 end
 
 local defaultHighlyContestedItems = {
-    "Heavy Dark Iron Ring", "Lost Dark Iron Chain", "Fireguard Shoulders", "Runed Wardstone",
-    "Talisman of Ephemeral Power", "Wild Growth Spaulders", "Molten Emberstone",
-    "Sigil of Ancient Accord", "Onslaught Girdle", "Band of Accuria",
-    "Yoxtez, Black Breath of the Dragonflight", "Broodwarden's Bulwarkblade",
+    ["Blackwing Lair"] = {
+        "The Untamed Blade", "Drake Fang Talisman", "Rejuvenating Gem", "Ashjre'thul, Crossbow of Smiting",
+        "Chromatically Tempered Swords", "Ashkandi, Greatsword of the Brotherhood", "Neltharion's Tear",
+        "Prestor's Talisman of Connivery", "Staff of the Shadowflame", "Lok'amir il Romathis",
+    },
+    ["Molten Core"] = {
+        "Heavy Dark Iron Ring - Druid prio", "Lost Dark Iron Chain - Druid prio",
+        "Fireguard Shoulders - Tank prio", "Runed Wardstone - Tank prio",
+        "Wild Growth Spaulders", "Molten Emberstone", "Sigil of Ancient Accord", "Onslaught Girdle", "Band of Accuria - Tanks prio",
+    },
+    ["Onyxia's Lair"] = { "Yoxtez, Black Breath of the Dragonflight", "Broodwarden's Bulwarkblade" },
 }
+local emptyContestedItems = {}
 
-function Database.GetHighlyContestedItems()
-    Database.Ensure()
-    if type(BootyRaiderDB.highlyContestedItems) ~= "table"
-        or (table.getn(BootyRaiderDB.highlyContestedItems) == 0 and not BootyRaiderDB.highlyContestedItemsCustomized) then
-        local items = {}
-        local index
-        for index = 1, table.getn(defaultHighlyContestedItems) do items[index] = defaultHighlyContestedItems[index] end
-        BootyRaiderDB.highlyContestedItems = items
-    end
-    return BootyRaiderDB.highlyContestedItems
+local function ContestedRaidKey(raidName)
+    local attendance = BootyRaiderDB.raidAttendance
+    return raidName or (attendance and attendance.raidName) or "Other"
 end
 
-function Database.SaveHighlyContestedItems(items)
-    Database.Ensure()
+function Database.GetHighlyContestedItems(raidName)
+    local db = Database.Ensure()
+    local key = ContestedRaidKey(raidName)
+    local overrides = db.highlyContestedItemsByRaid
+    if type(overrides) == "table" and type(overrides[key]) == "table" then return overrides[key] end
+    if db.highlyContestedItemsCustomized and type(db.highlyContestedItems) == "table" then
+        return db.highlyContestedItems
+    end
+    return defaultHighlyContestedItems[key] or emptyContestedItems
+end
+
+function Database.SaveHighlyContestedItems(items, raidName)
+    local db = Database.Ensure()
     local saved, seen, count = {}, {}, 0
     local index
     for index = 1, table.getn(items or {}) do
@@ -482,8 +494,8 @@ function Database.SaveHighlyContestedItems(items)
         local key = string.lower(name)
         if name ~= "" and not seen[key] then count = count + 1; saved[count] = name; seen[key] = true end
     end
-    BootyRaiderDB.highlyContestedItems = saved
-    BootyRaiderDB.highlyContestedItemsCustomized = true
+    if type(db.highlyContestedItemsByRaid) ~= "table" then db.highlyContestedItemsByRaid = {} end
+    db.highlyContestedItemsByRaid[ContestedRaidKey(raidName)] = saved
     return count
 end
 

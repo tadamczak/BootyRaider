@@ -139,7 +139,7 @@ local function CreateReserveWarning(page, createWarning, refresh, dialogName, di
         local dialog = warning.dialog
         local descriptions = {
             unmatchedNames = "Imported Soft Reserves that are not assigned to a current raid member.",
-            missingNames = "Current raid members who do not have an imported Soft Reserve.",
+            missingNames = "Current raid members who have yet to specify a Soft Reserve.",
             invalidNames = "Raid members whose Soft Reserve is excluded by their loot rights.",
         }
         dialog.description:SetText(descriptions[key])
@@ -163,9 +163,13 @@ local function CreateReserveWarning(page, createWarning, refresh, dialogName, di
             if not row then
                 row = Raider.UI.ComponentsAPI.CreateButton(dialog.canvas, nil, "", width, 22)
                 Raider.UI.ComponentsAPI.SetButtonLabelInsets(row, 6, 6)
-                Raider.UI.ComponentsAPI.SetRowColor(row, warningRowColor, 1)
                 dialog.playerRows[index] = row
             end
+            if key == "missingNames" then
+                local even = math.mod(index, 2) == 0
+                UI.SetAlternatingRowColor(row, BootyRaiderDB.raidListBackgroundColor, index, BootyRaiderDB.raidListOddLightness)
+                UI.SetClassicRowShade(row, even, false)
+            else UI.SetRowColor(row, warningRowColor, 1) end
             row:ClearAllPoints(); row:SetPoint("TOPLEFT", dialog.canvas, "TOPLEFT", 0, -(index-1)*24)
             local caption = SoftReserve.SoftReservePlayerLabel(names[index], attendance)
             if key == "invalidNames" then
@@ -439,7 +443,7 @@ function SoftReserve.CreateSoftReserveFixDialog(page, applyAssignments, refresh)
         self.message:SetText("")
         local importInfo = attendance and attendance.softReserveImport
         if not importInfo or not importInfo.missingNames or not importInfo.unmatchedReservations then return end
-        self.attendance = attendance; self.importInfo = importInfo; self.missing = importInfo.missingNames; self.assignments = {}; self.selectedReservation=nil;self.dragged=nil;self.leftOffset = 0; self.rightOffset = 0
+        self.attendance = attendance; self.importInfo = importInfo; self.missing = Raider.Services.RaidRes.GetMissingNames(attendance); self.assignments = {}; self.selectedReservation=nil;self.dragged=nil;self.leftOffset = 0; self.rightOffset = 0
         self.raidId=attendance.syncRaidId
         local keys={"import:sr","raid:lifecycle"}
         for _,name in ipairs(self.missing) do table.insert(keys,"sr:"..string.lower(name)) end

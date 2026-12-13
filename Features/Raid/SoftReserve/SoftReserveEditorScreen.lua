@@ -29,7 +29,8 @@ local function Dialog(name, title, page, height)
         local footerHeight = math.ceil(math.max(buttonHeight, UI.MeasureTextHeight(self.message, messageWidth, true)))
         self.message:SetHeight(footerHeight)
         local extra = footerHeight - buttonHeight
-        self:SetHeight(height + extra)
+        local fullHeight = (self.bodyHeight or height) + extra
+        if self:GetHeight() ~= fullHeight then self:SetHeight(fullHeight) end
         self.save:ClearAllPoints()
         self.save:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -inset, inset + extra/2)
     end
@@ -48,11 +49,17 @@ local function PageArrow(frame, direction)
     return button
 end
 
-local function PagedList(frame, x, width, top, render, clicked, showItem)
+local function PagedList(frame, x, width, top, render, clicked, showItem, hideEmptyPager)
     local pageSize, rowHeight, rowStep = 9, 22, 23
     local list = {offset=0, values={}, rows={}}
     list.previous = PageArrow(frame, "left")
-    list.previous:SetPoint("TOPLEFT", frame, "TOPLEFT", x, top-(pageSize-1)*rowStep-rowHeight-4)
+    function list:PlacePager(rows)
+        if self.pagerRows == rows then return end
+        self.pagerRows = rows
+        self.previous:ClearAllPoints()
+        self.previous:SetPoint("TOPLEFT", frame, "TOPLEFT", x, top - rows * rowStep - 3)
+    end
+    list:PlacePager(pageSize)
     list.count = UI.CreateLabel(frame, nil, "OVERLAY", "GameFontHighlightSmall")
     list.count:SetPoint("LEFT", list.previous, "RIGHT", 8, 0)
     list.next = PageArrow(frame, "right")
@@ -67,6 +74,10 @@ local function PagedList(frame, x, width, top, render, clicked, showItem)
             if row.itemNameTarget then row.itemNameTarget:Fit(value, width-12) end
         end
         self.count:SetText(total .. (total==1 and " entry" or " entries"))
+        if hideEmptyPager then
+            local setVisible = total > 0 and "Show" or "Hide"
+            self.previous[setVisible](self.previous); self.count[setVisible](self.count); self.next[setVisible](self.next)
+        end
         UI.SetButtonEnabled(self.previous, self.offset>0)
         UI.SetButtonEnabled(self.next, self.offset+pageSize<total)
     end
@@ -100,9 +111,11 @@ end
 function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
     local frame = Dialog("BootyRaiderReserveEditor", "Edit Soft Reserves", page, 366)
     local selected, allItems, originalIds, originalException = {}, {}, {}, false
+    local reference = Raider.Services.ItemReference
     frame.search = UI.CreateFramedEditBox(frame, nil, 197)
     frame.search:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -62); frame.search:SetAutoFocus(false)
-    UI.AttachPlaceholder(frame.search, "Search or type item name...")
+    frame.search:SetMaxLetters(300)
+    UI.AttachPlaceholder(frame.search, "Search, type or link an item...")
     frame.selectedTitle = UI.CreateLabel(frame, nil, "OVERLAY", "GameFontNormalSmall")
     frame.selectedTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 330, -68)
     frame.selectedTitle:SetText("Selected SR (click to remove)")
@@ -130,51 +143,63 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         frame:SetScript("OnUpdate",RefreshItemTick)
     end
     local function RenderItem(row, id)
-        LoadItem(id)
-        row.itemId = tonumber(id)
+        local linkedId = reference.LinkItemId(id)
+        row.itemId, row.itemLink = linkedId or tonumber(id), linkedId and id or nil
+        LoadItem(row.itemId)
         if row.itemId and GetItemInfo(row.itemId) then
             itemNames[row.itemId]=Raider.Services.ItemReference.Name(row.itemId)
             itemLabels[row.itemId]=UI.GetItemLabel(row.itemId)
         end
         row.fullText = ResolvedName(id)
         if row.itemId then
-            row:SetText(itemLabels[row.itemId] or UI.GetItemLabel(row.itemId))
+            row:SetText(row.itemLink or itemLabels[row.itemId] or UI.GetItemLabel(row.itemId))
         else row:SetText(UI.ShortenText(row.fullText, 38)) end
-        UI.SetClassicButtonSelected(row, selected[1]==id)
+        local selectedId = reference.LinkItemId(selected[1]) or selected[1]
+        UI.SetClassicButtonSelected(row, selectedId==(linkedId or id))
         UI.ApplyDropdownChoiceSurface(row)
     end
+    local function LayoutOptions()
+        local rows = math.min(9, math.max(table.getn(available.values), table.getn(chosen.values)))
+        available:PlacePager(rows); chosen:PlacePager(rows)
+        frame.bodyHeight = 133 + rows * 23 + (rows > 0 and 26 or 0)
+        frame:SetMessage(frame.message:GetText())
+    end
     local function Filter()
-        local query = string.lower(frame.search:GetText() or "")
+        local text = frame.search:GetText() or ""
+        local linkedId = reference.LinkItemId(text)
+        local query = string.lower(text)
         available.values = {}
         for _, id in ipairs(allItems) do
-            if query=="" or string.find(string.lower(ResolvedName(id)),query,1,true) or string.find(tostring(id),query,1,true) then
+            if linkedId == id or not linkedId and (query=="" or string.find(string.lower(ResolvedName(id)),query,1,true) or string.find(tostring(id),query,1,true)) then
                 table.insert(available.values,id)
             end
         end
-        available.offset=0; available:Refresh()
+        available.offset=0; available:Refresh(); LayoutOptions()
     end
     local function ShowReserveItem(row, target)
         if row.itemId then
             UI.ShowItemTooltip(row, target)
-            if itemLabels[row.itemId] then row:SetText(itemLabels[row.itemId])
+            if row.itemLink or itemLabels[row.itemId] then row:SetText(row.itemLink or itemLabels[row.itemId])
             elseif GetItemInfo(row.itemId) then chosen:Refresh(); available:Refresh() end
         elseif row.fullText then
             UI.AnchorTooltip(target); GameTooltip:SetText(row.fullText); GameTooltip:Show()
         end
     end
     available = PagedList(frame, 12, 295, -94, RenderItem, function(id)
-        selected={id}; chosen.values=selected; chosen:Refresh(); available:Refresh()
-    end, ShowReserveItem)
+        selected={id}; chosen.values=selected; chosen:Refresh(); available:Refresh(); LayoutOptions()
+    end, ShowReserveItem, true)
     chosen = PagedList(frame, 330, 298, -94, RenderItem, function(_, index)
-        table.remove(selected,index); chosen:Refresh(); available:Refresh()
-    end, ShowReserveItem)
+        table.remove(selected,index); chosen:Refresh(); available:Refresh(); LayoutOptions()
+    end, ShowReserveItem, true)
     frame.addName = UI.CreateButton(frame, nil, "Add Item", 90, 22)
     frame.addName:SetPoint("TOPLEFT", frame, "TOPLEFT", 217, -62)
     frame.addName:SetScript("OnClick", function()
-        local name = Raider.Services.ItemReference.NormalizeName(frame.search:GetText())
-        if not name then frame:SetMessage("Enter an item name (up to 120 characters)."); return end
-        selected={name}; chosen.values=selected; chosen:Refresh(); available:Refresh()
-        frame:SetMessage("Added by name: " .. name)
+        local text = frame.search:GetText()
+        local linkId = reference.LinkItemId(text)
+        local item = linkId and text or reference.NormalizeName(text)
+        if not item then frame:SetMessage("Enter an item name or Shift-click an item."); return end
+        selected={item}; chosen.values=selected; chosen:Refresh(); available:Refresh(); LayoutOptions()
+        frame:SetMessage(linkId and "Added: " .. (reference.Name(item) or ItemText(linkId)) or "Added by name: " .. item)
     end)
     frame.available, frame.chosen = available, chosen
     frame.search:SetScript("OnTextChanged", Filter)
@@ -208,19 +233,11 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
                 if Raider.Artwork then Raider.Artwork.AttachWindow(frame.confirm) end
                 if UI.WindowStack then UI.WindowStack.SetOwner(frame.confirm,frame) end
             end
-            local confirm=frame.confirm
-            confirm.label:SetWidth(confirm:GetWidth()-16);confirm.label:SetHeight(0)
-            confirm:Open(frame.memberName.." has no SR loot rights.\nNo SR exception selected.\nSave this SR anyway?",function() Save(true) end)
-            -- Some clients report the old constrained FontString height. The
-            -- three explicit lines still need their full line boxes.
-            local _,size=confirm.label:GetFont()
-            local spacing=confirm.label.GetSpacing and confirm.label:GetSpacing() or 0
-            local height=math.max(confirm.label:GetHeight(),3*(size+2)+2*spacing)
-            confirm.label:SetHeight(height);confirm:SetHeight(height+78)
+            frame.confirm:Open(frame.memberName.." has no SR loot rights. Save this SR without an exception?",function() Save(true) end)
             return
         end
         local changed = table.getn(selected) ~= table.getn(originalIds)
-        for index, id in ipairs(selected) do if id ~= originalIds[index] then changed = true end end
+        for index, id in ipairs(selected) do if (reference.LinkItemId(id) or id) ~= originalIds[index] then changed = true end end
         if changed or allowed ~= originalException then
             local ok, failure = Raider.Services.RaidRes.SetMemberReservations(frame.attendance,frame.memberName,selected,allowed)
             if not ok then frame:SetMessage(failure); return end
@@ -244,7 +261,7 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         UI.SetButtonEnabled(self.exception,not hasRights)
         self.exceptionLabel:SetAlpha(hasRights and 0.45 or 1)
         self.exception:SetChecked(not hasRights and originalException)
-        local notice = failure and "No catalogue for this raid. Type the item name and click Add Item."
+        local notice = failure and "Type an item name or Shift-click an item, then click Add Item."
         if table.getn(originalIds)>1 then notice="This editor saves one SR. Choose the item to keep or close this window to keep the imported reservations." end
         self:SetMessage(notice)
         chosen.values=selected; chosen.offset=0; chosen:Refresh(); self.search:SetText(""); Filter(); self:Show()
@@ -254,11 +271,13 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         end
     end
     frame:SetScript("OnHide", function()
+        frame.search:ClearFocus()
         frame:SetScript("OnUpdate",nil);frame.itemWait=nil;requested={};itemLoader:Hide()
         if frame.confirm then frame.confirm:Hide() end
         allItems={}; selected={}; originalIds={}; available.values={}; chosen.values={}
         available:Refresh(); chosen:Refresh(); frame.attendance=nil;frame.editBase=nil
     end)
+    UI.AttachItemLinkInput(frame, frame.search, reference.LinkItemId)
     return frame
 end
 

@@ -838,7 +838,7 @@ local function SetListTextColor(row, color, shade)
     row.group:SetTextColor(r, g, b); row.class:SetTextColor(r, g, b); row.rank:SetTextColor(r, g, b); row.sr:SetTextColor(r, g, b)
 end
 
-function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten)
+function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten, attendance)
     if row.bootyProjectOutline then
         local settings = BootyRaiderDB
         Raider.UI.ComponentsAPI.SetProjectButtonOutline(row, row.bootyRaidHovered and settings.raidListShowHoverBorder, settings.raidListHoverBorderSize, settings.raidListHoverBorderColor)
@@ -870,7 +870,8 @@ function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex,
     local itemId = member.srItemIds and member.srItemIds[1]
     local numericId = tonumber(itemId)
     row.srHit.labelPrefix = member.srException and "* " or ""
-    row.sr:SetText(itemId and (row.srHit.labelPrefix .. (numericId and Raider.UI.ComponentsAPI.GetItemLabel(numericId) or itemId)) or member.srOptOut and "No Soft Reserve" or "")
+    local noReserve = not itemId and Raider.Services.RaidRes.HasNoReserve(attendance, member)
+    row.sr:SetText(itemId and (row.srHit.labelPrefix .. (numericId and Raider.UI.ComponentsAPI.GetItemLabel(numericId) or itemId)) or noReserve and "No soft reserve" or "")
     row.srHit.itemId, row.srHit.itemName = numericId, itemId and Raider.Services.ItemReference.Name(itemId)
     local srTexture = numericId and BootyLib.Core.Compatibility.ItemIcon(numericId) or nil
     if srTexture then Raider.UI.ComponentsAPI.SetTextureSource(row.srIcon, srTexture); row.srIcon:Show() else row.srIcon:Hide() end
@@ -1040,7 +1041,7 @@ function List.RenderListRows(page, rows, members, offset, visibleCount, rowStep,
             row.visibleIndex = offset + rowIndex
             row:SetWidth(tableWidth)
             row:SetHeight(rowStep - 1)
-            List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten)
+            List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten, attendance)
             if expandedHeight and member.name == selectedName then
                 List.LayoutLootPanel(row, member, tableWidth, expandedHeight, rowStep)
                 rowY = rowY - List.ExpandListRow(row, member, expandedHeight)

@@ -344,12 +344,40 @@ function RaidResService.GetCustomChanges(attendance)
     return changes
 end
 
-local function UpdateMissing(attendance)
-    local missing = {}
-    for _, member in ipairs(attendance.members) do
-        if not member.srOptOut and table.getn(member.srItemIds or {}) == 0 then table.insert(missing, member.name) end
+-- Older imports retained the export but did not project explicit empty rows.
+-- Cache one source and let officer item edits take precedence over that source.
+local lastExport, importedOptOuts
+function RaidResService.HasNoReserve(attendance, member)
+    if member.srOptOut then return true end
+    if not attendance or member.srException or table.getn(member.srItemIds or {}) > 0 then return false end
+    local importInfo = attendance.softReserveImport
+    local encoded = importInfo and importInfo.rollForExport
+    if type(encoded) ~= "string" or encoded == "" then return false end
+    local key = NormalizeName(member.name)
+    if attendance.srCustomChanges and attendance.srCustomChanges["items:" .. key] then return false end
+    if lastExport ~= encoded then
+        lastExport, importedOptOuts = encoded, {}
+        local imported = ReadImport(encoded)
+        for _, row in ipairs(imported and imported.reservations or {}) do
+            importedOptOuts[NormalizeName(row.name)] = table.getn(row.itemIds) == 0 and true or nil
+        end
     end
-    table.sort(missing); EnsureSnapshotImport(attendance).missingNames = missing
+    return importedOptOuts[key] == true
+end
+
+function RaidResService.GetMissingNames(attendance)
+    local missing = {}
+    for _, member in ipairs(attendance.members or {}) do
+        if table.getn(member.srItemIds or {}) == 0 and not RaidResService.HasNoReserve(attendance, member) then
+            table.insert(missing, member.name)
+        end
+    end
+    table.sort(missing)
+    return missing
+end
+
+local function UpdateMissing(attendance)
+    EnsureSnapshotImport(attendance).missingNames = RaidResService.GetMissingNames(attendance)
 end
 
 local function AssignItems(member, ids, sourceName, optOut)
@@ -377,8 +405,8 @@ function RaidResService.SetMemberReservations(attendance, name, ids, exception)
             if not allowed[id] then return false, "Select items from this raid's catalogue." end
             normalized[index] = id
         else
-            normalized[index] = Raider.Services.ItemReference.NormalizeName(id)
-            if not normalized[index] then return false, "Enter an item name (up to 120 characters)." end
+            normalized[index] = Raider.Services.ItemReference.LinkItemId(id) or Raider.Services.ItemReference.NormalizeName(id)
+            if not normalized[index] then return false, "Enter an item name (up to 120 characters) or a complete item link." end
         end
     end
     if exception and table.getn(normalized)==0 then return false,"Select an SR before enabling an exception." end
@@ -477,19 +505,16 @@ function RaidResService.Import(encoded, attendance, srUrl)
         included[NormalizeName(member.name)]=true
         local reservation = byName[NormalizeName(member.name)]
         local update = { member = member, sr = "" }
-        if reservation and table.getn(reservation.itemIds) > 0 then
-            local itemIds = reservation.itemIds
-            local labels = {}
-            local itemIndex
-            for itemIndex = 1, table.getn(itemIds) do labels[itemIndex] = tostring(itemIds[itemIndex]) end
-            update.sr = table.concat(labels, ", ")
-            update.itemIds = itemIds
-            update.sourceName = reservation.name
+        if reservation then
+            if table.getn(reservation.itemIds) > 0 then
+                update.sr = table.concat(reservation.itemIds, ", ")
+                update.itemIds = reservation.itemIds
+                update.sourceName = reservation.name
+                matched = matched + 1
+            else update.optOut = true end
             byName[NormalizeName(member.name)] = nil
-            matched = matched + 1
-        else
-            if field=="members" then missingNames[table.getn(missingNames) + 1] = member.name end
-            if reservation then byName[NormalizeName(member.name)] = nil end
+        elseif field=="members" then
+            missingNames[table.getn(missingNames) + 1] = member.name
         end
         table.insert(updates, update)
       end
@@ -522,7 +547,7 @@ function RaidResService.Import(encoded, attendance, srUrl)
         local update = updates[memberIndex]
         update.member.sr, update.member.srItemIds, update.member.srSourceName = update.sr, update.itemIds, update.sourceName
         update.member.srException = nil
-        update.member.srOptOut = nil
+        update.member.srOptOut = update.optOut
     end
     attendance.srCustomChanges = nil
     attendance.softReserveImport = importInfo
@@ -553,19 +578,15 @@ function RaidResService.ApplyAssignments(attendance, assignments)
     for memberName, reservationName in pairs(assignments) do
         local member = membersByName[NormalizeName(memberName)]
         local reservation = type(reservationName)=="string" and reservationsByName[NormalizeName(reservationName)] or nil
-        if member and reservationName == false then
-            local hadException = member.srException or attendance.srCustomChanges and attendance.srCustomChanges["exception:"..NormalizeName(member.name)]
-            AssignItems(member, {}, nil, true)
+        local source = reservation and NormalizeName(reservation.name)
+        if member and (reservationName == false or source and not assignedReservations[source]) then
+            local items = reservation and reservation.itemIds or {}
+            local optOut = table.getn(items) == 0
+            local hadException = optOut and (member.srException or attendance.srCustomChanges and attendance.srCustomChanges["exception:"..NormalizeName(member.name)])
+            AssignItems(member, items, reservation and reservation.name, optOut)
             RecordChange(attendance, member, "items")
             if hadException then RecordChange(attendance, member, "exception") end
-        elseif member and reservation and not assignedReservations[NormalizeName(reservation.name)] then
-            local labels = {}
-            for index = 1, table.getn(reservation.itemIds or {}) do labels[index] = tostring(reservation.itemIds[index]) end
-            if table.getn(labels) > 0 then
-                AssignItems(member, reservation.itemIds, reservation.name)
-                RecordChange(attendance, member, "items")
-                assignedReservations[NormalizeName(reservation.name)] = true
-            end
+            if source then assignedReservations[source] = true end
         end
     end
 
@@ -577,16 +598,9 @@ function RaidResService.ApplyAssignments(attendance, assignments)
             remainingNames[remainingCount] = reservations[index].name
         end
     end
-    local remainingMissing, missingCount = {}, 0
-    for index = 1, table.getn(members) do
-        if not members[index].srOptOut and (not members[index].srItemIds or table.getn(members[index].srItemIds) == 0) then
-            missingCount = missingCount + 1; remainingMissing[missingCount] = members[index].name
-        end
-    end
-    table.sort(remainingMissing)
     importInfo.unmatchedReservations = remainingReservations
     importInfo.unmatchedNames = remainingNames
-    importInfo.missingNames = remainingMissing
+    UpdateMissing(attendance)
     SyncMutation(attendance)
     return true
 end
@@ -644,11 +658,13 @@ end
 
 function RaidResService.ClearInvalidMemberReservations(attendance, rules)
     if not attendance or type(attendance.members) ~= "table" then return 0 end
+    local raid = Raider.Services.Raid
+    local contestedItems = raid.GetHighlyContestedItems(attendance)
     local cleared = 0
     local index
     for index = 1, table.getn(attendance.members) do
         local member = attendance.members[index]
-        local invalidIds = Raider.Services.Raid.GetInvalidSoftReserveItemIds(member, rules)
+        local invalidIds = raid.GetInvalidSoftReserveItemIds(member, rules, contestedItems)
         if table.getn(invalidIds) > 0 then
             local invalid = {}
             local invalidIndex
@@ -730,7 +746,6 @@ function RaidResService.Reconcile(previousAttendance, attendance)
     local reservations = previousImport.unmatchedReservations
     local positions = ReservationPositions(reservations)
     local activeMatches, previousMembers, matchedRows, matchedMembers
-    local missingNames = {}
     for _,member in ipairs(attendance.members) do
         local key = NormalizeName(member.name)
         -- Physical captures already carry current and departed SR state.
@@ -764,22 +779,19 @@ function RaidResService.Reconcile(previousAttendance, attendance)
             local index = positions[key]
             local reservation = reservations[index]
             local manual = attendance.srCustomChanges and attendance.srCustomChanges["items:"..key]
-            if member and reservation.manualOnly~=true and not manual and not member.srOptOut and not member.srItemIds then
+            local hasItems=table.getn(reservation.itemIds or {})>0
+            if member and reservation.manualOnly~=true and not manual and not member.srOptOut and not member.srItemIds
+                and (hasItems or not member.srException) then
                 matchedRows=matchedRows or {}
                 matchedRows[index]=true
-                if table.getn(reservation.itemIds or {})>0 then
-                    AssignItems(member,reservation.itemIds,reservation.name)
-                    matchedMembers=matchedMembers or {}
-                    table.insert(matchedMembers,member)
-                end
+                AssignItems(member,reservation.itemIds or {},reservation.name,not hasItems)
+                matchedMembers=matchedMembers or {}
+                table.insert(matchedMembers,member)
             end
         end
     end
-    for _,member in ipairs(attendance.members) do
-        if not member.srOptOut and not member.srItemIds then table.insert(missingNames,member.name) end
-    end
-    table.sort(missingNames)
     attendance.softReserveImport=previousImport
+    local missingNames=RaidResService.GetMissingNames(attendance)
     if matchedRows or not SameNames(missingNames,previousImport.missingNames) then
         local importInfo = {}
         for key,value in pairs(previousImport) do importInfo[key]=value end

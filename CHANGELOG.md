@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.46 — 2026-12-13
+
+- Accept Shift-click item links in the compact Soft Reserves editor.
+- Show explicit No Soft Reserve in the roster and exclude it from the striped Missing SR list.
+- Update the raid-specific Highly Contested Items presets and share Standard MS/OS for ranks without extra rights.
+
 ## 2.1.0-dev.45 — 2026-12-13
 
 - Align Share SR Link, Highly Contested Items and Loot Master Config with the compact project dialogs.

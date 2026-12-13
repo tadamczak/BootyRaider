@@ -232,13 +232,11 @@ function Screen.Create(parent, host)
         saveRules=function(rules)
             if Runtime.IsTestRaid() then return Raider.Services.TestRaid.SaveLootRules(rules) else return Raider.Database.SaveLootRules(rules) end
         end,
-        getHighlyContestedItems=function()
-            local items=Raider.Database.GetHighlyContestedItems()
-            return Runtime.IsTestRaid() and Raider.Services.TestRaid.GetHighlyContestedItems(items) or items
-        end,
+        getHighlyContestedItems=function() return Raider.Services.Raid.GetHighlyContestedItems(Runtime.GetAttendance()) end,
         saveHighlyContestedItems=function(items)
             if Runtime.IsTestRaid() then return Raider.Services.TestRaid.SaveHighlyContestedItems(items) end
-            return Raider.Database.SaveHighlyContestedItems(items)
+            local attendance=Runtime.GetAttendance()
+            return Raider.Database.SaveHighlyContestedItems(items,attendance and attendance.raidName)
         end,
         isInRaid=Runtime.IsInRaid,isSessionActive=function() return Raider.raidSessionDraft or Raider.raidScanReady or Runtime.IsTestRaid() end,
         requestRosterScan=Runtime.RequestRaidScan,saveRaidRoster=Runtime.CaptureActiveRoster,

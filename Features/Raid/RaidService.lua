@@ -349,28 +349,38 @@ function RaidService.HasSoftReserveRights(member, rules)
 end
 
 local contestedSource, contestedNames = nil, {}
-local function CurrentHighlyContestedItems()
-    local items = Raider.Database.GetHighlyContestedItems and Raider.Database.GetHighlyContestedItems() or {}
+local noContestedItems = {}
+function RaidService.GetHighlyContestedItems(attendance)
     local testRaid = Raider.Services.TestRaid
-    if testRaid and testRaid.IsActive and testRaid.IsActive() then items = testRaid.GetHighlyContestedItems(items) end
+    local testing = testRaid and testRaid.IsActive and testRaid.IsActive()
+    attendance = attendance or (testing and testRaid.GetAttendance())
+    local getItems = Raider.Database.GetHighlyContestedItems
+    local items = getItems and getItems(attendance and attendance.raidName) or noContestedItems
+    if testing then items = testRaid.GetHighlyContestedItems(items) end
     return items
 end
 
+local function ContestedNameKey(name)
+    local key = string.gsub(string.lower(name), " %- %a+ prio$", "")
+    if key == "chromatically tempered swords" then return "chromatically tempered sword" end
+    return key
+end
+
 function RaidService.IsHighlyContestedItem(itemReference, items)
-    items = items or CurrentHighlyContestedItems()
+    items = items or RaidService.GetHighlyContestedItems()
     if contestedSource ~= items then
         contestedSource = items
         contestedNames = {}
         local index
         for index = 1, table.getn(items) do
-            contestedNames[string.lower(items[index])] = true
+            contestedNames[ContestedNameKey(items[index])] = true
         end
     end
     local reference = tostring(itemReference or "")
     local name = Match(reference, "|h%[([^%]]+)%]|h")
     if not name and tonumber(reference) and type(GetItemInfo) == "function" then name = GetItemInfo(tonumber(reference)) end
     if not name and not tonumber(reference) then name = reference end
-    return name and contestedNames[string.lower(name)] and true or false
+    return name and contestedNames[ContestedNameKey(name)] and true or false
 end
 
 function RaidService.GetInvalidSoftReserveItemIds(member, rules, contestedItems)
@@ -397,8 +407,14 @@ function RaidService.GetSoftReserveIssues(attendance, rules)
     local issues = { missingNames = {}, invalidNames = {}, unmatchedNames = {} }
     if not attendance or not attendance.members then return issues end
     local importInfo = attendance.softReserveImport
-    issues.unmatchedNames = importInfo and importInfo.unmatchedNames or issues.unmatchedNames
+    if importInfo and importInfo.unmatchedReservations then
+        for _, row in ipairs(importInfo.unmatchedReservations) do
+            if table.getn(row.itemIds or {}) > 0 then table.insert(issues.unmatchedNames, row.name) end
+        end
+        table.sort(issues.unmatchedNames)
+    elseif importInfo and importInfo.unmatchedNames then issues.unmatchedNames = importInfo.unmatchedNames end
     rules = rules or Raider.Database.GetLootRules()
+    local contestedItems = RaidService.GetHighlyContestedItems(attendance)
     local index
     for index = 1, table.getn(attendance.members) do
         local member = attendance.members[index]
@@ -407,9 +423,9 @@ function RaidService.GetSoftReserveIssues(attendance, rules)
             local rule = rules and rules[rank]
             local canReserve = (rule and rule.sr) or (not rule and defaultSoftReserveRanks[rank])
             local hasReserve = member.srItemIds and table.getn(member.srItemIds) > 0
-            if canReserve and not hasReserve and not member.srOptOut and importInfo then
+            if canReserve and not hasReserve and importInfo and not Raider.Services.RaidRes.HasNoReserve(attendance, member) then
                 table.insert(issues.missingNames, member.name)
-            elseif hasReserve and table.getn(RaidService.GetInvalidSoftReserveItemIds(member, rules)) > 0 then
+            elseif hasReserve and table.getn(RaidService.GetInvalidSoftReserveItemIds(member, rules, contestedItems)) > 0 then
                 table.insert(issues.invalidNames, member.name)
             end
         end
@@ -451,7 +467,7 @@ function RaidService.GetSoftReserveRollRights(itemLink)
     local rules = Raider.Database.GetLootRules()
     if testing then rules = testRaid.GetLootRules(rules) end
     if not testing then RaidService.RefreshGuildRanks(attendance) end
-    local contested = RaidService.IsHighlyContestedItem(itemLink)
+    local contested = RaidService.IsHighlyContestedItem(itemLink, RaidService.GetHighlyContestedItems(attendance))
     local hasReserve = false
     if attendance and attendance.members then
         local memberIndex
@@ -1751,7 +1767,7 @@ function RaidService.SendLootRules(rules)
         if hasSR then parts[table.getn(parts) + 1] = hasContested and "SR + HCI" or "SR" end
         if hasReyCoin then parts[table.getn(parts) + 1] = "RC" end
         if hasCSR then parts[table.getn(parts) + 1] = "CSR" end
-        local rights = table.getn(parts) > 0 and table.concat(parts, ", ") or "None"
+        local rights = table.getn(parts) > 0 and table.concat(parts, ", ") or "Standard MS/OS"
         sent, errorMessage = RaidService.SendLootMessage("RankRules", {rank=rankName, rights=rights})
         if not sent then return false, errorMessage end
     end
