@@ -403,9 +403,10 @@ function RaidService.GetInvalidSoftReserveItemIds(member, rules, contestedItems)
     return invalid
 end
 
+local reserveParticipantFields = {"members", "departedMembers"}
 function RaidService.GetSoftReserveIssues(attendance, rules)
     local issues = { missingNames = {}, invalidNames = {}, unmatchedNames = {} }
-    if not attendance or not attendance.members then return issues end
+    if not attendance then return issues end
     local importInfo = attendance.softReserveImport
     if importInfo and importInfo.unmatchedReservations then
         for _, row in ipairs(importInfo.unmatchedReservations) do
@@ -415,18 +416,18 @@ function RaidService.GetSoftReserveIssues(attendance, rules)
     elseif importInfo and importInfo.unmatchedNames then issues.unmatchedNames = importInfo.unmatchedNames end
     rules = rules or Raider.Database.GetLootRules()
     local contestedItems = RaidService.GetHighlyContestedItems(attendance)
-    local index
-    for index = 1, table.getn(attendance.members) do
-        local member = attendance.members[index]
-        if member.name then
-            local rank = GetSoftReserveRank(member)
-            local rule = rules and rules[rank]
-            local canReserve = (rule and rule.sr) or (not rule and defaultSoftReserveRanks[rank])
-            local hasReserve = member.srItemIds and table.getn(member.srItemIds) > 0
-            if canReserve and not hasReserve and importInfo and not Raider.Services.RaidRes.HasNoReserve(attendance, member) then
-                table.insert(issues.missingNames, member.name)
-            elseif hasReserve and table.getn(RaidService.GetInvalidSoftReserveItemIds(member, rules, contestedItems)) > 0 then
-                table.insert(issues.invalidNames, member.name)
+    for _, field in ipairs(reserveParticipantFields) do
+        for _, member in ipairs(attendance[field] or {}) do
+            if member.name then
+                local hasReserve = member.srItemIds and table.getn(member.srItemIds) > 0
+                if hasReserve then
+                    if table.getn(RaidService.GetInvalidSoftReserveItemIds(member, rules, contestedItems)) > 0 then
+                        table.insert(issues.invalidNames, member.name)
+                    end
+                elseif importInfo and RaidService.HasSoftReserveRights(member, rules)
+                    and not Raider.Services.RaidRes.HasNoReserve(attendance, member) then
+                    table.insert(issues.missingNames, member.name)
+                end
             end
         end
     end

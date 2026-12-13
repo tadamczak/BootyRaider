@@ -75,7 +75,6 @@ function Session.CreateStartDialog(options, controls)
     newRaidDialog:SetWidth(width)
     newRaidDialog:SetHeight(baseHeight)
     local title = newRaidDialog.title
-    UI.ApplyTextSizeDelta(title, newRaidDialog)
     title:ClearAllPoints()
     title:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", 7, -6)
     title:SetHeight(18)

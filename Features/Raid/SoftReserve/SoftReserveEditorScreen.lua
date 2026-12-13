@@ -209,12 +209,6 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
     frame.exceptionLabel = UI.CreateLabel(frame, nil, "OVERLAY", "GameFontHighlightSmall")
     frame.exceptionLabel:SetPoint("LEFT", frame.exception, "RIGHT", 4, 0)
     frame.exceptionLabel:SetText("Allow to SR without loot rights")
-    local function CurrentMember()
-        for collectionIndex=1,2 do
-            local members=frame.attendance and (collectionIndex==1 and frame.attendance.members or frame.attendance.departedMembers)
-            for _,member in ipairs(members or {}) do if member.name==frame.memberName then return member end end
-        end
-    end
     local function Save(confirmed)
         local audit=Raider.Services.RaidAudit
         if audit and audit.CheckEditBase then
@@ -222,7 +216,7 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
             if not current then frame:SetMessage(reason);return end
         end
         if getAttendance() ~= frame.attendance then frame:SetMessage("The session roster changed. Reopen the editor."); return end
-        local member=CurrentMember()
+        local member=Raider.Services.RaidRes.FindParticipant(frame.attendance, frame.memberName)
         if not member then frame:SetMessage("This player is no longer in the session. Reopen the editor.");return end
         local hasRights=Raider.Services.Raid.HasSoftReserveRights(member)
         local allowed = not hasRights and frame.exception:GetChecked() and true or false

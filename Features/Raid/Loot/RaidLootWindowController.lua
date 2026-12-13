@@ -174,7 +174,6 @@ function Loot.CreateLootMasterController(options)
 
     local function LayoutToolbar()
         local available = math.max(1, window:GetWidth() - 160)
-        title.bootyFitFontSize = 12
         title:ClearAllPoints(); title:SetPoint("TOPLEFT", window, "TOPLEFT", 6, -6)
         UI.FitButtonLabel(title, available); title:SetHeight(18)
     end
@@ -310,6 +309,7 @@ function Loot.CreateLootMasterController(options)
         UI.AttachTooltip(sr, "SR", "Import SR or share the SR link.")
         UI.AttachTooltip(rules, "Loot Rules", "Set or share loot rules.")
         title = UI.CreateHeading(window, "Loot Master Mode", 3, "gold", "lootmaster")
+        title.bootyFitFontSize = UI.Window.SetCompactTitleFont(title)
         title:SetText("Loot Master Mode"); title:SetPoint("TOPLEFT", window, "TOPLEFT", 6, -6)
         title:SetJustifyH("LEFT"); title:SetJustifyV("MIDDLE"); title:SetHeight(18)
         controller.title = title; controller.configButton = config; controller.reycoinButton = reycoin

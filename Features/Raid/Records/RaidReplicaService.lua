@@ -956,7 +956,10 @@ function Replica.Create(options)
         local missing=imported.missingNames or {};imported.missingNames=missing
         for index=table.getn(missing),1,-1 do table.remove(missing,index) end
         for _,member in ipairs(target.value.members or {}) do
-            if not member.leftAt and not member.srOptOut and table.getn(member.srItemIds or {})==0 then table.insert(missing,member.name) end
+            if not member.srOptOut and table.getn(member.srItemIds or {})==0 then table.insert(missing,member.name) end
+        end
+        for _,member in ipairs(target.value.departedMembers or {}) do
+            if not member.srOptOut and table.getn(member.srItemIds or {})==0 then table.insert(missing,member.name) end
         end
     end
     local function PatchLootProjection(id,affected,limit)
@@ -1427,7 +1430,7 @@ function Replica.Create(options)
             local value=imported.unmatchedReservations[job.index]
             if value then table.insert(imported.unmatchedNames,value.name);job.index=job.index+1 else NextPhase(job,"missing-names") end
         elseif phase=="missing-names" then
-            local member=job.attendance.members[job.index];job.index=job.index+1
+            local member=job.participants[job.index];job.index=job.index+1
             if member then
                 if not member.srOptOut and table.getn(member.srItemIds)==0 then table.insert(job.attendance.softReserveImport.missingNames,member.name) end
             else NextPhase(job,"stat-init") end

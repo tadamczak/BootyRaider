@@ -94,6 +94,7 @@ function Loot.CreateSidePanels(page, view)
     page.reyCoinPanel = view.reyCoinPanel
     if Raider.Artwork then Raider.Artwork.AttachWindow(view.reyCoinPanel, 28) end
     view.reyCoinTitle = Raider.UI.ComponentsAPI.CreateLabel(view.reyCoinPanel, nil, "OVERLAY", "GameFontNormalSmall")
+    UI.Window.SetCompactTitleFont(view.reyCoinTitle)
     view.reyCoinTitle:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 8, -8)
     view.reyCoinTitle:SetText("Reycoin list")
     view.reyCoinTitle:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
@@ -402,7 +403,8 @@ function Loot.CreateAutoLootControls(page, view)
     view.lmAutoLootInclusions = inclusions
     view.lmAutoLootExceptions = exceptions
     view.lmExceptionsTooltip = tooltipHit
-    local font, size, flags = view.lmConfigTitle:GetFont()
+    local font, _, flags = view.lmConfigTitle:GetFont()
+    local size = 12
     modeLabel:SetFont(font, size, flags); label:SetFont(font, size, flags); exceptionsLabel:SetFont(font, size, flags)
     inclusionsLabel:SetFont(font, size, flags)
     view.lmConfigLabels = { modeLabel, label, exceptionsLabel, inclusionsLabel }

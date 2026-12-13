@@ -139,7 +139,7 @@ local function CreateReserveWarning(page, createWarning, refresh, dialogName, di
         local dialog = warning.dialog
         local descriptions = {
             unmatchedNames = "Imported Soft Reserves that are not assigned to a current raid member.",
-            missingNames = "Current raid members who have yet to specify a Soft Reserve.",
+            missingNames = "Raid participants who have yet to specify a Soft Reserve.",
             invalidNames = "Raid members whose Soft Reserve is excluded by their loot rights.",
         }
         dialog.description:SetText(descriptions[key])
@@ -173,14 +173,12 @@ local function CreateReserveWarning(page, createWarning, refresh, dialogName, di
             row:ClearAllPoints(); row:SetPoint("TOPLEFT", dialog.canvas, "TOPLEFT", 0, -(index-1)*24)
             local caption = SoftReserve.SoftReservePlayerLabel(names[index], attendance)
             if key == "invalidNames" then
-                for _, member in ipairs(attendance and attendance.members or {}) do
-                    if string.lower(member.name or "") == string.lower(names[index]) then
-                        local rank = Raider.Services.RankPolicy.GetDisplayName((member.guildRank and member.guildRank ~= "" and member.guildRank) or "Guest")
-                        local reason = Raider.Services.Raid.HasSoftReserveRights(member, rules)
-                            and ": HCI item not allowed" or ": no SR rights"
-                        caption = caption .. " - " .. rank .. reason
-                        break
-                    end
+                local member = Raider.Services.RaidRes.FindParticipant(attendance, names[index])
+                if member then
+                    local rank = Raider.Services.RankPolicy.GetDisplayName((member.guildRank and member.guildRank ~= "" and member.guildRank) or "Guest")
+                    local reason = Raider.Services.Raid.HasSoftReserveRights(member, rules)
+                        and ": HCI item not allowed" or ": no SR rights"
+                    caption = caption .. " - " .. rank .. reason
                 end
             end
             row:SetWidth(width); row:SetText(caption); row:Show()
@@ -272,7 +270,8 @@ function SoftReserve.SoftReservePlayerLabel(name, attendance, reservation)
             if string.lower(candidate.name or "") == string.lower(name or "") then return candidate end
         end
     end
-    member = Find(attendance and attendance.members) or member or Find(attendance and attendance.softReserveImport and attendance.softReserveImport.unmatchedReservations)
+    member = Raider.Services.RaidRes.FindParticipant(attendance, name) or member
+        or Find(attendance and attendance.softReserveImport and attendance.softReserveImport.unmatchedReservations)
     if not member or not (member.classFile or member.class) then
         local roster = Raider.Database and Raider.Database.GetRosterData and Raider.Database.GetRosterData()
         member = Find(roster and roster.members) or member

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.47 — 2026-12-13
+
+- Check and repair Soft Reserves for offline and departed raid participants.
+- Use the Settings title size across auxiliary windows and retain measured scrolling in CSR and Raid Stats.
+
 ## 2.1.0-dev.46 — 2026-12-13
 
 - Accept Shift-click item links in the compact Soft Reserves editor.
