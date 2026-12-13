@@ -18,6 +18,7 @@ local function CreateRaidArtwork(page)
     background:SetAllPoints(bounds)
 
     local layoutFade = UI.CreateArtworkFade(page, background)
+    local layoutRagnarosFade
 
     local current, lastWidth, lastHeight
     local right, bottom, battlefield
@@ -28,6 +29,7 @@ local function CreateRaidArtwork(page)
         if width == lastWidth and height == lastHeight then return end
         UI.SetAspectCoverTexCoord(background, width, height, 0, right, 0, bottom)
         if height ~= lastHeight then layoutFade(width, battlefield and height or 0) end
+        if current == "ragnaros" then layoutRagnarosFade(width, height) end
         lastWidth, lastHeight = width, height
     end
     -- Let the native anchors follow the window between the throttled Raid layouts.
@@ -38,11 +40,12 @@ local function CreateRaidArtwork(page)
     return function()
         local selected = Raider.RaidBackgrounds.Resolve(BootyRaiderDB.raidMainBackground).value
         if selected ~= current then
+            if current == "ragnaros" then layoutRagnarosFade(0, 0) end
             current = selected
             battlefield = current == "battlefield"
             local path, aspect, shade
             if battlefield then
-                path, aspect, shade = battlefieldPath, (16 / 9) / battlefieldBottom, 0.28
+                path, aspect, shade = battlefieldPath, (16 / 9) / battlefieldBottom, 0.32
                 right, bottom = 1, battlefieldBottom
             else
                 path = backgroundDirectory .. string.upper(string.sub(current, 1, 1)) .. string.sub(current, 2) .. ".tga"
@@ -51,6 +54,7 @@ local function CreateRaidArtwork(page)
                 right, bottom = 896 / 1024, 504 / 512
                 if current == "ragnaros" then
                     aspect, right, bottom = 1024 / 410, 1, 410 / 512
+                    layoutRagnarosFade = layoutRagnarosFade or UI.CreateArtworkFade(page, background, true)
                 end
             end
             background.bootyImageAspect = aspect
@@ -58,7 +62,13 @@ local function CreateRaidArtwork(page)
             background:SetVertexColor(shade, shade, shade, 1)
             lastWidth, lastHeight = nil, nil
         end
-        local owner = page.filterToolbar:IsShown() and page.filterToolbar or page
+        local historyToolbar = page.syncHistoryControls and page.syncHistoryControls.historyToolbar
+        local owner = page
+        if page.filterToolbar:IsShown() then
+            owner = page.filterToolbar
+        elseif historyToolbar and historyToolbar:IsShown() then
+            owner = historyToolbar
+        end
         if owner ~= topOwner then
             bounds:ClearAllPoints()
             bounds:SetPoint("TOPLEFT", owner, owner == page and "TOPLEFT" or "BOTTOMLEFT", 0, 0)

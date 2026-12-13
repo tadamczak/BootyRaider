@@ -11,7 +11,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Raid sessions, attendance and loot history, including players who leave early.
 - Open **Active Raids** or **Saved Raids** next to **New Raid** to choose which sessions to see.
 - Find **Sync status** at the bottom left of the raid lists. Open synchronization details with **Sync** on the toolbar.
-- Choose **Main background** in **Settings → General**. In BootySuite, open **Settings → BootyRaider → General**. **Default** is plain graphite. The previous artwork is available as **Battlefield**, alongside nine **Sons of Mukla** reliefs, **Dragon** and **Ragnaros**.
+- Choose **Main background** in **Settings → General**. In BootySuite, open **Settings → BootyRaider → General**. **Default** is plain graphite. The gallery also includes **Battlefield**, **Sons of Mukla 01, 02, 03, 06 and 08**, **Dragon** and **Ragnaros**.
 - The raid action bar includes **Loot Master Mode**, **New Roll**, **Reycoin List**, **Raid Config**, **Share SR**, and **Share Rules**.
 - **Loot Master Mode** takes over from the Raid window until you close it. Minimize it to keep its header at its current position.
 - **About** in standalone shows the installed BootyRaider version. The standalone tabs share the BootyRaider banner and crossed-swords icon.

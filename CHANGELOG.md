@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.34 — 2026-12-13
+
+- Keep Raid artwork below the raid lists toolbar and roster filters.
+- Brighten Default and Battlefield, fade all four edges of Ragnaros, and remove Sons of Mukla 04, 05, 07 and 09.
+
 ## 2.1.0-dev.33 — 2026-12-13
 
 - Choose the Raid background in General, with plain graphite, nine Sons of Mukla reliefs, Battlefield, Dragon and Ragnaros.
