@@ -518,14 +518,14 @@ function Log.Create(parent)
             if recordingButton:GetText()~=caption then recordingButton:SetText(caption) end
             if recordingButton.bootyActionIconKey~=icon then UI.SetActionButtonIcon(recordingButton,icon) end
             recordingButton:ClearAllPoints()
-            if showOnlyStart then recordingButton:SetPoint("CENTER",frame,"CENTER",0,0)
-            else recordingButton:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-inset,-36) end
+            recordingButton:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-inset,-36)
             recordingButton:Show()
         end
-        self.hint:SetWidth(self.contentWidth-(self.recording and recordingButton:GetWidth()+inset or 0))
-        if showOnlyStart then self.hint:Hide() else self.hint:Show() end
+        self.hint:SetWidth(self.contentWidth-(recordingButton:IsShown() and recordingButton:GetWidth()+inset or 0))
+        self.hint:Show()
         for _,heading in ipairs(self.headings) do if showOnlyStart then heading:Hide() else heading:Show() end end
         if showOnlyStart then
+            self.hint:SetText("Raid Log recording is paused.")
             self.total=nil;SetPage(self,0,0,false)
             self.empty:Hide()
             if detail then detail:Hide() end
@@ -576,7 +576,7 @@ function Log.Create(parent)
     function frame:LayoutContent(w,h)
         local contentWidth=w-2*inset
         controller.contentWidth=contentWidth
-        controller.hint:SetWidth(contentWidth-(controller.recording and recordingButton:GetWidth()+inset or 0))
+        controller.hint:SetWidth(contentWidth-(recordingButton:IsShown() and recordingButton:GetWidth()+inset or 0))
         controller.empty:SetWidth(contentWidth)
         local previous=controller.pageSize
         local available=h-logTop-inset-footerHeight-controller.count:GetHeight()-2*pagerGap

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.51 — 2026-12-13
+
+- Keep Loot Master Mode rows inside the window throughout resizing.
+- Separate character sync and private raid opt-in, and keep the Raid Log recording control beside its status.
+
 ## 2.1.0-dev.50 — 2026-12-13
 
 - Add a pending custom Soft Reserve review warning and enable the import review action when changes are waiting.

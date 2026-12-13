@@ -75,7 +75,7 @@ preferences to their defaults.
 - **Active Raids** shows the member count and the raid capacity when the type has a defined limit.
 - Find **Session** immediately left of **Raid Info**. In **List**, click a player to see their raid times and any recorded loot.
 - New raids record roster changes and loot once the raid group is ready. The header shows **Recording** or **Not Recording**.
-- **Session → Raid Log** records officer actions by default. Choose **Stop Recording** to pause and hide its entries. **Start Recording** resumes logging and shows the retained entries again.
+- **Session → Raid Log** records officer actions by default. Use **Stop Recording** at the top to pause and hide its entries. **Start Recording** in the same position resumes logging and shows the retained entries again.
 - **Pending decision** in Raid Log means the action is waiting on a conflict decision. While Raid Log checks the statuses, the action descriptions stay readable.
 - Use **Session → Resume recording** or **Start Recording** in the warning to refresh the roster and record with your current group.
 - Minimize the recording warning to put it in the bottom dock, or close it for the current pause.
@@ -89,6 +89,7 @@ preferences to their defaults.
 - After deleting the session and its snapshot, you can reuse the Raid ID. If Raid Stats still holds the old ID, save under another ID or remove the old statistics in Raid Stats first.
 - Saved raids show the newest saves first; removed sessions stay out of the Sync list.
 - Uncheck **Raid sync** for a private raid; previously shared copies remain.
+- In the Sync window, **Start Sync** enables syncing for the character. A private raid has its own **Enable Sync for this raid** action once character sync is on.
 - **Sync** shows the phase and the raid being transferred. The percentage covers the measured raid queue or one whole snapshot and stays visible between snapshot pages. Incompatible addons are reported next to the affected officer.
 - Interrupted transfers resume automatically when the officer reconnects after a reload or instance transition.
 - **Raid status** lists shared sessions and snapshots. Use it to review conflicts or compare an entry with the open raid. Hover over an item name in the comparison to see its tooltip. Available history can sync with a session open when you are outside combat and the raid group.

@@ -736,7 +736,7 @@ function Sync.Create(parent,api)
     controller.selection=Label(frame,"",10,-398,820,24)
     controller.recover=Button(frame,"Join session",10,-400,150,function() end);controller.recover:Hide()
     controller.inspect=Button(frame,"Back to raids",310,-82,110,function() controller.expanded=nil;controller.offset=0;controller:Refresh() end);controller.inspect:Hide()
-    controller.startSync=Button(frame,"Start raid synchronization",0,0,210,function()
+    controller.startSync=Button(frame,"Enable Sync for this raid",0,0,210,function()
         if controller.api.IsSyncEnabled and not controller.api.IsSyncEnabled() then return end
         local ok,reason=controller.api.SetRaidSyncEnabled(controller.raidId,true)
         if not ok then Raider.Runtime.Print(reason) end
@@ -1123,7 +1123,8 @@ function Sync.Create(parent,api)
             for _,row in ipairs(self.rows) do SetVisible(row,false) end
             for _,heading in ipairs(self.headings) do SetVisible(heading,false) end
             frame:LayoutContent(frame:GetWidth(),frame:GetHeight())
-            LayoutPoint(self.startSync,"CENTER",frame,"CENTER",0,0);SetVisible(self.startSync,true)
+            LayoutPoint(self.startSync,"CENTER",frame,"CENTER",0,0)
+            SetVisible(self.startSync,self.syncEnabled~=false)
             self.refreshing=false;return
         end
         SetVisible(self.startSync,false);SetVisible(self.message,true)

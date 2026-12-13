@@ -146,7 +146,7 @@ function Loot.CreateLootMasterController(options)
     local menus = {}
     local close, minimize, config, reycoin, sr, rules, grip, title, newRoll
     local suspendedRaid
-    local resizing, layoutWidth, layoutHeight
+    local resizing, layingOut, layoutWidth, layoutHeight
 
     local function SaveGeometry()
         local settings = options.getSettings()
@@ -179,20 +179,26 @@ function Loot.CreateLootMasterController(options)
     end
 
     local function LayoutRoster(force)
-        if not window:IsVisible() or not compact then return end
+        if layingOut or not window:IsVisible() or not compact then return end
         local width, height = window:GetWidth(), window:GetHeight()
         if not force and width == layoutWidth and height == layoutHeight then return end
+        local widthChanged = width ~= layoutWidth
         layoutWidth, layoutHeight = width, height
+        layingOut = true
         if refreshArtwork then refreshArtwork() end
-        LayoutToolbar()
-        if window.minimized then return end
-        options.refreshListView(compact, rows, members, selectedName, sortKey, true, options.getSettings())
-        compact.listHeaderUI.level:Hide(); compact.listHeaderUI.levelButton:Hide()
-        compact.listHeaderUI.online:Hide(); compact.listHeaderUI.onlineButton:Hide()
+        if force or widthChanged then LayoutToolbar() end
+        if not window.minimized then
+            -- The native frame changes size before the paced resize callback.
+            -- Reflow the existing bindings immediately to keep rows inside it.
+            options.refreshListView(compact, rows, members, selectedName, sortKey, true, options.getSettings(), nil, resizing and not force)
+            compact.listHeaderUI.level:Hide(); compact.listHeaderUI.levelButton:Hide()
+            compact.listHeaderUI.online:Hide(); compact.listHeaderUI.onlineButton:Hide()
+        end
+        layingOut = nil
     end
 
     controller.Refresh = function()
-        if not window:IsVisible() or not compact then return end
+        if layingOut or not window:IsVisible() or not compact then return end
         local settings=options.getSettings()
         local focused,unfocused=LootMasterOpacity(settings.lootMasterOpacity),LootMasterOpacity(settings.outOfFocusOpacity)
         if focused==unfocused then
@@ -386,7 +392,7 @@ function Loot.CreateLootMasterController(options)
     end
     window:SetScript("OnDragStart", function() window:StartMoving() end)
     window:SetScript("OnDragStop", function() window:StopMovingOrSizing(); controller.ReanchorPanels(); SaveGeometry() end)
-    window:SetScript("OnSizeChanged", function() if not resizing then LayoutRoster() end end)
+    window:SetScript("OnSizeChanged", function() LayoutRoster() end)
     window:SetScript("OnHide", function()
         window:StopMovingOrSizing(); HideMenus(); controller.closePanels()
         alphaWatcher:Hide(); alphaWatcher:SetScript("OnUpdate", nil)

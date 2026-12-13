@@ -766,15 +766,12 @@ function List.PositionListRow(page, row, rowY, lootMasterMode, tableLeft, tableW
         local columns = page.bootyLootColumns
         local srWidth = columns and columns.srWidth or math.max(35, tableWidth - 250)
         local classX, rankX, srX = columns and columns.classX or 105, columns and columns.rankX or 170, columns and columns.srX or 250
-        row.name:ClearAllPoints(); row.name:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0); row.name:SetWidth(columns and columns.nameWidth or 90)
-        row.group:ClearAllPoints(); row.group:SetPoint("TOPLEFT", page, "TOPLEFT", 0, rowY); row.group:SetWidth(0)
-        row.level:ClearAllPoints(); row.level:SetPoint("TOPLEFT", page, "TOPLEFT", 0, rowY); row.level:SetWidth(0)
-        row.status:ClearAllPoints(); row.status:SetPoint("TOPLEFT", page, "TOPLEFT", 0, rowY); row.status:SetWidth(0)
+        local nameInset = columns and columns.nameInset or 2
+        row.name:ClearAllPoints(); row.name:SetPoint("TOPLEFT", row, "TOPLEFT", nameInset, 0)
+        row.name:SetWidth(math.max(1, (columns and columns.nameWidth or 90) - nameInset))
         row.class:ClearAllPoints(); row.class:SetPoint("TOPLEFT", page, "TOPLEFT", classX, rowY); row.class:SetWidth(columns and columns.classWidth or 55)
         row.rank:ClearAllPoints(); row.rank:SetPoint("TOPLEFT", page, "TOPLEFT", rankX, rowY); row.rank:SetWidth(columns and columns.rankWidth or 72)
-        row.sr:ClearAllPoints(); row.sr:SetPoint("TOPLEFT", page, "TOPLEFT", srX + 20, rowY); row.sr:SetWidth(math.max(1, srWidth - 20))
         row.srHit:ClearAllPoints(); row.srHit:SetPoint("TOPLEFT", page, "TOPLEFT", srX, rowY); row.srHit:SetWidth(srWidth); row.srHit:SetHeight(20)
-        row.srIcon:ClearAllPoints(); row.srIcon:SetPoint("LEFT", row.srHit, "LEFT", 2, 0)
         return
     end
     local columnIndex
@@ -932,7 +929,7 @@ local function LayoutLootViewport(row, overflow)
     end
 end
 
-function List.ExpandListRow(row, member, expandedHeight)
+function List.ExpandListRow(row, member, expandedHeight, layoutOnly)
     row:SetHeight(expandedHeight)
     local pressedColor = BootyRaiderDB.raidListPressedColor
     Raider.UI.ComponentsAPI.SetRowColor(row, pressedColor, 0.98)
@@ -951,7 +948,10 @@ function List.ExpandListRow(row, member, expandedHeight)
     for lootIndex = 1, table.getn(row.lootRows) do
         local item = lootIndex <= visibleLootRows and loot[lootOffset + lootIndex] or nil
         local lootRow = row.lootRows[lootIndex]
-        if item then
+        if item and layoutOnly and lootRow.boundItem == item then
+            if lootRow.itemNameTarget then lootRow.itemNameTarget:Fit(lootRow.hit.itemId, lootRow.name:GetWidth()) end
+        elseif item then
+            lootRow.boundItem = item
             local itemId = tonumber(item.itemId) or tonumber(Match(tostring(item.link or ""), "item:(%d+)"))
             local realName, realLink, _, _, _, _, _, _, ninth, tenth = GetItemInfo(itemId or item.link)
             local refreshedTexture = BootyLib.Core.Compatibility.ItemTexture(ninth, tenth)
@@ -967,6 +967,7 @@ function List.ExpandListRow(row, member, expandedHeight)
             end
             if lootRow.itemNameTarget then lootRow.itemNameTarget:Fit(itemId, lootRow.name:GetWidth()) end
         else
+            lootRow.boundItem = nil
             if lootRow.itemNameTarget then lootRow.itemNameTarget:Fit(nil) end
             lootRow.hit.itemId = nil; lootRow.hit.itemName = nil; lootRow.hit.itemLink = nil; lootRow.hit.itemCount = nil; lootRow.hit.rollHistory = nil; lootRow.hit.labelSuffix = nil; lootRow.hit:Hide(); lootRow.icon:Hide(); lootRow.name:Hide()
         end
@@ -1022,11 +1023,17 @@ function List.KeepSelectionVisible(scrollFrame, members, selectedName, visibleCo
     scrollFrame:SetVerticalScroll(currentOffset * rowStep)
 end
 
-function List.RenderListRows(page, rows, members, offset, visibleCount, rowStep, rowStartY, lootMasterMode, tableLeft, tableWidth, lootMethod, raidLootMasterIndex, selectedName, shorten, expandedHeight)
+local function FitBoundLootMasterReserve(row)
+    local inset = row.srIcon:IsShown() and 18 or 0
+    row.sr:SetWidth(math.max(1, row.srHit:GetWidth() - inset))
+    if row.srNameTarget then row.srNameTarget:Fit(row.srNameTarget.reference, row.sr:GetWidth()) end
+end
+
+function List.RenderListRows(page, rows, members, offset, visibleCount, rowStep, rowStartY, lootMasterMode, tableLeft, tableWidth, lootMethod, raidLootMasterIndex, selectedName, shorten, expandedHeight, layoutOnly)
     page.currentRaidRoles = nil
     local runtime = Raider.Runtime
     local attendance = runtime and runtime.GetAttendance and runtime.GetAttendance()
-    if attendance and not attendance.syncEnded and not (page.isTestRaid and page.isTestRaid()) then
+    if not lootMasterMode and attendance and not attendance.syncEnded and not (page.isTestRaid and page.isTestRaid()) then
         page.raidRoleBuffer = page.raidRoleBuffer or {}
         if Raider.Services.Raid.GetCurrentRoles(page.raidRoleBuffer) then page.currentRaidRoles = page.raidRoleBuffer end
     end
@@ -1035,20 +1042,27 @@ function List.RenderListRows(page, rows, members, offset, visibleCount, rowStep,
     for rowIndex = 1, table.getn(rows) do
         local member = members[offset + rowIndex]
         local row = rows[rowIndex]
-        List.PositionListRow(page, row, rowY, lootMasterMode, tableLeft, tableWidth)
         if member and rowIndex <= visibleCount then
+            local alreadyBound = layoutOnly and row.displayedMember == member
+            local wasExpanded = row.lootPanel:IsShown()
+            List.PositionListRow(page, row, rowY, lootMasterMode, tableLeft, tableWidth)
             row.displayedMember = member
             row.visibleIndex = offset + rowIndex
-            row:SetWidth(tableWidth)
-            row:SetHeight(rowStep - 1)
-            List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten, attendance)
+            if row:GetWidth() ~= tableWidth then row:SetWidth(tableWidth) end
+            if alreadyBound then FitBoundLootMasterReserve(row)
+            else
+                row:SetHeight(rowStep - 1)
+                List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex, lootMasterMode, tableLeft, shorten, attendance)
+            end
             if expandedHeight and member.name == selectedName then
                 List.LayoutLootPanel(row, member, tableWidth, expandedHeight, rowStep)
-                rowY = rowY - List.ExpandListRow(row, member, expandedHeight)
+                rowY = rowY - List.ExpandListRow(row, member, expandedHeight, alreadyBound and wasExpanded)
+            elseif alreadyBound and not wasExpanded then
+                rowY = rowY - rowStep
             else
                 rowY = rowY - List.CollapseListRow(row, offset + rowIndex, lootMasterMode, rowStep)
             end
-        else
+        elseif row.displayedMember or row:IsShown() then
             List.HideListRow(row)
         end
     end

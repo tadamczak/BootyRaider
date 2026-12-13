@@ -902,7 +902,7 @@ function RaidManagement.ShowGroupView(page, rows, issues)
     page.refreshGroupView()
 end
 
-function RaidManagement.RefreshListView(page, rows, members, selectedName, sortKey, lootMasterMode, settings, issues)
+function RaidManagement.RefreshListView(page, rows, members, selectedName, sortKey, lootMasterMode, settings, issues, layoutOnly)
     local renderer = page.listRenderer
     page.classicWarningWidth = 0
     if not page.detachedLootMaster then
@@ -953,8 +953,10 @@ function RaidManagement.RefreshListView(page, rows, members, selectedName, sortK
     page.bootyLastLootSelection = selectedName
     local offset = renderer.updateScrollFrame(scrollFrame, table.getn(members), visibleRowCount, rowStep)
     UI.SetScrollBarVisible(page.listScrollBar, page.bootyListScrollGutter > 0)
-    local lootMethod, raidLootMasterIndex = renderer.getLootMasterInfo()
-    Roster.List.RenderListRows(page, rows, members, offset, visibleRowCount, rowStep, rowStartY, lootMasterMode, tableLeft, tableWidth, lootMethod, raidLootMasterIndex, selectedName, renderer.shorten, expandedHeight)
+    local lootMethod, raidLootMasterIndex
+    if not layoutOnly then lootMethod, raidLootMasterIndex = renderer.getLootMasterInfo() end
+    Roster.List.RenderListRows(page, rows, members, offset, visibleRowCount, rowStep, rowStartY, lootMasterMode, tableLeft, tableWidth,
+        lootMethod, raidLootMasterIndex, selectedName, renderer.shorten, expandedHeight, layoutOnly)
 end
 
 local function PlaceConvertRaidButton(page, button)
