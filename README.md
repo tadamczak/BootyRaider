@@ -11,6 +11,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Raid sessions, attendance and loot history, including players who leave early.
 - Open **Active Raids** or **Saved Raids** next to **New Raid** to choose which sessions to see.
 - Find **Sync status** at the bottom left of the raid lists. Open synchronization details with **Sync** on the toolbar.
+- Choose **Main background** in **Settings → General**. In BootySuite, open **Settings → BootyRaider → General**. **Default** is plain graphite. The previous artwork is available as **Battlefield**, alongside nine **Sons of Mukla** reliefs, **Dragon** and **Ragnaros**.
 - The raid action bar includes **Loot Master Mode**, **New Roll**, **Reycoin List**, **Raid Config**, **Share SR**, and **Share Rules**.
 - **Loot Master Mode** takes over from the Raid window until you close it. Minimize it to keep its header at its current position.
 - **About** in standalone shows the installed BootyRaider version. The standalone tabs share the BootyRaider banner and crossed-swords icon.
@@ -37,7 +38,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 ## Installation
 
-- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.23 or later and **BootyRaider** in `Interface/AddOns`. When the raid roster is shown, the battlefield background fills the area below the filters in List and Groups and fades to black at the top.
+- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.23 or later and **BootyRaider** in `Interface/AddOns`.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use compatible BootyRaider builds. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.

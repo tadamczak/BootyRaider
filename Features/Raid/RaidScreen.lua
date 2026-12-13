@@ -7,26 +7,27 @@ local UI = Raider.UI.ComponentsAPI
 local Raid = Raider.Modules.RaidManagement
 local Runtime = Raider.Runtime
 local Screen = Raider.Modules.Raid
-local backgroundBottom = 0.92
+local backgroundDirectory = "Interface\\AddOns\\BootyRaider\\Textures\\RaidBackground\\"
+local battlefieldPath = "Interface\\AddOns\\BootyLib\\Textures\\RaidContentBackground.tga"
+local battlefieldBottom = 0.92
 
 local function CreateRaidArtwork(page)
     if not UI.CreateArtworkFade then return end
     local bounds = UI.CreateContainer(nil, page)
-    local background = UI.CreateAspectImage(page, "Interface\\AddOns\\BootyLib\\Textures\\RaidContentBackground.tga",
-        (16 / 9) / backgroundBottom)
+    local background = UI.CreateTexture(page, nil, "BACKGROUND")
     background:SetAllPoints(bounds)
-    background:SetVertexColor(0.28, 0.28, 0.28, 1)
 
     local layoutFade = UI.CreateArtworkFade(page, background)
 
-    local lastWidth, lastHeight
+    local current, lastWidth, lastHeight
+    local right, bottom, battlefield
     local function UpdateCrop()
-        if not bounds:IsVisible() then return end
+        if not current or not bounds:IsVisible() then return end
         local width, height = bounds:GetWidth(), bounds:GetHeight()
         if not width or not height or width <= 0 or height <= 0 then return end
         if width == lastWidth and height == lastHeight then return end
-        UI.SetAspectCoverTexCoord(background, width, height, 0, 1, 0, backgroundBottom)
-        if height ~= lastHeight then layoutFade(width, height) end
+        UI.SetAspectCoverTexCoord(background, width, height, 0, right, 0, bottom)
+        if height ~= lastHeight then layoutFade(width, battlefield and height or 0) end
         lastWidth, lastHeight = width, height
     end
     -- Let the native anchors follow the window between the throttled Raid layouts.
@@ -35,6 +36,28 @@ local function CreateRaidArtwork(page)
     bounds:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
     bounds:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
     return function()
+        local selected = Raider.RaidBackgrounds.Resolve(BootyRaiderDB.raidMainBackground).value
+        if selected ~= current then
+            current = selected
+            battlefield = current == "battlefield"
+            local path, aspect, shade
+            if battlefield then
+                path, aspect, shade = battlefieldPath, (16 / 9) / battlefieldBottom, 0.28
+                right, bottom = 1, battlefieldBottom
+            else
+                path = backgroundDirectory .. string.upper(string.sub(current, 1, 1)) .. string.sub(current, 2) .. ".tga"
+                aspect, shade = 16 / 9, 1
+                -- The 16:9 art and the wider Ragnaros relief have different TGA padding.
+                right, bottom = 896 / 1024, 504 / 512
+                if current == "ragnaros" then
+                    aspect, right, bottom = 1024 / 410, 1, 410 / 512
+                end
+            end
+            background.bootyImageAspect = aspect
+            UI.SetTextureSource(background, path, 0, right, 0, bottom)
+            background:SetVertexColor(shade, shade, shade, 1)
+            lastWidth, lastHeight = nil, nil
+        end
         local owner = page.filterToolbar:IsShown() and page.filterToolbar or page
         if owner ~= topOwner then
             bounds:ClearAllPoints()

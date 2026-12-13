@@ -276,6 +276,14 @@ function Settings.Get()
         fields={}
         Field("raidSyncEnabled","Synchronize raids and CSR with other officers","checkbox",{"General"},nil,nil,nil,nil,
             "Share raid changes with authorized guild officers. Only saved, ended raids appear in Raid Stats and contribute to CSR.")
+        local backgrounds = Raider.RaidBackgrounds
+        local background = Field("raidMainBackground", "Main background", "choice", {"General"}, nil, nil, backgrounds.Choices, nil,
+            "Choose the background behind the main Raid page. Default uses a plain graphite texture.")
+        background.default = backgrounds.Default
+        background.onChange = nil
+        background.set = function(value, store)
+            store.raidMainBackground = backgrounds.Resolve(value).value
+        end
         SectionHeaderField("raidHideSectionHeader",{"Addon UI","Raid","General"})
         Field("raidClassColors","Use class colors","checkbox",{"Addon UI","Raid","General"})
         SectionHeaderField("raidStatsHideSectionHeader",{"Addon UI","Raid Stats","General"})

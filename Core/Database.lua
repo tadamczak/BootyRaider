@@ -3,6 +3,32 @@ local Raider = BootyRaider
 Raider.Database = Raider.Database or {}
 local Database = Raider.Database
 
+local raidBackgroundChoices = {
+    {value = "default", text = "Default"},
+    {value = "sonsOfMukla01", text = "Sons of Mukla 01"},
+    {value = "sonsOfMukla02", text = "Sons of Mukla 02"},
+    {value = "sonsOfMukla03", text = "Sons of Mukla 03"},
+    {value = "sonsOfMukla04", text = "Sons of Mukla 04"},
+    {value = "sonsOfMukla05", text = "Sons of Mukla 05"},
+    {value = "sonsOfMukla06", text = "Sons of Mukla 06"},
+    {value = "sonsOfMukla07", text = "Sons of Mukla 07"},
+    {value = "sonsOfMukla08", text = "Sons of Mukla 08"},
+    {value = "sonsOfMukla09", text = "Sons of Mukla 09"},
+    {value = "battlefield", text = "Battlefield"},
+    {value = "dragon", text = "Dragon"},
+    {value = "ragnaros", text = "Ragnaros"},
+}
+local defaultRaidBackground = raidBackgroundChoices[1]
+local raidBackgroundByValue = {}
+for _, choice in ipairs(raidBackgroundChoices) do raidBackgroundByValue[choice.value] = choice end
+Raider.RaidBackgrounds = {
+    Choices = raidBackgroundChoices,
+    Default = defaultRaidBackground.value,
+    Resolve = function(value)
+        return type(value) == "string" and raidBackgroundByValue[value] or defaultRaidBackground
+    end,
+}
+
 -- Retired panel expansion flags have no reader in the current settings UI.
 local retiredSettings = {raidGeneralExpanded=true,raidLayoutExpanded=true,raidLeaderExpanded=true,raidLootExpanded=true}
 
@@ -156,6 +182,7 @@ local function InitializeDefaults(store)
     end
     MigratePreferenceNames(store)
     if store.raidSyncEnabled==nil then store.raidSyncEnabled=true end
+    store.raidMainBackground = Raider.RaidBackgrounds.Resolve(store.raidMainBackground).value
     FreezeLegacyLootRules(store)
     if Raider.Services and Raider.Services.LootMessages then Raider.Services.LootMessages.EnsureDefaults(BootyRaiderDB) end
     if (tonumber(BootyRaiderDB.groupLayoutVersion) or 0) < 2 then
@@ -344,6 +371,8 @@ function Database.SetSetting(key,value)
         value=policy
     elseif key=="csrApplyCurrentRulesToExisting" and value~=nil and type(value)~="boolean" then
         return nil,"Choose whether current rules apply to existing CSR."
+    elseif key=="raidMainBackground" then
+        value=Raider.RaidBackgrounds.Resolve(value).value
     end
     store[key]=value
     if Raider.OnSettingChanged then Raider.OnSettingChanged(key) end

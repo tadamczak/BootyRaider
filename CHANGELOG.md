@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.33 — 2026-12-13
+
+- Choose the Raid background in General, with plain graphite, nine Sons of Mukla reliefs, Battlefield, Dragon and Ragnaros.
+
 ## 2.1.0-dev.32 — 2026-12-12
 
 - Match Saved Raids row shading to Active Raids, move Sync status to the lower left and shorten the raid action buttons.
