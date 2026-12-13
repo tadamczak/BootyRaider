@@ -1599,7 +1599,11 @@ function Replica.Create(options)
         elseif phase=="local-failures" then
             local key,failure=next(job.failedLoot,job.cursor);job.cursor=key
             if not key then
-                if job.activeValue then job.activeValue._sessionDraft=job.originalActive._sessionDraft;job.activeValue.lastSavedAt=job.originalActive.lastSavedAt end
+                if job.activeValue then
+                    job.activeValue._sessionDraft=job.originalActive._sessionDraft
+                    job.activeValue._loadedSnapshotId=job.originalActive._loadedSnapshotId
+                    job.activeValue.lastSavedAt=job.originalActive.lastSavedAt
+                end
                 job.publishPhase="snapshot-frozen";job.collection=1;job.memberIndex=1;return
             end
             local name=Lower(failure.member.name);local member=job.projectedMembers[name]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.43 — 2026-12-13
+
+- Fix Dark rough body rendering, keep active raid artwork after reload and match the Raid Stats menu background to Settings.
+- Close the Master Loot recipient picker on outside clicks, allow awarding a different item during a roll and release rejected delivery attempts.
+- Replace the raw local raid-history reconciliation message with a description.
+
 ## 2.1.0-dev.42 — 2026-12-13
 
 - Streamline Loot Rules and Raid Log, and retry confirmed Raid Stats removals after synchronization.

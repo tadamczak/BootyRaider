@@ -160,7 +160,10 @@ function Screen.Create(parent, host)
                 local history = page.syncHistoryControls and page.syncHistoryControls.historyToolbar
                 local owner = page.filterToolbar:IsShown() and page.filterToolbar or (history and history:IsShown() and history)
                 local joinedActive = hasSession and Runtime.joinedActiveRaidId and attendance.syncRaidId == Runtime.joinedActiveRaidId
-                local selected = hasSession and (joinedActive or not Runtime.historicalLoaded) and not attendance.syncEnded
+                -- Reload freezes recording until the roster is confirmed, but an
+                -- active draft keeps its raid art while that safeguard is on.
+                local restoredActive = hasSession and Raider.raidSessionDraft and attendance._sessionDraft and not attendance._loadedSnapshotId
+                local selected = hasSession and (joinedActive or restoredActive or not Runtime.historicalLoaded) and not attendance.syncEnded
                     and activeRaidArtwork[attendance.raidName]
                 updateArtwork(selected, owner)
             end

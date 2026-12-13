@@ -7,7 +7,12 @@ local function CleanupMessage(value, fallback)
     return tostring(value or fallback or "BootyRaider cleanup failed.")
 end
 
+function Runtime.ActionMessage(message)
+    if message=="reconciliation-pending" then return "BootyRaider is still preparing the local raid history. Try again shortly." end
+    return message
+end
 function Runtime.Print(message)
+    message=Runtime.ActionMessage(message)
     if Runtime.host and Runtime.host.Print then Runtime.host.Print(message)
     elseif DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("[BootyRaider] " .. tostring(message)) end
 end

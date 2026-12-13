@@ -12,7 +12,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Open **Active Raids** or **Saved Raids** next to **New Raid** to choose which sessions to see.
 - Find **Sync status** at the bottom left of the raid lists. Open synchronization details with **Sync** on the toolbar.
 - Use **Enable data synchronization** in **Settings → General** to share raids and CSR with authorized officers.
-- Choose **Main background** for **Raid**, **Raid Stats** and **CSR** in **Settings → General**. In BootySuite, open **Settings → BootyRaider → General**. The gallery includes plain graphite **Default**, **Sons of Mukla 1–3**, **Battlefield**, **Dragon**, **Ragnaros**, **Black** and **Dark rough**. Active Blackwing Lair sessions use **Dragon**, and active Molten Core sessions use **Ragnaros**, including when rejoining through **Active Raids**.
+- Choose **Main background** for **Raid**, **Raid Stats** and **CSR** in **Settings → General**. In BootySuite, open **Settings → BootyRaider → General**. The gallery includes plain graphite **Default**, **Sons of Mukla 1–3**, **Battlefield**, **Dragon**, **Ragnaros**, **Black** and **Dark rough**. Active Blackwing Lair and Molten Core sessions keep their own artwork when rejoining or after a reload.
 - Set **Header background** in the same section for the standalone BootyRaider title and tabs. Choose **Default**, **Black**, **Dark rough**, **Relief Sky** or **Battlefield Sky**.
 - Set **Window background** and **Window header background** separately for dialogs and tool windows such as **Start New Raid**, **Raid synchronization** and **Loot Master Mode**.
 - The raid action bar includes **Loot Master Mode**, **New Roll**, **Reycoin List**, **Raid Config**, **Share SR**, and **Share Rules**.
@@ -20,13 +20,14 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - **Loot Master Mode** takes over from the Raid window until you close it. Minimize it to keep its header at its current position.
 - **About** in standalone shows the installed BootyRaider version over its coastal artwork. The standalone tabs share the BootyRaider banner and crossed-swords icon.
 - After a master loot roll ends with no rolls, **Give Item to LM** awards the item to the current Loot Master.
+- In **Master Loot**, right-click an item to choose a recipient. Click outside to close the picker. You can give a different item while a roll runs and select a new recipient after a rejected delivery.
 - In **Reycoin list**, focus **Item** and Shift-click an item to enter its link. Linked items retain their color and tooltip in the list.
 - Configure auto-loot presets and Loot Master window opacity in **Settings → BootyRaider → Addon UI → Raid → Loot Master Mode**. Default preset inclusions cover MC cores and BWL Elementium Ore.
 - Rank checkboxes grant extra rights; ordinary MS / OS / eligible Tmog rolls do not require them.
 - Tmog uses equipment slots, including all main-hand, off-hand and ranged items.
 - Soft Reserve import, matching for late arrivals and manual edits. Use **Add Item** to enter a reserve by name.
 - SR-only roll invitations list players with valid reserves, including explicit loot-rights exceptions.
-- Raid Stats and CSR points from saved, ended raids. Select one raid and confirm **Remove** to remove its statistics and CSR from history. If the journal is being reconciled, keep the confirmation open while the removal waits.
+- Raid Stats and CSR points from saved, ended raids. Select one raid and confirm **Remove** to remove its statistics and CSR from history. If the addon is still preparing local raid history, keep the confirmation open while the removal waits.
 - Resize **Raid Log** to change the number of visible actions. Select an action to compare its **Before** and **After** values. Hover linked item names to see their tooltips.
 - CSR can be read outside WoW from existing saved data using the shared Lua calculation.
 - Configure rank points and archive days in **Settings → BootyRaider → Addon UI → CSR → Rules**.
@@ -43,7 +44,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 ## Installation
 
-- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.31 or later and **BootyRaider** in `Interface/AddOns`.
+- Install **[BootyLib](https://github.com/tadamczak/BootyLib)** 1.1.0-dev.32 or later and **BootyRaider** in `Interface/AddOns`.
 - Enable both in the addon list and restart WoW. BootySuite is optional.
 - SuperWoW and ClassicAPI are optional; use the matching updated BootyLib for native item icons.
 - All synchronizing officers must use compatible BootyRaider builds. Keep a SavedVariables backup before upgrading; older builds cannot read the new compact journal.

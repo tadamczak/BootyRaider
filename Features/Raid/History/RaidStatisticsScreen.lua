@@ -116,7 +116,15 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
     controller.raidFilter:SetScript("OnClick", function() if controller.raidPanel:IsVisible() then controller.raidPanel:Hide() else controller.datePicker:Hide();controller.raidPanel:Show() end end)
     UI.FilterPanel.Refresh(controller.raidPanel,raidNames,controller.selectedRaids,function() controller:Refresh() end,true,true)
     controller.raidChecks=controller.raidPanel.options
-    controller.listTitle = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormal"); controller.listTitle:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -120); controller.listTitle:SetText("Raids")
+    local historyLabels = page
+    local redrawHistoryWall
+    if UI.CreateStoneWall then
+        controller.historyWall, redrawHistoryWall = UI.CreateStoneWall(page)
+        historyLabels = UI.CreateContainer(nil,page)
+        historyLabels:SetAllPoints(page)
+        historyLabels:SetFrameLevel(page:GetFrameLevel()+1)
+    end
+    controller.listTitle = Raider.UI.ComponentsAPI.CreateLabel(historyLabels, nil, "OVERLAY", "GameFontNormal"); controller.listTitle:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -120); controller.listTitle:SetText("Raids")
     Raider.UI.ComponentsAPI.SetHeadingIcon(controller.listTitle,"archive")
     controller.historyToggle = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 18, 18)
     Raider.UI.ComponentsAPI.SetClassicButtonCompact(controller.historyToggle, true); Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controller.historyToggle, 0.35, 0.35, 0.35, 1)
@@ -125,7 +133,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
     controller.historyToggle:SetScript("OnClick", function() controller.historyCollapsed = not controller.historyCollapsed; controller:Render() end)
     controller.historyHeaders = {}
     for index, text in ipairs({"Raid ID", "Raid Type", "Time"}) do
-        controller.historyHeaders[index] = Raider.UI.ComponentsAPI.CreateColumnLabel(page, text, "gold")
+        controller.historyHeaders[index] = Raider.UI.ComponentsAPI.CreateColumnLabel(historyLabels, text, "gold")
         controller.historyHeaders[index]:SetJustifyH("LEFT")
     end
     controller.fromLabel = Raider.UI.ComponentsAPI.CreateLabel(controller.filterPanel, nil, "OVERLAY", "GameFontHighlightSmall"); controller.fromLabel:SetPoint("TOPLEFT", controller.filterPanel, "TOPLEFT", 10, -38); controller.fromLabel:SetText("From")
@@ -305,7 +313,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
                         end)
                         if request.cancel then
                             pendingRemove=request
-                            OpenConfirmation("Waiting for raid synchronization before removing " .. raidId .. ".")
+                            OpenConfirmation("Finishing local raid history before removing " .. raidId .. ".")
                             UI.SetButtonEnabled(removeDialog.yes,false)
                             return
                         end
@@ -325,6 +333,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
     end
     controller.headerEdit:SetScript("OnClick", OnEditRaid); controller.headerRemove:SetScript("OnClick", OnRemoveRaid)
     local function EditFailure(message)
+        if Raider.Runtime and Raider.Runtime.ActionMessage then message=Raider.Runtime.ActionMessage(message) end
         controller.editError:SetText(message);controller.editError:Show();controller:Render()
     end
     controller.editCancel:SetScript("OnClick",function() ClearEditDraft(controller);controller.editError:Hide();controller:Render() end)
@@ -471,7 +480,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
     controller.datePicker.OnDateSelected=function()
         controller.raidScroll.offset=0;controller.scroll.offset=0;controller:Refresh()
     end
-    controller.emptyHistory=UI.CreateLabel(page,nil,"OVERLAY","GameFontDisableSmall");controller.emptyHistory:SetText("No matching saved raids.")
+    controller.emptyHistory=UI.CreateLabel(historyLabels,nil,"OVERLAY","GameFontDisableSmall");controller.emptyHistory:SetText("No matching saved raids.")
     controller.emptyPlayers=UI.CreateLabel(page,nil,"OVERLAY","GameFontDisableSmall");controller.emptyPlayers:SetText("No matching players.")
     UI.AttachLabelTooltip(page,controller.filterStatus,"Selected raids",function() return controller.filterStatus:GetText() end)
     controller.headers={controller.playerHeader,controller.attendanceHeader,controller.srHeader,controller.lootHeader}
@@ -526,6 +535,15 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
         self.historyToggle:SetWidth(18);self.historyToggle:SetHeight(18);self.historyToggle:ClearAllPoints();self.historyToggle:SetPoint("TOPLEFT",page,"TOPLEFT",8+historyWidth-18,-top);UI.SetChevronButtonIcon(self.historyToggle,self.historyCollapsed and "right" or "left",11)
         self.historyRect=self.historyRect or {}
         self.historyRect.x=8;self.historyRect.y=top+44;self.historyRect.width=historyWidth;self.historyRect.height=historyHeight
+        local wall=self.historyWall
+        if wall then
+            if self.historyCollapsed then wall:Hide()
+            else
+                wall:ClearAllPoints();wall:SetPoint("TOPLEFT",page,"TOPLEFT",4,-top+4)
+                wall:SetWidth(historyWidth+8);wall:SetHeight(historyHeight+52)
+                redrawHistoryWall();wall:Show()
+            end
+        end
         local playerX=self.historyCollapsed and 34 or (stacked and 8 or 8+historyWidth+12)
         local playerTop=self.historyCollapsed and top or (stacked and top+44+historyHeight+8 or top)
         local playerWidth=self.historyCollapsed and math.max(1,available-26) or (stacked and available or available-historyWidth-12)
