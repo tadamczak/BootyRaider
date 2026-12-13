@@ -23,6 +23,14 @@ local function Field(key,label,kind,path,minimum,maximum,options,enabled,tooltip
     table.insert(fields,field)
     return field
 end
+local function BackgroundField(key, label, backgrounds, tooltip)
+    local field = Field(key, label, "choice", {"General"}, nil, nil, backgrounds.Choices, nil, tooltip)
+    field.default = backgrounds.Default
+    field.onChange = nil
+    field.set = function(value, store)
+        store[key] = backgrounds.Resolve(value).value
+    end
+end
 local function SectionHeaderField(key,path)
     local field=Field(key,"Hide section header","checkbox",path)
     field.get=function(store)
@@ -276,14 +284,10 @@ function Settings.Get()
         fields={}
         Field("raidSyncEnabled","Synchronize raids and CSR with other officers","checkbox",{"General"},nil,nil,nil,nil,
             "Share raid changes with authorized guild officers. Only saved, ended raids appear in Raid Stats and contribute to CSR.")
-        local backgrounds = Raider.RaidBackgrounds
-        local background = Field("raidMainBackground", "Main background", "choice", {"General"}, nil, nil, backgrounds.Choices, nil,
+        BackgroundField("raidMainBackground", "Main background", Raider.RaidBackgrounds,
             "Choose the background behind the main Raid page. Default uses a plain graphite texture.")
-        background.default = backgrounds.Default
-        background.onChange = nil
-        background.set = function(value, store)
-            store.raidMainBackground = backgrounds.Resolve(value).value
-        end
+        BackgroundField("raidHeaderBackground", "Header background", Raider.RaidHeaderBackgrounds,
+            "Choose the background behind the title and tabs in the standalone BootyRaider window.")
         SectionHeaderField("raidHideSectionHeader",{"Addon UI","Raid","General"})
         Field("raidClassColors","Use class colors","checkbox",{"Addon UI","Raid","General"})
         SectionHeaderField("raidStatsHideSectionHeader",{"Addon UI","Raid Stats","General"})

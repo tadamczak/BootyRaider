@@ -3,27 +3,36 @@ local Raider = BootyRaider
 Raider.Database = Raider.Database or {}
 local Database = Raider.Database
 
-local raidBackgroundChoices = {
+local function BackgroundChoices(choices)
+    local default = choices[1]
+    local byValue = {}
+    for _, choice in ipairs(choices) do byValue[choice.value] = choice end
+    return {
+        Choices = choices,
+        Default = default.value,
+        Resolve = function(value)
+            return type(value) == "string" and byValue[value] or default
+        end,
+    }
+end
+
+Raider.RaidBackgrounds = BackgroundChoices({
     {value = "default", text = "Default"},
-    {value = "sonsOfMukla01", text = "Sons of Mukla 01"},
     {value = "sonsOfMukla02", text = "Sons of Mukla 02"},
     {value = "sonsOfMukla03", text = "Sons of Mukla 03"},
     {value = "sonsOfMukla06", text = "Sons of Mukla 06"},
-    {value = "sonsOfMukla08", text = "Sons of Mukla 08"},
     {value = "battlefield", text = "Battlefield"},
     {value = "dragon", text = "Dragon"},
     {value = "ragnaros", text = "Ragnaros"},
-}
-local defaultRaidBackground = raidBackgroundChoices[1]
-local raidBackgroundByValue = {}
-for _, choice in ipairs(raidBackgroundChoices) do raidBackgroundByValue[choice.value] = choice end
-Raider.RaidBackgrounds = {
-    Choices = raidBackgroundChoices,
-    Default = defaultRaidBackground.value,
-    Resolve = function(value)
-        return type(value) == "string" and raidBackgroundByValue[value] or defaultRaidBackground
-    end,
-}
+    {value = "black", text = "Black"},
+})
+
+Raider.RaidHeaderBackgrounds = BackgroundChoices({
+    {value = "default", text = "Default"},
+    {value = "battlefieldSky", text = "Battlefield Sky"},
+    {value = "reliefSky", text = "Relief Sky"},
+    {value = "black", text = "Black"},
+})
 
 -- Retired panel expansion flags have no reader in the current settings UI.
 local retiredSettings = {raidGeneralExpanded=true,raidLayoutExpanded=true,raidLeaderExpanded=true,raidLootExpanded=true}
@@ -179,6 +188,7 @@ local function InitializeDefaults(store)
     MigratePreferenceNames(store)
     if store.raidSyncEnabled==nil then store.raidSyncEnabled=true end
     store.raidMainBackground = Raider.RaidBackgrounds.Resolve(store.raidMainBackground).value
+    store.raidHeaderBackground = Raider.RaidHeaderBackgrounds.Resolve(store.raidHeaderBackground).value
     FreezeLegacyLootRules(store)
     if Raider.Services and Raider.Services.LootMessages then Raider.Services.LootMessages.EnsureDefaults(BootyRaiderDB) end
     if (tonumber(BootyRaiderDB.groupLayoutVersion) or 0) < 2 then
@@ -369,6 +379,8 @@ function Database.SetSetting(key,value)
         return nil,"Choose whether current rules apply to existing CSR."
     elseif key=="raidMainBackground" then
         value=Raider.RaidBackgrounds.Resolve(value).value
+    elseif key=="raidHeaderBackground" then
+        value=Raider.RaidHeaderBackgrounds.Resolve(value).value
     end
     store[key]=value
     if Raider.OnSettingChanged then Raider.OnSettingChanged(key) end

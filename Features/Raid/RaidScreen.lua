@@ -27,7 +27,9 @@ local function CreateRaidArtwork(page)
         local width, height = bounds:GetWidth(), bounds:GetHeight()
         if not width or not height or width <= 0 or height <= 0 then return end
         if width == lastWidth and height == lastHeight then return end
-        UI.SetAspectCoverTexCoord(background, width, height, 0, right, 0, bottom)
+        if current ~= "black" then
+            UI.SetAspectCoverTexCoord(background, width, height, 0, right, 0, bottom)
+        end
         if height ~= lastHeight then layoutFade(width, battlefield and height or 0) end
         if current == "ragnaros" then layoutRagnarosFade(width, height) end
         lastWidth, lastHeight = width, height
@@ -43,23 +45,28 @@ local function CreateRaidArtwork(page)
             if current == "ragnaros" then layoutRagnarosFade(0, 0) end
             current = selected
             battlefield = current == "battlefield"
-            local path, aspect, shade
-            if battlefield then
-                path, aspect, shade = battlefieldPath, (16 / 9) / battlefieldBottom, 0.32
-                right, bottom = 1, battlefieldBottom
+            if current == "black" then
+                UI.SetTextureFill(background, 0, 0, 0, 1)
+                background:SetVertexColor(1, 1, 1, 1)
             else
-                path = backgroundDirectory .. string.upper(string.sub(current, 1, 1)) .. string.sub(current, 2) .. ".tga"
-                aspect, shade = 16 / 9, 1
-                -- The 16:9 art and the wider Ragnaros relief have different TGA padding.
-                right, bottom = 896 / 1024, 504 / 512
-                if current == "ragnaros" then
-                    aspect, right, bottom = 1024 / 410, 1, 410 / 512
-                    layoutRagnarosFade = layoutRagnarosFade or UI.CreateArtworkFade(page, background, true)
+                local path, aspect, shade
+                if battlefield then
+                    path, aspect, shade = battlefieldPath, (16 / 9) / battlefieldBottom, 0.32
+                    right, bottom = 1, battlefieldBottom
+                else
+                    path = backgroundDirectory .. string.upper(string.sub(current, 1, 1)) .. string.sub(current, 2) .. ".tga"
+                    aspect, shade = 16 / 9, 1
+                    -- The 16:9 art and the wider Ragnaros relief have different TGA padding.
+                    right, bottom = 896 / 1024, 504 / 512
+                    if current == "ragnaros" then
+                        aspect, right, bottom = 1024 / 410, 1, 410 / 512
+                        layoutRagnarosFade = layoutRagnarosFade or UI.CreateArtworkFade(page, background, true)
+                    end
                 end
+                background.bootyImageAspect = aspect
+                UI.SetTextureSource(background, path, 0, right, 0, bottom)
+                background:SetVertexColor(shade, shade, shade, 1)
             end
-            background.bootyImageAspect = aspect
-            UI.SetTextureSource(background, path, 0, right, 0, bottom)
-            background:SetVertexColor(shade, shade, shade, 1)
             lastWidth, lastHeight = nil, nil
         end
         local historyToolbar = page.syncHistoryControls and page.syncHistoryControls.historyToolbar

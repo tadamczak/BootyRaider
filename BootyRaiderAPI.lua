@@ -233,6 +233,24 @@ local function HostReady(host)
     end
     return true
 end
+local headerBackgrounds = {
+    default = {
+        path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidBackground\\Default.tga",
+        aspect = 16 / 9, uvRight = 896 / 1024, uvBottom = 504 / 512, cover = true, fade = false,
+    },
+    battlefieldSky = {
+        path = "Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga", aspect = 6272 / 386, tint = 0.28,
+    },
+    reliefSky = {
+        path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidHeaderRelief.tga", aspect = 8, cover = true,
+    },
+    black = { color = { 0, 0, 0, 1 }, fade = false },
+}
+local standaloneHeaderArtwork = headerBackgrounds.battlefieldSky
+standaloneHeaderArtwork.resolve = function()
+    local value = Raider.Database.GetSetting("raidHeaderBackground")
+    return headerBackgrounds[Raider.RaidHeaderBackgrounds.Resolve(value).value]
+end
 local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,version=Raider.version,apiVersion=1,OnHostReady=HostReady,
     ownsCommands=true,protectedProfileName="BootyRaider Default",compactSettingsHeader=true,
     Initialize=Runtime.Initialize,Start=Runtime.Initialize,Stop=Runtime.Stop,IsBusy=Runtime.IsBusy,GetSettings=Raider.Settings.Get,
@@ -244,7 +262,7 @@ local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,v
     standaloneViewTitle="BootyRaider",
     standaloneViewIcon="raids",
     standaloneMinHeight=450,
-    standaloneHeaderArtwork={path="Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga", aspect=6272/386, tint=0.28},
+    standaloneHeaderArtwork=standaloneHeaderArtwork,
     standaloneViews={{id="raiderAbout",label="About",icon="about",create=CreateAbout}},
     views={{id="raid",label="Raid",icon="raids",create=CreateRaid},
         {id="raidStatistics",label="Raid Stats",icon="raid_stats",create=CreateStatistics},

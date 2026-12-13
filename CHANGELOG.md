@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.35 — 2026-12-13
+
+- Choose Default, Battlefield Sky, Relief Sky or Black for the standalone header.
+- Add Black to the main Raid background choices and retire Sons of Mukla 01 and 08.
+
 ## 2.1.0-dev.34 — 2026-12-13
 
 - Keep Raid artwork below the raid lists toolbar and roster filters.
