@@ -282,8 +282,10 @@ function Settings.Get()
     local db=Raider.Database.Ensure()
     if not fields then
         fields={}
-        Field("raidSyncEnabled","Enable data synchronization","checkbox",{"General"},nil,nil,nil,nil,
+        local raidSync=Field("raidSyncEnabled","Enable data synchronization","checkbox",{"General"},nil,nil,nil,nil,
             "Share raid changes with authorized guild officers. Only saved, ended raids appear in Raid Stats and contribute to CSR.")
+        raidSync.default=true
+        raidSync.defaultOnMissingProfile=true
         BackgroundField("raidMainBackground", "Main background", Raider.RaidBackgrounds,
             "Choose the background for Raid, Raid Stats and CSR. Active Blackwing Lair and Molten Core sessions use Dragon and Ragnaros.")
         BackgroundField("raidHeaderBackground", "Header background", Raider.RaidHeaderBackgrounds,

@@ -239,7 +239,7 @@ function Groups.CalculateGroupGeometry(width, height, columns, preferredTileWidt
     }
 end
 
-function Groups.CalculateGroupSlotColumns(slotWidth, reserveRoleIcon, reserveLootIcon, showLevel, showClass, offline, fitWidth, nativeClassWidth, nativeLayout)
+function Groups.CalculateGroupSlotColumns(slotWidth, reserveRoleIcon, reserveLootIcon, showLevel, showClass, offline, fitWidth, nativeClassWidth, nativeLayout, nativeLevelWidth)
     if fitWidth then
         local width = math.max(1, tonumber(slotWidth) or 1)
         local padding = math.min(3, (width - 1) / 10)
@@ -247,7 +247,7 @@ function Groups.CalculateGroupSlotColumns(slotWidth, reserveRoleIcon, reserveLoo
         local available = math.max(1, width - padding - right)
         local nameMinimum = math.min(16, available)
         -- The native Raid pane reserves its complete class caption before
-        -- giving the remaining width to the player name (stock minimum50px).
+        -- giving the remaining width to the player name.
         local classWidth = nativeClassWidth and showClass and math.max(0, math.min(nativeClassWidth, available - nameMinimum - 5)) or 0
         if classWidth > 0 then available = available - classWidth - 5 end
         local iconSize = nativeLayout and 14 or 10
@@ -258,7 +258,7 @@ function Groups.CalculateGroupSlotColumns(slotWidth, reserveRoleIcon, reserveLoo
         if loot then available = available - iconStep end
         local offlineWidth = offline and available >= nameMinimum + 46 and 42 or 0
         if offlineWidth > 0 then available = available - offlineWidth - 4 end
-        local desiredLevel = nativeLayout and 22 or 24
+        local desiredLevel = nativeLevelWidth or (nativeLayout and 22 or 24)
         local levelWidth = showLevel and available >= nameMinimum + desiredLevel + 5 and desiredLevel or 0
         if levelWidth > 0 then available = available - levelWidth - 5 end
         local preferredClass = math.max(36, math.min(64, math.floor(width * 0.25)))
@@ -305,19 +305,19 @@ local function SetGroupFont(fontString, size, settings)
     else SetFontSize(fontString,size) end
 end
 
-local function MeasuredClassWidth(page, label)
+local function MeasuredNativeTextWidth(page, label)
     local font, size, flags = label:GetFont()
-    if page.nativeClassFont ~= font or page.nativeClassSize ~= size or page.nativeClassFlags ~= flags then
-        page.nativeClassWidths = nil
-        page.nativeClassFont, page.nativeClassSize, page.nativeClassFlags = font, size, flags
+    if page.nativeTextFont ~= font or page.nativeTextSize ~= size or page.nativeTextFlags ~= flags then
+        page.nativeTextWidths = nil
+        page.nativeTextFont, page.nativeTextSize, page.nativeTextFlags = font, size, flags
     end
-    local widths = page.nativeClassWidths or {};page.nativeClassWidths = widths
+    local widths = page.nativeTextWidths or {};page.nativeTextWidths = widths
     local text = label:GetText() or ""
     if widths[text] then return widths[text] end
-    local measure = page.nativeClassMeasure
+    local measure = page.nativeTextMeasure
     if not measure then
         measure = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
-        measure:SetWidth(0);measure:Hide();page.nativeClassMeasure = measure
+        measure:SetWidth(0);measure:Hide();page.nativeTextMeasure = measure
     end
     measure:SetFont(font, size, flags);measure:SetText(text)
     widths[text] = math.ceil(measure:GetStringWidth()) + 2
@@ -760,15 +760,19 @@ function Groups.RefreshGroupView(page)
             local showClass = not legacyCompact and settings.raidGroupShowClass
             local slotWidth = slot.bootyGroupWidth
             local showOffline = not online and (not settings.raidGroupShowClass or not (page.nativeRaidLayout or page.getGroupSettings))
-            local classTextWidth = page.nativeRaidLayout and showClass and MeasuredClassWidth(page, slot.class) or nil
+            local classTextWidth = page.nativeRaidLayout and showClass and MeasuredNativeTextWidth(page, slot.class) or nil
             local stockColumns = page.nativeRaidLayout and not compact and slotWidth == 156 and not showOffline
                 and not (showRoleIcon and showLootMasterIcon) and (not classTextWidth or classTextWidth <= 46)
             local columns
             if stockColumns then
                 columns = StockSlotColumns(showRoleIcon, showLootMasterIcon, showLevel, showClass)
             else
-                local nativeClassWidth = classTextWidth and math.max(50, classTextWidth)
-                columns = Groups.CalculateGroupSlotColumns(slotWidth, showRoleIcon, showLootMasterIcon, showLevel, showClass, showOffline, true, nativeClassWidth, page.nativeRaidLayout)
+                -- On the integrated Raid tab, size these columns to their
+                -- captions so short classes and levels leave room for names.
+                local nativeClassWidth = classTextWidth and (compact and classTextWidth or math.max(50, classTextWidth))
+                local nativeLevelWidth = page.nativeRaidLayout and compact and showLevel and MeasuredNativeTextWidth(page, slot.level) or nil
+                columns = Groups.CalculateGroupSlotColumns(slotWidth, showRoleIcon, showLootMasterIcon, showLevel, showClass,
+                    showOffline, true, nativeClassWidth, page.nativeRaidLayout, nativeLevelWidth)
             end
             showRoleIcon, showLootMasterIcon = columns.showRoleIcon, columns.showLootIcon
             showLevel, showClass = columns.levelWidth > 0, columns.classWidth > 0

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.53 — 2026-12-14
+
+- Give names more room in the integrated Raid tab.
+- Use enabled synchronization when a saved profile omits the setting.
+- Align auto-loot preset actions beneath the exclusion and inclusion fields.
+
 ## 2.1.0-dev.52 — 2026-12-13
 
 - Keep manually confirmed Soft Reserves out of the pending review until the next import.

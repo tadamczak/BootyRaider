@@ -24,7 +24,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - After a master loot roll ends with no rolls, **Give Item to LM** awards the item to the current Loot Master.
 - In **Master Loot**, right-click an item to choose a recipient. Click outside to close the picker. You can give a different item while a roll runs and select a new recipient after a rejected delivery.
 - In **Reycoin list**, focus **Item** and Shift-click an item to enter its link. Linked items retain their color and tooltip in the list.
-- Configure auto-loot presets and Loot Master window opacity in **Settings → BootyRaider → Addon UI → Raid → Loot Master Mode**. Default preset inclusions cover MC cores and BWL Elementium Ore.
+- Configure auto-loot presets and Loot Master window opacity in **Settings → BootyRaider → Addon UI → Raid → Loot Master Mode**. Each preset editor has **Add**, **Save** and **Delete** below its fields. Default preset inclusions cover MC cores and BWL Elementium Ore.
 - Rank checkboxes grant extra rights; ordinary MS / OS / eligible Tmog rolls do not require them.
 - Tmog uses equipment slots, including all main-hand, off-hand and ranged items.
 - Soft Reserve import, matching for late arrivals and manual edits. Type a name or Shift-click an item into the focused field, then click **Add Item**. Missing and invalid SR checks include offline players and players who left. Players who opt out via **Fix Soft Reserve assignments** or submit an empty reservation appear as **No soft reserve** and clear the Missing SR warning for their character.
@@ -64,6 +64,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 **Settings → Commands info** lists the command syntax and the `/bootyraider`
 alias. **Profile → Import** applies a profile export as unsaved changes.
+**Enable data synchronization** is on by default. A saved profile can opt out.
 **Profile → Reset All Settings** restores the current profile context's
 preferences to their defaults.
 
