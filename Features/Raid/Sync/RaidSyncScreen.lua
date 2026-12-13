@@ -1,7 +1,8 @@
 local Raider = BootyRaider
 local UI = Raider.UI.ComponentsAPI
 local Sync = Raider.Modules.RaidSync
-local comparisonPageSize, serial = 8, 0
+local Details = Raider.Services.RaidRecordDetails
+local serial = 0
 local minimumRowHeight, rowGap = 26, 2
 local raidPageLimit = 50 -- RaidReplicaService accepts up to 50 records per read.
 
@@ -29,7 +30,7 @@ end
 local function LayoutHeight(widget,height)
     if widget:GetHeight()~=height then widget:SetHeight(height) end
 end
-local function Dialog(parent,title,width,height)
+local function Dialog(parent,title,width,height,minWidth,minHeight)
     local frame=UI.CreateContainer(nil,UIParent)
     frame:SetWidth(width);frame:SetHeight(height);frame:SetPoint("CENTER",UIParent,"CENTER",0,0)
     if frame.SetClampedToScreen then frame:SetClampedToScreen(true) end
@@ -42,7 +43,7 @@ local function Dialog(parent,title,width,height)
     local sizes=Raider.Database.Ensure().raidDialogSizes or {};Raider.Database.Ensure().raidDialogSizes=sizes
     local saved=sizes[title] or {}
     if title=="Resolve raid conflict" and saved.layoutVersion~=2 then saved={layoutVersion=2};sizes[title]=saved end
-    UI.Window.MakeResizable(frame,{minWidth=title=="Raid synchronization" and 500 or width,minHeight=height,width=saved.width,height=saved.height,
+    UI.Window.MakeResizable(frame,{minWidth=minWidth or (title=="Raid synchronization" and 500 or width),minHeight=minHeight or height,width=saved.width,height=saved.height,
         save=function(w,h) sizes[title]={width=w,height=h,layoutVersion=2} end})
     frame:Hide();return frame
 end
@@ -281,8 +282,9 @@ local function RecordFields(key,value,deleted)
     key=key or ""
     if string.sub(key,1,8)=="archive:" then key=string.sub(key,9) end
     if string.sub(key,1,3)=="sr:" then
+        local item=value.items and value.items[1]
         return {{"Player:",value.name or string.sub(key,4)},
-            {"Reserved item:",items={{reference=value.items and value.items[1]}}},
+            {"Reserved item:",items=item and {{reference=item}} or nil},
             {"Loot rights exception:",value.exception and "Yes" or "No"}}
     elseif string.sub(key,1,5)=="loot:" then
         local quantity=tostring(value.count or 1)..(value.historyKey and ("\nAward reference: "..tostring(value.historyKey)) or "")
@@ -297,33 +299,37 @@ local function RecordFields(key,value,deleted)
             {"Loot received:",items=loot},{"Attendance:",value.attendance or 0}}
     end
 end
-local function FormatPlainRecord(value,deleted)
-    if deleted or type(value)~="table" then return Sync.FormatValue(value,deleted) end
-    local labels={name="Player",raidName="Raid",id="Raid ID",startedAt="Started",savedAt="Last saved",endedAt="Ended",exception="Loot rights exception",online="Online",subgroup="Group",raidRank="Raid role",level="Level",class="Class",guildRank="Guild rank"}
-    local lines={}
-    local function Fields(values,prefix,depth)
+local recordCaptions={name="Player",raidName="Raid",id="Raid ID",startedAt="Started",savedAt="Last saved",endedAt="Ended",
+    exception="Loot rights exception",online="Online",subgroup="Group",raidRank="Raid role",level="Level",class="Class",guildRank="Guild rank"}
+local function PlainRecordFields(value,deleted)
+    if deleted or type(value)~="table" then return {{"Value:",deleted and "Deleted" or value==nil and "None" or value}} end
+    local fields={}
+    local function Walk(values,prefix,depth,consumed)
         local keys={};for name in pairs(values) do table.insert(keys,name) end;table.sort(keys,function(a,b)return tostring(a)<tostring(b) end)
         for _,name in ipairs(keys) do
-            local v=values[name];local label=labels[name] or string.gsub(tostring(name),"(%l)(%u)","%1 %2")
-            local path=prefix=="" and label or prefix.." / "..label
-            if type(v)=="table" then
-                if next(v)==nil then table.insert(lines,Field(path..":").."None")
-                elseif depth<8 then Fields(v,path,depth+1) end
+            local v=values[name]
+            if consumed then
+                local item=tonumber(name) or string.gsub(tostring(name),"^name:","")
+                table.insert(fields,{prefix..":",(Item(item) or tostring(item)).." — "..Details.Time(v,"srConsumedAt")})
             else
-                if type(v)=="boolean" then v=v and "Yes" or "No" elseif name=="startedAt" or name=="savedAt" or name=="endedAt" then v=Timestamp(v) end
-                table.insert(lines,Field(path..":")..tostring(v))
+                local label=Details.Caption(name,recordCaptions)
+                local path=prefix=="" and label or prefix.." / "..label
+                if type(v)=="table" then
+                    if next(v)==nil then table.insert(fields,{path..":","None"})
+                    elseif depth<8 then Walk(v,path,depth+1,name=="srConsumedAt") end
+                elseif name=="reyCoinItemLink" then
+                    table.insert(fields,{path..":",items={{reference=v}}})
+                else
+                    local text=type(v)=="boolean" and (v and "Yes" or "No") or Details.Time(v,name) or tostring(v)
+                    table.insert(fields,{path..":",text})
+                end
             end
         end
     end
-    Fields(value,"",0)
-    return table.getn(lines)>0 and table.concat(lines,"\n\n") or "No values."
-
+    Walk(value,"",0,false)
+    return table.getn(fields)>0 and fields or {{"Value:","None"}}
 end
-function Sync.FormatRecord(key,value,deleted,raidId,revision)
-    local resolved,reason=ReadSavedMember(key,value,deleted,raidId,revision)
-    if reason then return Field("Saved data:")..ReadFailure(reason) end
-    local fields=RecordFields(key,resolved,deleted)
-    if not fields then return FormatPlainRecord(resolved,deleted) end
+local function FormatFields(fields)
     local lines={}
     for _,field in ipairs(fields) do
         local value=field[2]
@@ -336,13 +342,25 @@ function Sync.FormatRecord(key,value,deleted,raidId,revision)
     end
     return table.concat(lines,"\n\n")
 end
+local function FormatPlainRecord(value,deleted)
+    if deleted or type(value)~="table" then return Sync.FormatValue(value,deleted) end
+    return FormatFields(PlainRecordFields(value,deleted))
+end
+function Sync.FormatRecord(key,value,deleted,raidId,revision)
+    local resolved,reason=ReadSavedMember(key,value,deleted,raidId,revision)
+    if reason then return Field("Saved data:")..ReadFailure(reason) end
+    local fields=RecordFields(key,resolved,deleted)
+    return fields and FormatFields(fields) or FormatPlainRecord(resolved,deleted)
+end
 local function PaneRecord(pane,key,value,deleted,raidId,revision)
     local resolved,reason=ReadSavedMember(key,value,deleted,raidId,revision)
     local reset=pane.key~=key or pane.deleted~=deleted or pane.raidId~=raidId or pane.revision~=revision or not revision and pane.value~=value
     pane.key=key;pane.value=value;pane.deleted=deleted;pane.raidId=raidId;pane.revision=revision
     pane.readFailure=reason
     local fields=not reason and RecordFields(key,resolved,deleted)
-    if fields then
+    if pane.heading then
+        pane:SetFields(fields or (reason and {{"Saved data:",ReadFailure(reason)}} or PlainRecordFields(resolved,deleted)),reset)
+    elseif fields then
         pane:SetFields(fields,reset)
     else
         pane:SetText(reason and Field("Saved data:")..ReadFailure(reason) or FormatPlainRecord(resolved,deleted),reset)
@@ -357,7 +375,8 @@ local function RecordName(record)
     local value=record.variant and record.variant.value or record.base and record.base.value or record.targetValue or record.sourceValue
     if string.sub(key,1,3)=="sr:" then return "Soft Reserve: "..tostring(type(value)=="table" and value.name or string.sub(key,4)) end
     if string.sub(key,1,5)=="loot:" then return "Loot: "..Item(type(value)=="table" and value.item).." - "..tostring(type(value)=="table" and value.recipient or "Unknown") end
-    local names={["raid:metadata"]="Raid details",["raid:lifecycle"]="Raid session status",["raid:rules"]="Loot rules",["import:sr"]="SR import"}
+    local names={["raid:metadata"]="Raid details",["raid:lifecycle"]="Raid session status",["raid:rules"]="Loot rules",
+        ["raid:loot-rules"]="Loot rules",["import:sr"]="SR import"}
     if string.find(key,"^member:") then return "Raid member: "..tostring(type(value)=="table" and value.name or string.sub(key,8)) end
     if string.find(key,"^saved:member:") then return "Saved raid member: "..tostring(type(value)=="table" and value.name or string.sub(key,14)) end
     if string.find(key,"^entitlement:") then return "Loot eligibility: "..string.sub(key,13) end
@@ -508,10 +527,18 @@ local function RefreshSyncControls(self,status)
         if self.turboMode.RefreshTooltip then self.turboMode:RefreshTooltip() end
     end
 end
-local function TextPane(frame,x,y,width,height,name)
+local function TextPane(frame,x,y,width,height,name,tableHeading)
     local host=UI.CreateContainer(nil,frame)
     host:SetPoint("TOPLEFT",frame,"TOPLEFT",x,y);host:SetWidth(width);host:SetHeight(height)
-    local canvas=UI.CreateResponsiveCanvas(host,name)
+    local body,heading,panel=host
+    if tableHeading then
+        panel=UI.CreateContainer(nil,host);panel:SetPoint("TOPLEFT",host,"TOPLEFT",0,0)
+        UI.ApplyInsetSurface(panel,"inset",true)
+        heading=Label(host,tableHeading,7,-4,width-14,18)
+        heading:SetJustifyV("MIDDLE")
+        body=UI.CreateContainer(nil,host);body:SetPoint("TOPLEFT",host,"TOPLEFT",3,-23)
+    end
+    local canvas=UI.CreateResponsiveCanvas(body,name)
     local viewport=canvas.layoutViewport
     local text=Label(canvas,"",6,-6,width-12)
     if text.SetWordWrap then text:SetWordWrap(true) end
@@ -520,14 +547,14 @@ local function TextPane(frame,x,y,width,height,name)
     probe:Hide()
     local _,fontSize=text:GetFont()
     local lineHeight=math.max(16,(fontSize or 10)+4)
-    local pane={host=host,canvas=canvas,text=text,rows={}}
+    local pane={host=host,canvas=canvas,text=text,rows={},heading=heading,panel=panel}
 
     local function FitItem(row)
         local suffixWidth=row.suffix:GetText()~="" and math.ceil(row.suffix:GetStringWidth()) or 0
-        local width=math.max(1,row:GetWidth()-suffixWidth)
+        local width=math.max(1,(heading and pane.valueWidth or row:GetWidth())-suffixWidth)
         row.label:SetWidth(width)
         row.suffix:ClearAllPoints()
-        row.suffix:SetPoint("TOPLEFT",row,"TOPLEFT",math.min(width,math.ceil(row.label:GetStringWidth())),0)
+        row.suffix:SetPoint("TOPLEFT",row.label,"TOPLEFT",math.min(width,math.ceil(row.label:GetStringWidth())),0)
         if row.target then row.target:Fit(row.itemId,width) end
     end
 
@@ -551,6 +578,10 @@ local function TextPane(frame,x,y,width,height,name)
                 if not row then
                     row=UI.CreateContainer(nil,canvas)
                     row.label=Label(row,"",0,0,1)
+                    if heading then
+                        row.caption=Label(row,"",6,0,1);row.caption:SetTextColor(unpack(UI.Theme.colors.goldText))
+                        if row.caption.SetWordWrap then row.caption:SetWordWrap(true) end
+                    end
                     row.suffix=Label(row,"",0,0,1)
                     row.suffix:SetWidth(0);row.suffix:SetJustifyV("MIDDLE")
                     if UI.CreateItemNameTarget then
@@ -563,19 +594,28 @@ local function TextPane(frame,x,y,width,height,name)
                     pane.rows[used]=row
                 end
                 row:ClearAllPoints()
-                row:SetPoint("TOPLEFT",canvas,"TOPLEFT",block.item and 14 or 6,-block.top)
-                row:SetWidth(math.max(1,pane.contentWidth-(block.item and 8 or 0)))
+                row:SetPoint("TOPLEFT",canvas,"TOPLEFT",heading and 0 or block.item and 14 or 6,-block.top)
+                row:SetWidth(math.max(1,pane.contentWidth-(not heading and block.item and 8 or 0)))
                 row:SetHeight(block.height)
-                row.label:SetHeight(block.height)
-                row.label:SetJustifyV(block.item and "MIDDLE" or "TOP")
-                row.suffix:SetHeight(block.height)
+                if heading then
+                    UI.SetAlternatingRowColor(row,nil,block.fieldIndex)
+                    row.caption:SetWidth(pane.captionWidth);row.caption:SetHeight(block.height-10)
+                    LayoutPoint(row.caption,"TOPLEFT",row,"TOPLEFT",6,-5);row.caption:SetText(block.caption or "")
+                    LayoutPoint(row.label,"TOPLEFT",row,"TOPLEFT",pane.captionWidth+12,-5)
+                end
+                row.label:SetHeight(heading and block.height-10 or block.height)
+                row.label:SetJustifyV(not heading and block.item and "MIDDLE" or "TOP")
+                row.suffix:SetHeight(heading and lineHeight or row.label:GetHeight())
                 if row.label.SetWordWrap then row.label:SetWordWrap(not block.item) end
                 if row.label.SetNonSpaceWrap then row.label:SetNonSpaceWrap(not block.item) end
                 row.itemId=block.itemId;row.reference=block.reference
                 if row.target then row.target.itemId=block.itemId;row.target.itemName=block.itemName end
                 row.label:SetText(block.item and Item(block.reference,block.itemName) or block.text)
                 row.suffix:SetText(block.suffix or "")
-                FitItem(row)
+                if heading then
+                    row.label:SetWidth(pane.valueWidth);row.suffix:SetWidth(0)
+                    if block.item then FitItem(row) elseif row.target then row.target:Fit(nil) end
+                else FitItem(row) end
                 row:Show()
             end
         end
@@ -596,14 +636,29 @@ local function TextPane(frame,x,y,width,height,name)
     end)
 
     local function Measure(resolved)
-        pane.contentWidth=math.max(1,resolved-12)
+        pane.contentWidth=math.max(1,resolved-(heading and 0 or 12))
         if not pane.blocks then
             text:SetWidth(pane.contentWidth);text:SetHeight(0)
             return UI.MeasureTextHeight(text,pane.contentWidth,true)+12
         end
-        local top=6
+        local top=heading and 0 or 6
+        if heading then
+            pane.captionWidth=math.min(pane.naturalCaptionWidth,math.floor(pane.contentWidth*0.40))
+            pane.valueWidth=math.max(1,pane.contentWidth-pane.captionWidth-18)
+        end
         for _,block in ipairs(pane.blocks) do
-            if block.item then
+            if heading then
+                local height=lineHeight
+                if block.caption then
+                    probe:SetText(block.caption)
+                    height=math.max(height,UI.MeasureTextHeight(probe,pane.captionWidth,true))
+                end
+                if not block.item then
+                    probe:SetText(block.text)
+                    height=math.max(height,UI.MeasureTextHeight(probe,pane.valueWidth,true))
+                end
+                block.height=height+10
+            elseif block.item then
                 block.height=lineHeight
             else
                 probe:SetText(block.text)
@@ -613,12 +668,17 @@ local function TextPane(frame,x,y,width,height,name)
             block.top=top
             top=top+block.height
         end
-        return top+6
+        if heading then pane.tableHeight=top end
+        return top+(heading and 0 or 6)
     end
     local function Layout(w,h,reset)
         pane.layingOut=true
         if reset then viewport:SetVerticalScroll(0) end
-        UI.LayoutResponsiveCanvas(canvas,Measure,nil,w,h)
+        UI.LayoutResponsiveCanvas(canvas,Measure,nil,heading and math.max(1,w-6) or w,heading and math.max(1,h-26) or h)
+        if panel then
+            LayoutWidth(panel,w)
+            LayoutHeight(panel,math.min(h,(pane.blocks and pane.tableHeight or 0)+26))
+        end
         pane.layingOut=false
         Render()
     end
@@ -629,23 +689,29 @@ local function TextPane(frame,x,y,width,height,name)
     end
     function pane:SetFields(fields,reset)
         local blocks={}
+        local natural=1
         for index,field in ipairs(fields) do
             local items=field.items
             local withItems=items and table.getn(items)>0
-            local value=withItems and "" or field[2] or "None"
-            table.insert(blocks,{text=Field(field[1])..tostring(value),gap=index>1 and 6 or 0})
+            local value=withItems and "" or tostring(field[2] or "None")
+            if heading then
+                probe:SetWidth(0);probe:SetText(field[1]);natural=math.max(natural,math.ceil(probe:GetStringWidth()))
+                if not withItems then table.insert(blocks,{text=value,caption=field[1],fieldIndex=index}) end
+            else table.insert(blocks,{text=Field(field[1])..value,gap=index>1 and 6 or 0}) end
             if withItems then
-                for _,entry in ipairs(items) do
+                for itemIndex,entry in ipairs(items) do
                     table.insert(blocks,{item=true,reference=entry.reference,suffix=entry.suffix,
-                        itemId=Raider.Services.ItemReference.Id(entry.reference),itemName=entry.name})
+                        itemId=Raider.Services.ItemReference.Id(entry.reference),itemName=entry.name,
+                        caption=heading and itemIndex==1 and field[1] or nil,fieldIndex=index})
                 end
             end
         end
-        self.blocks=blocks;text:SetText("");text:Hide()
+        self.blocks=blocks;self.naturalCaptionWidth=natural;text:SetText("");text:Hide()
         Layout(host:GetWidth(),host:GetHeight(),reset)
     end
     function pane:Resize(w,h)
         host:SetWidth(w);host:SetHeight(h)
+        if heading then heading:SetWidth(w-14) end
         Layout(w,h)
     end
     return pane
@@ -808,7 +874,7 @@ function Sync.Create(parent,api)
         elseif kind=="conflicts" then
             controller.raidId=entry.id;controller.conflictTotal=nil;controller:ShowNextConflict()
         elseif kind=="resolve" then if entry.kind=="merge" then controller:ShowCompare(entry.source) else controller:ShowConflict(entry.conflictId) end
-        elseif kind=="compare" then controller.selected=entry;controller:ShowCompare(entry.id) end
+        elseif kind=="compare" then controller:ShowCompare(entry.id,entry.name) end
         controller:Refresh()
     end
     local function CreateRow(index)
@@ -824,9 +890,10 @@ function Sync.Create(parent,api)
             local kind=spec[1];local button=Button(row,"",600+(actionIndex-1)*32,-3,26,function() RowAction(row,kind) end)
             UI.SetClassicButtonIcon(button,spec[2],14,6,0);UI.AttachTooltip(button,spec[3],spec[3]);row.actions[kind]=button
         end
-        row:SetScript("OnClick",function() if row.entry then controller.selected=row.entry;controller:UpdateSelection() end end)
+        UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false)
         UI.AttachTooltip(row,"Raid synchronization",function() return row.fullText or "" end)
-        UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false);controller.rows[index]=row
+        UI.SetAlternatingRowColor(row,nil,index)
+        controller.rows[index]=row
     end
 
     function controller:ShowNextConflict()
@@ -931,144 +998,197 @@ function Sync.Create(parent,api)
     end
 
     local choiceLabels={target="Keep current",source="Use incoming",separate="Separate awards",duplicate="Same award"}
+    local compareInset,compareTop,compareRowHeight,compareFooter = 8, 84, 28, 62
+
     local function CompareProgress()
         local chosen=0;for _ in pairs(comparison.choices) do chosen=chosen+1 end
         comparison.progress:SetText(chosen.." / "..(comparison.total or 0).." decisions made")
         UI.SetButtonEnabled(comparison.merge,comparison.total~=nil and chosen==comparison.total)
     end
+    local function OpenComparedDetails(entry)
+        if not entry then return end
+        if not comparison.details then
+            local details=Dialog(comparison,"Compared values details",620,320,380,176)
+            details.heading=Label(details,"",8,-34,604,22)
+            details.heading:SetTextColor(1,1,1);details.heading:SetJustifyV("MIDDLE")
+            details.leftPane=TextPane(details,8,-61,298,251,"BootyRaidCompareLeft"..id,"Current raid:")
+            details.rightPane=TextPane(details,314,-61,298,251,"BootyRaidCompareRight"..id,"Compared raid:")
+            details.leftHeading,details.rightHeading=details.leftPane.heading,details.rightPane.heading
+            function details:LayoutContent(w,h)
+                if not self:IsShown() then return end
+                self.heading:SetWidth(w-16)
+                local half=(w-22)/2
+                LayoutPoint(self.rightPane.host,"TOPLEFT",self,"TOPLEFT",14+half,-61)
+                self.leftPane:Resize(half,h-69);self.rightPane:Resize(half,h-69)
+            end
+            details:SetScript("OnHide",function() ClearPane(details.leftPane);ClearPane(details.rightPane) end)
+            comparison.details=details
+        end
+        local details=comparison.details
+        details.heading:SetText(RecordName(entry))
+        details.leftHeading:SetText(Field("Current raid:")..tostring(controller.raidName or controller.raidId))
+        details.rightHeading:SetText(Field("Compared raid:")..tostring(comparison.sourceName))
+        PaneRecord(details.leftPane,entry.key,entry.targetValue,entry.targetDeleted,controller.raidId,entry.targetRevision)
+        PaneRecord(details.rightPane,entry.key,entry.sourceValue,entry.sourceDeleted,comparison.sourceId,entry.sourceRevision)
+        details:Show();details:LayoutContent(details:GetWidth(),details:GetHeight())
+        if UI.WindowStack then UI.WindowStack.Raise(details,comparison) end
+    end
+    local function CreateComparedRow(index)
+        local row=UI.CreateControl(nil,comparison)
+        row.label=Label(row,"",6,0,1,compareRowHeight);row.buttons={}
+        LayoutPoint(row.label,"LEFT",row,"LEFT",6,0)
+        row.label:SetJustifyV("MIDDLE")
+        if row.label.SetWordWrap then row.label:SetWordWrap(false) end
+        for choiceIndex=1,2 do
+            row.buttons[choiceIndex]=Button(row,"",0,0,1,function()
+                if not row.entry or not this.choice then return end
+                comparison.choices[row.entry.id]=this.choice
+                for _,control in ipairs(row.buttons) do UI.SetClassicButtonSelected(control,control.choice==this.choice) end
+                CompareProgress()
+            end)
+        end
+        local function OpenDetails() OpenComparedDetails(row.entry) end
+        row:SetScript("OnClick",OpenDetails)
+        row.details=Button(row,"Details",0,0,76,OpenDetails)
+        UI.SetClassicButtonIcon(row.details,"info",12,5,0)
+        UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false)
+        UI.AttachTooltip(row,"Compare raid records",function()
+            return row.label:GetText().."\nDetails shows both values. Same award counts once; separate awards both remain."
+        end)
+        comparison.rows[index]=row
+        return row
+    end
+    local function LayoutComparedRows()
+        local rowWidth=comparison:GetWidth()-2*compareInset
+        local buttonWidth=math.max(112,math.min(146,math.floor(rowWidth*0.20)))
+        local actionsWidth=2*buttonWidth+76+18
+        local recordWidth=rowWidth-actionsWidth
+        LayoutPoint(comparison.choiceHeading,"TOPLEFT",comparison,"TOPLEFT",compareInset+recordWidth,-63)
+        LayoutWidth(comparison.choiceHeading,actionsWidth)
+        LayoutWidth(comparison.recordHeading,recordWidth-12)
+        local visible=0
+        for _,row in ipairs(comparison.rows) do
+            if row.entry then
+                LayoutPoint(row,"TOPLEFT",comparison,"TOPLEFT",compareInset,-compareTop-visible*(compareRowHeight+rowGap))
+                LayoutWidth(row,rowWidth);LayoutHeight(row,compareRowHeight)
+                LayoutWidth(row.label,recordWidth-12)
+                LayoutPoint(row.details,"RIGHT",row,"RIGHT",-6,0)
+                for index,button in ipairs(row.buttons) do
+                    LayoutWidth(button,buttonWidth)
+                    LayoutPoint(button,"RIGHT",row,"RIGHT",-88-(2-index)*(buttonWidth+6),0)
+                end
+                visible=visible+1
+            end
+        end
+        local bottom=compareTop+(visible>0 and visible*(compareRowHeight+rowGap)-rowGap or comparison.empty:GetHeight())
+        LayoutPoint(comparison.count,"TOP",comparison,"TOP",0,-bottom-4)
+    end
     local function CompareRefresh()
-        if not comparison or not comparison:IsShown() then return end
-        local data,reason=controller.api.CompareRaids(controller.raidId,comparison.sourceId,comparison.offset,comparisonPageSize)
-        if not data then Message(comparison,reason or "These raids cannot be merged.");UI.SetButtonEnabled(comparison.merge,false);return end
-        if not comparison.token then comparison.token=Copy(data.token) end
-        comparison.total=data.total
-        local maximum=math.max(0,math.floor(math.max(0,data.total-1)/comparisonPageSize)*comparisonPageSize)
-        if comparison.offset>maximum then comparison.offset=maximum;return CompareRefresh() end
-        for index,row in ipairs(comparison.rows) do
-            local entry=data.rows[index];row.entry=entry
+        if not comparison:IsShown() or not comparison.choices then return end
+        local offset,size=comparison.offset,comparison.pageSize
+        local page=comparison.page
+        -- Resize within a bounded cache without rebuilding the merge plan.
+        if not page or offset<page.offset or math.min(offset+size,page.total)>page.offset+table.getn(page.rows) then
+            local data,reason=controller.api.CompareRaids(controller.raidId,comparison.sourceId,offset,raidPageLimit)
+            if not data then
+                Message(comparison,reason or "These raids cannot be merged.")
+                for _,row in ipairs(comparison.rows) do row.entry=nil;row:Hide() end
+                comparison.empty:Hide()
+                comparison.count:SetText("0/0")
+                UI.SetButtonEnabled(comparison.previous,false);UI.SetButtonEnabled(comparison.next,false)
+                UI.SetButtonEnabled(comparison.merge,false)
+                LayoutComparedRows()
+                return
+            end
+            if not comparison.token then comparison.token=Copy(data.token) end
+            page=data;page.offset=offset;comparison.page=page
+        end
+        comparison.total=page.total
+        local lastPage=math.max(1,math.ceil(page.total/size))
+        local maximum=(lastPage-1)*size
+        if offset>maximum then comparison.offset=maximum;return CompareRefresh() end
+        local count=math.min(size,page.total-offset)
+        for index=1,math.max(count,table.getn(comparison.rows)) do
+            local row=comparison.rows[index] or CreateComparedRow(index)
+            local entry=index<=count and page.rows[offset-page.offset+index] or nil
+            row.entry=entry;row.label:SetText(entry and RecordName(entry) or "")
+            SetVisible(row,entry)
             if entry then
-                row.label:SetText(RecordName(entry))
-                row:Show()
+                UI.SetAlternatingRowColor(row,nil,offset+index)
                 for choiceIndex,button in ipairs(row.buttons) do
                     local choice=entry.choices[choiceIndex]
                     button.choice=choice;button:SetText(choiceLabels[choice] or choice or "")
-                    if choice then button:Show() else button:Hide() end
+                    SetVisible(button,choice)
                     UI.SetClassicButtonSelected(button,comparison.choices[entry.id]==choice)
                 end
-            else row:Hide();row.label:SetText("") end
+            end
         end
-        comparison.empty:SetText("No conflicting values. Merge preserves both histories and their original authors.")
-        if data.total==0 then comparison.empty:Show() else comparison.empty:Hide() end
-        comparison.count:SetText(data.total==0 and "No differences" or "Differences "..(comparison.offset+1).."–"..math.min(comparison.offset+comparisonPageSize,data.total).." of "..data.total)
-        UI.SetButtonEnabled(comparison.previous,comparison.offset>0)
-        UI.SetButtonEnabled(comparison.next,comparison.offset+comparisonPageSize<data.total)
-        CompareProgress()
+        SetVisible(comparison.empty,page.total==0)
+        comparison.count:SetText(page.total==0 and "0/0" or (math.floor(offset/size)+1).."/"..lastPage)
+        UI.SetButtonEnabled(comparison.previous,offset>0)
+        UI.SetButtonEnabled(comparison.next,offset+size<page.total)
+        LayoutComparedRows();CompareProgress()
     end
-    function controller:ShowCompare(sourceId)
+    function controller:ShowCompare(sourceId,sourceName)
         if not self:IsVisible() or not self.raidId then return end
         if not comparison then
-            comparison=Dialog(frame,"Compare independent raids",840,478);self.comparison=comparison
-            comparison.heading=Label(comparison,"",10,-36,820,34)
-            comparison.recordHeading=Label(comparison,Field("Compared record"),16,-78,400,18)
-            comparison.choiceHeading=Label(comparison,Field("Choose what to keep"),440,-78,380,18)
-            comparison.empty=Label(comparison,"",10,-84,820,48)
+            comparison=Dialog(frame,"Compare independent raids",760,418,440,230);self.comparison=comparison
+            comparison.heading=Label(comparison,"",compareInset,-34,744,28)
+            comparison.recordHeading=Label(comparison,Field("Compared record"),compareInset+6,-63,220,17)
+            comparison.choiceHeading=Label(comparison,Field("Choose what to keep"),0,-63,1,17)
+            comparison.recordHeading:SetJustifyV("MIDDLE");comparison.choiceHeading:SetJustifyV("MIDDLE")
+            comparison.empty=Label(comparison,"No conflicting values. Merge preserves both histories and their original authors.",compareInset,-compareTop,744,28)
             comparison.rows={}
-            comparison.message=Label(comparison,"",10,-384,820,42)
-            comparison.progress=Label(comparison,"",10,-434,400,22)
-            comparison.count=Label(comparison,"",80,-358,250,20)
-            comparison.previous=PageArrow(comparison,"left",10,-354,function() comparison.offset=math.max(0,comparison.offset-comparisonPageSize);CompareRefresh() end)
-            comparison.next=PageArrow(comparison,"right",42,-354,function()
-                if comparison.offset+comparisonPageSize<(comparison.total or 0) then comparison.offset=comparison.offset+comparisonPageSize;CompareRefresh() end
+            comparison.message=Label(comparison,"",0,0,1,22)
+            comparison.progress=Label(comparison,"",0,0,1,22)
+            comparison.message:SetJustifyV("MIDDLE");comparison.progress:SetJustifyV("MIDDLE")
+            comparison.count=Label(comparison,"",0,0,48,22)
+            comparison.count:SetJustifyH("CENTER");comparison.count:SetJustifyV("MIDDLE")
+            comparison.previous=PageArrow(comparison,"left",0,0,function()
+                comparison.offset=math.max(0,comparison.offset-comparison.pageSize);CompareRefresh()
             end)
-            comparison.merge=Button(comparison,"Merge raids",670,-430,160,function()
+            comparison.next=PageArrow(comparison,"right",0,0,function()
+                local offset=comparison.offset+comparison.pageSize
+                if offset<(comparison.total or 0) then comparison.offset=offset;CompareRefresh() end
+            end)
+            LayoutPoint(comparison.previous,"RIGHT",comparison.count,"LEFT",-4,0)
+            LayoutPoint(comparison.next,"LEFT",comparison.count,"RIGHT",4,0)
+            comparison.merge=Button(comparison,"Merge raids",0,0,126,function()
                 local ok,reason=controller.api.MergeRaids(controller.raidId,comparison.sourceId,{token=comparison.token,choices=comparison.choices})
                 if not ok then Message(comparison,reason or "The raids changed. Reopen the comparison before merging.");return end
-                comparison:Hide();controller.selected=nil;Message(controller,"Raids merged. Original actions remain in Raid Log.");controller:Refresh()
+                comparison:Hide();Message(controller,"Raids merged. Original actions remain in Raid Log.");controller:Refresh()
             end)
-            for index=1,comparisonPageSize do
-                local row=UI.CreateControl(nil,comparison)
-                row:SetPoint("TOPLEFT",comparison,"TOPLEFT",10,-100-(index-1)*34)
-                row:SetWidth(820);row:SetHeight(32)
-                row.label=Label(row,"",6,-4,504,26);row.buttons={}
-                if row.label.SetWordWrap then row.label:SetWordWrap(false) end
-                for choiceIndex=1,2 do
-                    local button=Button(row,"",516+(choiceIndex-1)*154,-4,148,function()
-                        if not row.entry or not this.choice then return end
-                        comparison.choices[row.entry.id]=this.choice
-                        for _,control in ipairs(row.buttons) do UI.SetClassicButtonSelected(control,control.choice==this.choice) end
-                        CompareProgress()
-                    end)
-                    row.buttons[choiceIndex]=button
-                end
-                local function OpenDetails()
-                    if not row.entry then return end
-                    if not comparison.details then
-                        local details=Dialog(comparison,"Compared values details",700,350)
-                        details.heading=Label(details,"",10,-36,680,28)
-                        details.leftHeading=Label(details,"",10,-72,330,34)
-                        details.rightHeading=Label(details,"",360,-72,330,34)
-                        details.leftPane=TextPane(details,10,-110,330,228,"BootyRaidCompareLeft"..id)
-                        details.rightPane=TextPane(details,360,-110,330,228,"BootyRaidCompareRight"..id)
-                        function details:LayoutContent(w,h)
-                            self.heading:SetWidth(w-20);local half=(w-30)/2
-                            self.leftHeading:SetWidth(half);self.rightHeading:SetWidth(half)
-                            self.rightHeading:ClearAllPoints();self.rightHeading:SetPoint("TOPLEFT",self,"TOPLEFT",20+half,-72)
-                            self.rightPane.host:ClearAllPoints();self.rightPane.host:SetPoint("TOPLEFT",self,"TOPLEFT",20+half,-110)
-                            self.leftPane:Resize(half,h-122);self.rightPane:Resize(half,h-122)
-                        end
-                        details:SetScript("OnHide",function() ClearPane(details.leftPane);ClearPane(details.rightPane) end)
-                        comparison.details=details
-                    end
-                    local details=comparison.details
-                    details.heading:SetText(Field(RecordName(row.entry)))
-                    details.leftHeading:SetText(Field("Current raid:")..tostring(controller.raidName or controller.raidId))
-                    details.rightHeading:SetText(Field("Compared raid:")..tostring(comparison.sourceName or comparison.sourceId))
-                    PaneRecord(details.leftPane,row.entry.key,row.entry.targetValue,row.entry.targetDeleted,controller.raidId,row.entry.targetRevision)
-                    PaneRecord(details.rightPane,row.entry.key,row.entry.sourceValue,row.entry.sourceDeleted,comparison.sourceId,row.entry.sourceRevision)
-                    details:Show();details:LayoutContent(details:GetWidth(),details:GetHeight())
-                    if UI.WindowStack then UI.WindowStack.Raise(details,comparison) end
-                end
-                row:SetScript("OnClick",OpenDetails)
-                row.details=Button(row,"Details",0,-4,76,OpenDetails)
-                UI.SetClassicButtonIcon(row.details,"info",12,5,0)
-                UI.AttachTooltip(row,"Compare raid records",function() return row.entry and (RecordName(row.entry).."\nDetails shows both values. Same award counts once; separate awards both remain.") or "" end)
-                UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false)
-                comparison.rows[index]=row
-            end
             function comparison:LayoutContent(w,h)
-                self.heading:SetWidth(w-20);self.message:SetWidth(w-20)
-                self.choiceHeading:ClearAllPoints();self.choiceHeading:SetPoint("TOPLEFT",self,"TOPLEFT",w-406,-78)
-                self.merge:ClearAllPoints();self.merge:SetPoint("BOTTOMRIGHT",self,"BOTTOMRIGHT",-30,26)
-                self.message:ClearAllPoints();self.message:SetPoint("BOTTOMLEFT",self,"BOTTOMLEFT",10,52)
-                self.progress:ClearAllPoints();self.progress:SetPoint("BOTTOMLEFT",self,"BOTTOMLEFT",10,26)
-                self.previous:ClearAllPoints();self.previous:SetPoint("BOTTOMLEFT",self,"BOTTOMLEFT",10,100)
-                self.next:ClearAllPoints();self.next:SetPoint("LEFT",self.previous,"RIGHT",6,0)
-                self.count:ClearAllPoints();self.count:SetPoint("LEFT",self.next,"RIGHT",12,0)
-                for _,row in ipairs(self.rows) do
-                    row:SetWidth(w-20);row.label:SetWidth(w-422)
-                    row.details:ClearAllPoints();row.details:SetPoint("RIGHT",row,"RIGHT",-6,0)
-                    for index,button in ipairs(row.buttons) do button:ClearAllPoints();button:SetPoint("RIGHT",row,"RIGHT",-88-(2-index)*154,0) end
-                end
+                if not self:IsShown() or not self.choices then return end
+                LayoutWidth(self.heading,w-2*compareInset);LayoutWidth(self.message,w-2*compareInset);LayoutWidth(self.empty,w-2*compareInset)
+                LayoutWidth(self.progress,w-2*compareInset-self.merge:GetWidth()-6)
+                LayoutPoint(self.merge,"BOTTOMRIGHT",self,"BOTTOMRIGHT",-compareInset,compareInset)
+                LayoutPoint(self.message,"BOTTOMLEFT",self,"BOTTOMLEFT",compareInset,36)
+                LayoutPoint(self.progress,"BOTTOMLEFT",self,"BOTTOMLEFT",compareInset,compareInset)
+                local size=math.max(1,math.min(raidPageLimit,math.floor((h-compareFooter-self.count:GetHeight()-4-compareTop+rowGap)/(compareRowHeight+rowGap))))
+                if size~=self.pageSize then
+                    self.pageSize=size
+                    self.offset=math.floor(self.offset/size)*size
+                    CompareRefresh()
+                else LayoutComparedRows() end
             end
             comparison:SetScript("OnHide",function()
-                comparison.choices=nil;comparison.token=nil;comparison.sourceId=nil;comparison.total=nil
+                comparison.choices=nil;comparison.token=nil;comparison.sourceId=nil;comparison.sourceName=nil;comparison.total=nil
+                comparison.page=nil;comparison.pageSize=nil
                 if comparison.details then comparison.details:Hide() end
-                for _,row in ipairs(comparison.rows) do row.entry=nil;row.label:SetText("") end
+                for _,row in ipairs(comparison.rows) do row.entry=nil;row.label:SetText("");row:Hide() end
             end)
         end
+        if comparison.details then comparison.details:Hide() end
         comparison.sourceId=sourceId;comparison.offset=0;comparison.choices={};comparison.token=nil
-        comparison.sourceName=self.selected and self.selected.name or sourceId
+        comparison.sourceName=sourceName or sourceId;comparison.page=nil;comparison.pageSize=nil;comparison.total=nil
         comparison.heading:SetText(Field("Current raid:")..tostring(self.raidName or self.raidId).."\n"..Field("Compared raid:")..tostring(comparison.sourceName))
         Message(comparison,"Choose which value to keep. Details shows both recordings.")
-        comparison:Show();comparison:LayoutContent(comparison:GetWidth(),comparison:GetHeight());CompareRefresh()
+        comparison:Show();comparison:LayoutContent(comparison:GetWidth(),comparison:GetHeight())
         if UI.WindowStack then UI.WindowStack.Raise(comparison,frame) end
     end
-
-    function controller:UpdateSelection()
-        for index,row in ipairs(self.rows) do UI.StyleSelectableTableRow(row,math.mod(index,2)==0,row.entry~=nil and row.entry==self.selected);UI.SetAlternatingRowColor(row,nil,index) end
-    end
     function controller:SelectTab(tab)
-        self.tab=tab;self.expanded=nil;self.offset=0;self.selected=nil;Message(self,"")
+        self.tab=tab;self.expanded=nil;self.offset=0;Message(self,"")
         if conflict then conflict:Hide() end;if comparison then comparison:Hide() end
         self:Refresh()
     end
@@ -1178,7 +1298,7 @@ function Sync.Create(parent,api)
         self.count:SetText(pages==0 and "0/0" or (math.floor(self.offset/visiblePageSize)+1).."/"..pages)
         UI.SetButtonEnabled(self.previous,self.offset>0);UI.SetButtonEnabled(self.next,self.offset+visiblePageSize<total)
         for key,button in pairs(self.tabs) do UI.SetClassicButtonSelected(button,key==self.tab) end
-        self:UpdateSelection();frame:LayoutContent(frame:GetWidth(),frame:GetHeight());self.refreshing=false
+        frame:LayoutContent(frame:GetWidth(),frame:GetHeight());self.refreshing=false
         self.renderedStatus=status
         if self.visiblePageSize<visiblePageSize then return self:Refresh(status,statuses) end
         self.pageCapacitySettled=true
@@ -1346,7 +1466,7 @@ function Sync.Create(parent,api)
     function controller:Open(raidId,tab)
         if conflict then conflict:Hide() end
         if comparison then comparison:Hide() end
-        self.raidId=raidId;self.conflictTotal=nil;self.raidName=nil;self.offset=0;self.selected=nil;self.tab=tab=="log" and "log" or "sessions";self.expanded=nil
+        self.raidId=raidId;self.conflictTotal=nil;self.raidName=nil;self.offset=0;self.tab=tab=="log" and "log" or "sessions";self.expanded=nil
         self.visiblePageSize=nil;self.pageCapacitySettled=nil;self.pageRowCount=nil
         Message(self,"");frame:Show();self:Refresh()
         if tab=="conflicts" then self:ShowNextConflict() end
@@ -1364,7 +1484,7 @@ function Sync.Create(parent,api)
             for _,cell in ipairs(row.cells) do cell:SetText("") end
             SetVisible(row,false)
         end
-        controller.selected=nil;controller.raidId=nil;controller.raidName=nil;controller.revision=nil;controller.renderedStatus=nil
+        controller.raidId=nil;controller.raidName=nil;controller.revision=nil;controller.renderedStatus=nil
         controller.progressDetail=nil;controller.officersText=nil
         controller.progress:Hide();controller.progressBar:Hide();controller.progressTooltip:Hide();controller.raidStatusDescription:Hide()
         controller.messageTooltip:Hide()

@@ -1,5 +1,6 @@
 local Raider = BootyRaider
 local UI = Raider.UI.ComponentsAPI
+local Details = Raider.Services.RaidRecordDetails
 local Log = {}
 Raider.Modules.RaidLog = Log
 local serial = 0
@@ -69,12 +70,11 @@ end
 local fieldNames={id="Raid ID",raidName="Raid type",name="Player",items="Soft Reserve",srItems="Soft Reserve",lootItems="Loot",exception="Loot rights exception",recipient="Recipient",item="Item",itemId="Item",count="Quantity",raidRank="Raid role",subgroup="Group",level="Level",online="Online",guildRank="Guild rank",class="Class",classFile="Class",attendance="Attendance",savedAt="Saved at",endedAt="Ended at",startedAt="Started at",joinedAt="Joined raid",leftAt="Left raid",timestamp="Received at",saveCSR="CSR",saveRaidStatistics="Raid statistics"}
 local function Value(value,key)
     if value==nil then return "None" end
-    if key=="item" or key=="itemId" then return Item(value) end
+    if key=="item" or key=="itemId" or key=="reyCoinItemLink" then return Item(value) end
     if key=="items" and type(value)=="table" then local names={};for _,item in ipairs(value) do table.insert(names,Item(item)) end;return table.getn(names)>0 and table.concat(names,", ") or "None" end
     if type(value)=="boolean" then return value and "Yes" or "No" end
     if type(value)=="table" then return "Nested values" end
-    if key=="savedAt" or key=="endedAt" or key=="startedAt" or key=="joinedAt" or key=="leftAt" or key=="timestamp" then return Timestamp(value) end
-    return tostring(value)
+    return Details.Time(value,key) or tostring(value)
 end
 
 local function Field(value,key) if type(value)=="table" then return value[key] end end
@@ -121,8 +121,8 @@ local function DetailsFields(change)
             local sorted={};for k in pairs(keys) do table.insert(sorted,k) end;table.sort(sorted,function(a,b)return tostring(a)<tostring(b) end)
             for _,k in ipairs(sorted) do
                 if k~="custom" and k~="sourceName" and k~="syncRecordId" and k~="historyKey" and not (named and k=="name") then
-                    local label=fieldNames[k] or tostring(k)
-                    Walk(Field(old,k),Field(new,k),path=="" and label or path.." / "..label,k,depth+1)
+                    local label=Details.Caption(k,fieldNames)
+                    Walk(Field(old,k),Field(new,k),path=="" and label or path.." / "..label,field=="srConsumedAt" and field or k,depth+1)
                 end
             end
         else Add(path~="" and path or (key=="raid:lifecycle" and "Session status" or "Value"),old,new,field) end
@@ -152,7 +152,10 @@ function Log.FormatChange(change)
             local keys={};for k in pairs(type(old)=="table" and old or {}) do keys[k]=true end;for k in pairs(type(new)=="table" and new or {}) do keys[k]=true end
             local sorted={};for k in pairs(keys) do table.insert(sorted,k) end;table.sort(sorted,function(a,b)return tostring(a)<tostring(b) end)
             for _,k in ipairs(sorted) do
-                if k~="custom" and k~="sourceName" then Diff(Field(old,k),Field(new,k),path=="" and (fieldNames[k] or tostring(k)) or path.." / "..(fieldNames[k] or tostring(k)),k,depth+1) end
+                if k~="custom" and k~="sourceName" then
+                    local label=Details.Caption(k,fieldNames)
+                    Diff(Field(old,k),Field(new,k),path=="" and label or path.." / "..label,field=="srConsumedAt" and field or k,depth+1)
+                end
             end
         else
             shown=shown+1;table.insert(lines,Gold((path~="" and path or subject)..":").." "..Value(old,field).." → "..Value(new,field))
@@ -460,7 +463,7 @@ function Log.Create(parent)
             detail.beforePanel=UI.CreateContainer(nil,detail.canvas)
             detail.afterPanel=UI.CreateContainer(nil,detail.canvas)
             detail.beforePanel:SetPoint("TOPLEFT",detail.canvas,"TOPLEFT",0,0)
-            UI.ApplyInsetSurface(detail.beforePanel,"inset");UI.ApplyInsetSurface(detail.afterPanel,"inset")
+            UI.ApplyInsetSurface(detail.beforePanel,"inset",true);UI.ApplyInsetSurface(detail.afterPanel,"inset",true)
             detail.before=Label(detail.beforePanel,"Before",7,-5,0);detail.before:SetTextColor(unpack(UI.Theme.colors.goldText))
             detail.after=Label(detail.afterPanel,"After",7,-5,0);detail.after:SetTextColor(unpack(UI.Theme.colors.goldText))
             detail.empty=Label(detail.canvas,"",0,0,0)

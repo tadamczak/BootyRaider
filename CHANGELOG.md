@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.54 — 2026-12-14
+
+- Fit the raid comparison table to the window and center its pagination.
+- Show comparison details in compact tables with inline item links and formatted dates.
+- Use hover-only Sync rows and transparent detail table headings.
+
 ## 2.1.0-dev.53 — 2026-12-14
 
 - Give names more room in the integrated Raid tab.
