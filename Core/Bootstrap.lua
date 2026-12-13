@@ -1,6 +1,6 @@
 BootyRaider = BootyRaider or {}
 local Raider = BootyRaider
-Raider.version = "2.1.0-dev.48"
+Raider.version = "2.1.0-dev.49"
 Raider.productId = "raider"
 Raider.UI = BootyLib.UI
 Raider.Core = BootyLib.Core

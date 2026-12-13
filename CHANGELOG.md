@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.49 — 2026-12-13
+
+- Fix Raid Log details opening and show pending decisions only for unresolved conflicts.
+- Match Raid Log and Raid Info row colors to other tables and fit comparison labels to their contents.
+- Show the participant count alone in Active Raids when the raid type has no known capacity.
+
 ## 2.1.0-dev.48 — 2026-12-13
 
 - Align Loot Master preset fields and shorten their actions.

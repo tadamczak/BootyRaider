@@ -301,6 +301,9 @@ function SyncRuntime.Initialize(owner)
                 if kind=="loot" then SyncRuntime.QueueLootRefresh(id,names) elseif kind~="recorder" then changed=true end
                 QueueMaintenance(id)
             end,
+            onAuditChanged=function()
+                if Raider.Modules.RaidLog then Raider.Modules.RaidLog.RefreshVisible() end
+            end,
             onSessionDeleted=function(previous,id) runtime.OnSessionDeleted(previous,id) end,
             onAttendance=function(previous,attendance)
                 Raider.Services.Raid.PreserveLootSession(previous,attendance)

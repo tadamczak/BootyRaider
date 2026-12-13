@@ -21,10 +21,15 @@ local captions = {
     ["raid.alias.resolve"]="Resolved recording identities", ["reycoin.set"]="Marked Reycoin used", ["reycoin.reset"]="Reset Reycoin usage",
 }
 local statusCaptions={accepted="Accepted",pending="Pending decision",rejected="Rejected",partial="Partly accepted"}
-local function WithStatus(text,entry)
-    local status=statusCaptions[entry.status]
-    if status and (entry.status~="accepted" or entry.kind=="conflict.resolve") then return status.." - "..text end
+local function WithStatus(text,entry,status)
+    status=status or entry.status
+    local caption=statusCaptions[status]
+    if caption and (status~="accepted" or entry.kind=="conflict.resolve") then return caption.." - "..text end
     return text
+end
+
+local function StatusCaption(status)
+    return status=="checking" and "Checking status..." or statusCaptions[status] or status
 end
 
 local function Item(value)
@@ -32,7 +37,7 @@ local function Item(value)
     return reference and reference.Name(value) or (tonumber(value) and ("Item #"..value) or tostring(value or ""))
 end
 
-function Log.FormatAction(entry)
+function Log.FormatAction(entry,status)
     local detail=entry.detail or {}
     if entry.kind=="conflict.resolve" and detail.conflictKind=="sr" then
         local item=detail.item and (tonumber(detail.item) and UI.GetItemLabel and UI.GetItemLabel(tonumber(detail.item)) or Item(detail.item)) or "None"
@@ -43,11 +48,11 @@ function Log.FormatAction(entry)
     local text=entry.kind=="raid.save" and detail.endSession and "Saved and ended raid" or captions[entry.kind] or "Changed raid data"
     if entry.kind=="sr.import" or entry.kind=="sr.reapply" then
         local count=tonumber(detail.count)
-        if count then return WithStatus(text..": "..count..(count==1 and " player changed" or " players changed"),entry) end
+        if count then return WithStatus(text..": "..count..(count==1 and " player changed" or " players changed"),entry,status) end
     end
     if detail.subject and detail.subject~="" then text=text..": "..tostring(detail.subject) end
     if detail.item then text=text.." - "..Item(detail.item) end
-    return WithStatus(text,entry)
+    return WithStatus(text,entry,status)
 end
 
 local function Timestamp(value)
@@ -156,7 +161,7 @@ function Log.FormatChange(change)
     Diff(before,after,"",nil,0)
     if shown==0 then table.insert(lines,change.deleted and "Removed." or "No visible value changed.") end
     if shown>=12 then table.insert(lines,"Further fields omitted from this summary.") end
-    if change.status and change.status~="accepted" then table.insert(lines,"\n"..Gold("Status:").." "..(statusCaptions[change.status] or change.status)) end
+    if change.status and change.status~="accepted" then table.insert(lines,"\n"..Gold("Status:").." "..StatusCaption(change.status)) end
     return table.concat(lines,"\n")
 end
 
@@ -308,15 +313,19 @@ function Log.Create(parent)
         if cell.text.SetNonSpaceWrap then cell.text:SetNonSpaceWrap(true) end
         return cell
     end
-    local function LayoutCell(cell,value,field,label,width,index)
+    local function MeasureCaption(cell,label)
+        cell.caption:SetWidth(0);cell.caption:SetHeight(0)
+        cell.caption:SetText(label..":")
+        return math.ceil(cell.caption:GetStringWidth())
+    end
+    local function LayoutCell(cell,value,field,captionWidth,width,index)
         local padding=6
         cell:SetWidth(width)
         UI.SetAlternatingRowColor(cell,nil,index)
-        local captionWidth=math.min(120,math.floor(width*0.40))
         cell.caption:ClearAllPoints();cell.caption:SetPoint("TOPLEFT",cell,"TOPLEFT",padding,-5)
-        cell.caption:SetText(label..":");cell.caption:SetWidth(captionWidth);cell.caption:SetHeight(0)
+        cell.caption:SetWidth(captionWidth)
         local captionHeight=UI.MeasureTextHeight(cell.caption,captionWidth,true);cell.caption:SetHeight(captionHeight)
-        local valueX=captionWidth+padding+8;local valueWidth=math.max(1,width-valueX-padding)
+        local valueX=captionWidth+padding+6;local valueWidth=math.max(1,width-valueX-padding)
         local y=5;local items=field=="items" or field=="srItems" or field=="lootItems" or field=="item" or field=="itemId"
         local values=items and ItemValues(value,field) or nil
         local count=values and table.getn(values) or 0
@@ -348,7 +357,9 @@ function Log.Create(parent)
         cell:Show();return math.max(y,5+captionHeight)+5
     end
     local function LayoutDetails(width,height)
-        if not detail or not detail.entry then return end
+        -- Showing or resizing the native window can request layout before the
+        -- selected change has populated the comparison.
+        if not detail or not detail.fields then return end
         local top=34
         local contentWidth=width-2*inset
         for _,field in ipairs(detail.summary) do
@@ -370,17 +381,25 @@ function Log.Create(parent)
             detail.afterPanel:ClearAllPoints();detail.afterPanel:SetPoint("TOPLEFT",detail.canvas,"TOPLEFT",column+gap,0)
             local cellWidth=math.max(1,column-2*cellInset)
             detail.before:SetWidth(cellWidth);detail.after:SetWidth(cellWidth)
-            local y=23
+            local leftCaption,rightCaption=1,1
             for index,field in ipairs(detail.fields) do
                 local row=detail.fieldRows[index]
                 if not row then
                     row={left=Cell(detail.beforePanel),right=Cell(detail.afterPanel)}
                     detail.fieldRows[index]=row
                 end
+                leftCaption=math.max(leftCaption,MeasureCaption(row.left,field.leftLabel))
+                rightCaption=math.max(rightCaption,MeasureCaption(row.right,field.rightLabel))
+            end
+            local maxCaption=math.max(1,math.floor(cellWidth*0.40))
+            leftCaption=math.min(leftCaption,maxCaption);rightCaption=math.min(rightCaption,maxCaption)
+            local y=23
+            for index,field in ipairs(detail.fields) do
+                local row=detail.fieldRows[index]
                 row.left:ClearAllPoints();row.left:SetPoint("TOPLEFT",detail.beforePanel,"TOPLEFT",cellInset,-y)
                 row.right:ClearAllPoints();row.right:SetPoint("TOPLEFT",detail.afterPanel,"TOPLEFT",cellInset,-y)
-                local left=LayoutCell(row.left,field.before,field.field,field.leftLabel,cellWidth,index)
-                local right=LayoutCell(row.right,field.after,field.field,field.rightLabel,cellWidth,index)
+                local left=LayoutCell(row.left,field.before,field.field,leftCaption,cellWidth,index)
+                local right=LayoutCell(row.right,field.after,field.field,rightCaption,cellWidth,index)
                 local height=math.max(left,right)
                 row.left:SetHeight(height);row.right:SetHeight(height)
                 y=y+height
@@ -409,15 +428,14 @@ function Log.Create(parent)
         local change
         if changes then change=changes[detail.index]
         else change,total=Raider.Services.RaidAudit.GetChange(detail.entry.id,detail.index) end
-        if change and change.operationStatus then detail.entry.status=change.operationStatus end
-        local action=string.gsub(string.gsub(Log.FormatAction(detail.entry),"|c%x%x%x%x%x%x%x%x",""),"|r","")
+        local action=string.gsub(string.gsub(Log.FormatAction(detail.entry,change and change.operationStatus),"|c%x%x%x%x%x%x%x%x",""),"|r","")
         detail.summary[1].value:SetText(detail.entry.author or "Unknown")
         detail.summary[2].value:SetText(action)
         detail.summary[3].value:SetText(Timestamp(detail.entry.timestamp))
         local status=change and change.status
         local statusField=detail.summary[4]
         if status and status~="accepted" then
-            statusField.value:SetText(statusCaptions[status] or status);statusField.label:Show();statusField.value:Show()
+            statusField.value:SetText(StatusCaption(status));statusField.label:Show();statusField.value:Show()
         else statusField.label:Hide();statusField.value:Hide() end
         detail.fields=DetailsFields(change)
         SetPage(detail,total==0 and 0 or detail.index,total,total>1)
@@ -480,6 +498,7 @@ function Log.Create(parent)
             return Timestamp(row.entry.timestamp).." - "..tostring(row.entry.author or "Unknown").."\n"..Log.FormatAction(row.entry)
         end)
         UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false)
+        UI.SetAlternatingRowColor(row,nil,index)
         controller.rows[index]=row
         return row
     end
@@ -513,7 +532,6 @@ function Log.Create(parent)
             for _,row in ipairs(self.rows) do row.entry=nil;row:Hide() end
             return
         end
-        self.hint:SetText(state and state.ready and not state.historyComplete and "Raid data is ready. Earlier actions are still downloading." or "Click an action for before/after details.")
         self.offset=math.floor(self.offset/pageSize)*pageSize
         local entries,total=self.provider(self.raidId,self.offset,pageSize)
         if type(entries)~="table" or type(total)~="number" then error("Raid Log provider must return entries and total") end
@@ -524,9 +542,11 @@ function Log.Create(parent)
         self.total=total
         local y=logTop
         local visible=math.min(pageSize,table.getn(entries))
+        local checking=false
         for index=1,visible do
             local row=self.rows[index] or CreateRow(index)
             local entry=entries[index]
+            if entry.status=="checking" then checking=true end
             row.entry=entry
             row.cells[1]:SetText(Timestamp(entry.timestamp))
             row.cells[2]:SetText(tostring(entry.author or "Unknown"))
@@ -535,6 +555,15 @@ function Log.Create(parent)
             row:ClearAllPoints();row:SetPoint("TOPLEFT",frame,"TOPLEFT",inset,-y)
             row:Show();y=y+rowHeight
         end
+        local hint="Click an action for before/after details."
+        if checking then
+            hint="Checking Raid Log statuses..."
+            local sync=Raider.Modules.RaidSyncRuntime
+            if sync then sync.Wake() end
+        elseif state and state.ready and not state.historyComplete then
+            hint="Raid data is ready. Earlier actions are still downloading."
+        end
+        self.hint:SetText(hint)
         for index=visible+1,table.getn(self.rows) do
             local row=self.rows[index]
             row.entry=nil;row:Hide()

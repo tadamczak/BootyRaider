@@ -71,9 +71,11 @@ preferences to their defaults.
 - **New Raid** starts a session, including before you join a group. Enter the **Raid ID**, select the raid type and click **Start**.
 - Use **View** beside **Search** to switch between **List** and **Groups**. Class, guild rank and search apply in both views. Groups use a compact 2 × 4 grid by default. Drag a player onto a slot to place them there. Find **Group view** and **List view** directly under **Settings → BootyRaider → Addon UI → Raid**.
 - Raid lists, history, CSR and loot tools reserve space for a narrow scrollbar when their contents overflow.
+- **Active Raids** shows the member count and the raid capacity when the type has a defined limit.
 - Find **Session** immediately left of **Raid Info**. In **List**, click a player to see their raid times and any recorded loot.
 - New raids record roster changes and loot once the raid group is ready. The header shows **Recording** or **Not Recording**.
 - **Session → Raid Log** records officer actions by default. Choose **Stop Recording** to pause and hide its entries. **Start Recording** resumes logging and shows the retained entries again.
+- **Pending decision** in Raid Log means the action is waiting on a conflict decision. While Raid Log checks the statuses, the action descriptions stay readable.
 - Use **Session → Resume recording** or **Start Recording** in the warning to refresh the roster and record with your current group.
 - Minimize the recording warning to put it in the bottom dock, or close it for the current pause.
 - Reloading or rejoining an active raid offers **Resume recording** once the raid group is ready.

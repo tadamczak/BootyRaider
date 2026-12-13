@@ -45,7 +45,7 @@ function RaidInfo.Create(parent, service)
                 row = UI.CreateContainer(nil, canvas); rows[index] = row
                 row.cells = {}
                 for cell = 1, 3 do row.cells[cell] = UI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.cells[cell]:SetJustifyH("LEFT") end
-                UI.StyleWarmListRow(row, false)
+                UI.SetAlternatingRowColor(row, nil, index)
             end
             local values = {entries[index].name, tostring(entries[index].id or "-"), service.FormatReset(entries[index].resetSeconds)}
             local widths, left, height = {nameWidth, idWidth, resetWidth}, 4, 26

@@ -1858,9 +1858,11 @@ function Replica.Create(options)
         local started=type(clock)=="function" and clock() or nil;local duration=tonumber(timeBudget) or 0.002
         local deadline=started and started+duration
         local active=not onlyRaid and db.raidAttendance and db.raidAttendance.syncRaidId
+        local auditChanged
         if J.HasReconcileWork and J.HasReconcileWork(db) then
             local preferred=onlyRaid or reconciliationWaiter and reconciliationWaiter.id or active
-            local completed;units,completed=J.StepReconcile(db,math.min(128,budget),preferred);units=units or 0
+            local completed
+            units,completed,auditChanged=J.StepReconcile(db,math.min(128,budget),preferred);units=units or 0
             local reindex=false
             for _,id in ipairs(completed or {}) do if state.aliasPending and state.aliasPending[id] then state.aliasPending[id]=nil;state.aliasInputs[id]=nil;reindex=true end end
             if reindex then ReindexAndQueue() end
@@ -1921,6 +1923,7 @@ function Replica.Create(options)
             reconciliationWaiter=nil
             waiting.callback()
         end
+        if auditChanged and options.onAuditChanged then options.onAuditChanged() end
         return used,units
     end
     function api.FlushSync(limit,onlyRaid)

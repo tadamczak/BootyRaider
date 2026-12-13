@@ -107,7 +107,7 @@ function C.AuditStatus(state,raid,id,key)
     if not raid then return "accepted" end
     local index=auditIndexes[raid]
     if not index then
-        if deferred[state] and C.RequestAudit then C.RequestAudit(state,raid);return "pending" end
+        if deferred[state] and C.RequestAudit then C.RequestAudit(state,raid);return "checking" end
         index=AuditIndex(state,raid);auditIndexes[raid]=index
     end
     if index.pending[id] then return "pending" end
@@ -724,7 +724,7 @@ end
 function C.StepPending(state,budget,preferredRaidId)
     local own=deferred[state];if not own then return 0 end
     budget=math.max(1,math.min(128,math.floor(tonumber(budget) or 32)))
-    local work=0
+    local work,auditChanged=0,false
     while work<budget do
         local used=false
         local preferred=preferredRaidId and state.raids[preferredRaidId]
@@ -758,7 +758,10 @@ function C.StepPending(state,budget,preferredRaidId)
                 if item.revision~=(raid.stateRevision or 0) or item.count~=table.getn(raid.operationIds or {}) then own.audits[raid]=nil;C.RequestAudit(state,raid)
                 else
                     local done,value=item.job:Step()
-                    if done then auditIndexes[raid]=value;raid.logStatusRevision=(raid.logStatusRevision or 0)+1;own.audits[raid]=nil end
+                    if done then
+                        auditIndexes[raid]=value;raid.logStatusRevision=(raid.logStatusRevision or 0)+1;own.audits[raid]=nil
+                        auditChanged=true
+                    end
                 end
                 used=true
             end
@@ -774,7 +777,7 @@ function C.StepPending(state,budget,preferredRaidId)
         table.remove(own.contextOrder,1);own.contexts[id]=nil
     end
     local completed=own.completed;own.completed={}
-    return work,completed
+    return work,completed,auditChanged
 end
 function C.Ensure(state)
     if initialized[state] then return end

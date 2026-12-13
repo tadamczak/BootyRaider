@@ -229,7 +229,13 @@ local function ActiveSessions(page,controls,width,y,bottomY)
     local list,total=api.ListActiveRaids(0,activeRaidLimit)
     controls.activeTitle:ClearAllPoints();controls.activeTitle:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-titleOffset);controls.activeTitle:Show()
     local values={}
-    for index,entry in ipairs(list) do local info=api.GetRaidInfo(entry.id);values[index]={tostring(index),entry.name,ShortRaid(entry.raidType),tostring(entry.memberCount or 0).."/"..tostring(entry.memberLimit or "?"),entry.createdAt and date("%Y-%m-%d %H:%M",entry.createdAt) or "Unknown",info.storage,Stamp(info.lastSave),""} end
+    for index,entry in ipairs(list) do
+        local info=api.GetRaidInfo(entry.id)
+        local members=tostring(entry.memberCount or 0)
+        if entry.memberLimit then members=members.."/"..entry.memberLimit end
+        values[index]={tostring(index),entry.name,ShortRaid(entry.raidType),members,
+            entry.createdAt and date("%Y-%m-%d %H:%M",entry.createdAt) or "Unknown",info.storage,Stamp(info.lastSave),""}
+    end
     local function Measure(contentWidth)
         local actionWidth = 84
         local reservedFadeWidth = math.min(40, math.max(1, math.floor(contentWidth * 0.055)))
