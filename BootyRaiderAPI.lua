@@ -242,7 +242,7 @@ end
 local headerBackgrounds = {
     default = {
         path = "Interface\\AddOns\\BootyLib\\Textures\\GraphiteBackground.tga",
-        aspect = 16 / 9, uvRight = 896 / 1024, uvBottom = 504 / 512, cover = true, fade = false,
+        aspect = 16 / 9, uvRight = 896 / 1024, uvBottom = 504 / 512, cover = true,
     },
     battlefieldSky = {
         path = "Interface\\AddOns\\BootyRaider\\Textures\\RaidHeaderBattlefield.tga", aspect = 8, cover = true,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.39 — 2026-12-13
+
+- Match raid list hover and fades to the Settings menu tint, keep header and main artwork edges shaded on resize, and place Share to the right of Cancel.
+
 ## 2.1.0-dev.38 — 2026-12-13
 
 - Rename the General sync toggle to Enable data synchronization and add the supplied artwork to standalone About.

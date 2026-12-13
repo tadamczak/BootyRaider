@@ -634,6 +634,10 @@ function SoftReserve.AttachReserveSharing(options)
         if accepted and action == options.shareSrUrl then options.printMessage("Soft Reserve link shared in Raid Warning.") end
         return accepted, message
     end, 500)
+    shareSrDialog.accept:ClearAllPoints()
+    shareSrDialog.accept:SetPoint("BOTTOMRIGHT", shareSrDialog, "BOTTOMRIGHT", -14, 16)
+    shareSrDialog.cancel:ClearAllPoints()
+    shareSrDialog.cancel:SetPoint("RIGHT", shareSrDialog.accept, "LEFT", -8, 0)
     options.page.shareSrDialog = shareSrDialog
     if UI.WindowStack then UI.WindowStack.SetOwner(shareSrDialog, options.page) end
     UI.SetHeadingIcon(shareSrDialog.title,"link")

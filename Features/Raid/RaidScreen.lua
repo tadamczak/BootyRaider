@@ -10,10 +10,10 @@ local Screen = Raider.Modules.Raid
 local backgroundDirectory = "Interface\\AddOns\\BootyRaider\\Textures\\RaidBackground\\"
 local graphitePath = "Interface\\AddOns\\BootyLib\\Textures\\GraphiteBackground.tga"
 local backgrounds = {
-    default = {path = graphitePath, aspect = 768 / 504, left = 64 / 1024, right = 832 / 1024, bottom = 504 / 512, fade = "sides"},
+    default = {path = graphitePath, aspect = 768 / 504, left = 64 / 1024, right = 832 / 1024, bottom = 504 / 512, fade = "graphite"},
     battlefield = {
         path = "Interface\\AddOns\\BootyLib\\Textures\\RaidContentBackground.tga",
-        aspect = (16 / 9) / 0.92, right = 1, bottom = 0.92, shade = 0.32, fade = false,
+        aspect = (16 / 9) / 0.92, right = 1, bottom = 0.92, shade = 0.32, fade = "battlefield",
     },
     ragnaros = {path = backgroundDirectory .. "Ragnaros.tga", aspect = 1024 / 410, right = 1, bottom = 410 / 512, fade = true},
 }
@@ -30,7 +30,7 @@ function Screen.CreateArtwork(page)
     local left, right, bottom
     local function UpdateCrop()
         if not current or not bounds:IsVisible() then return end
-        local width, height = bounds:GetWidth(), bounds:GetHeight()
+        local width, height = UI.GetFrameSpan(bounds)
         if not width or not height or width <= 0 or height <= 0 then return end
         if width == lastWidth and height == lastHeight then return end
         if current ~= "black" then
@@ -57,20 +57,21 @@ function Screen.CreateArtwork(page)
             else
                 local style = backgrounds[current]
                 local path, shade
+                local edges
                 if style then
                     path, shade = style.path, style.shade or 1
                     left, right, bottom = style.left or 0, style.right, style.bottom
                     background.bootyImageAspect = style.aspect
-                    if style.fade ~= nil then
-                        fades[current] = fades[current] or UI.CreateArtworkFade(page, background, style.fade)
-                        layoutFade = fades[current]
-                    end
+                    edges = style.fade
                 else
                     path = backgroundDirectory .. string.upper(string.sub(current, 1, 1)) .. string.sub(current, 2) .. ".tga"
                     shade = 1
                     left, right, bottom = 0, 896 / 1024, 504 / 512
                     background.bootyImageAspect = 16 / 9
+                    edges = true
                 end
+                fades[edges] = fades[edges] or UI.CreateArtworkFade(page, background, edges)
+                layoutFade = fades[edges]
                 UI.SetTextureSource(background, path, left, right, 0, bottom)
                 background:SetVertexColor(shade, shade, shade, 1)
             end

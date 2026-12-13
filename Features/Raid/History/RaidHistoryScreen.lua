@@ -95,7 +95,9 @@ local function PaintRowContinuation(row)
     local red,green,blue=unpack(row.memberBackground)
     local hover=row.raidHoverAlpha
     if hover then
-        red,green,blue=red+(1-red)*hover,green+(1-green)*hover,blue+(1-blue)*hover
+        red=red+((row.raidHoverRed or 1)-red)*hover
+        green=green+((row.raidHoverGreen or 1)-green)*hover
+        blue=blue+((row.raidHoverBlue or 1)-blue)*hover
     end
     if row.actionBackground then row.actionBackground:SetTexture(red,green,blue,1) end
     if row.backgroundFade:IsShown() then
@@ -116,7 +118,7 @@ local function SetRowHoverTarget(row,target)
     row.raidHoverTarget=target
     if previous and target then return end
     if target then
-        row.raidHoverAlpha=UI.SelectableTableRowEnter(row)
+        row.raidHoverAlpha,row.raidHoverRed,row.raidHoverGreen,row.raidHoverBlue=UI.SelectableTableRowEnter(row)
     else
         row.raidHoverAlpha=nil
         UI.SelectableTableRowLeave(row)
