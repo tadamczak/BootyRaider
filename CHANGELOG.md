@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.50 — 2026-12-13
+
+- Add a pending custom Soft Reserve review warning and enable the import review action when changes are waiting.
+- Add checkboxes, Select All, class colors, item links and responsive paging to custom Soft Reserve review.
+- Restore the Loot Master Config option label size.
+
 ## 2.1.0-dev.49 — 2026-12-13
 
 - Fix Raid Log details opening and show pending decisions only for unresolved conflicts.

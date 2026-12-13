@@ -189,16 +189,17 @@ function RaidManagement.CreateChrome(page, callbacks)
     view.classicIssues = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 96, 24)
     view.classicIssues:SetPoint("LEFT", view.classicSaved, "RIGHT", 8, 0); Raider.UI.ComponentsAPI.SetClassicButtonIcon(view.classicIssues, "warning_triangle", 13, 7, 1); Raider.UI.ComponentsAPI.SetClassicButtonGold(view.classicIssues, true); view.classicIssues:Hide()
     Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(view.classicIssues, 2, 4)
-    Raider.UI.ComponentsAPI.AttachTooltip(view.classicIssues, "Raid issues", "Review missing, invalid or unmatched Soft Reserves.")
+    Raider.UI.ComponentsAPI.AttachTooltip(view.classicIssues, "Raid issues", "Review missing, invalid or unmatched Soft Reserves and pending custom SR changes.")
     view.classicIssues:SetScript("OnClick", function()
         Raider.UI.ComponentsAPI.SetAttentionPulse(view.classicIssues, false)
         local collapse = false
-        for _, card in ipairs({page.softReserveWarning, page.missingSoftReserveWarning, page.invalidSoftReserveWarning}) do
+        local cards={page.softReserveWarning,page.missingSoftReserveWarning,page.invalidSoftReserveWarning,page.pendingSoftReserveWarning}
+        for _, card in ipairs(cards) do
             if card:IsShown() and not card.docked then collapse=true end
         end
         page.bootyIssuesHidden = nil
         SoftReserve.HideSoftReserveWarnings(page)
-        for _, card in ipairs({page.softReserveWarning, page.missingSoftReserveWarning, page.invalidSoftReserveWarning}) do
+        for _, card in ipairs(cards) do
             card.userDismissed = false; card.userMinimized = collapse; card.forceExpanded = not collapse
         end
         if page.resizeRefresh then page.resizeRefresh() end
@@ -459,8 +460,7 @@ function RaidManagement.MountList(page, chrome, options)
     end
     page.OpenSRReview = function()
         local attendance = options.getData()
-        local review = attendance and attendance.softReserveImport and attendance.softReserveImport.customReview
-        if table.getn(review or {}) == 0 then return false end
+        if not SoftReserve.GetPendingReview(attendance) then return false end
         if not page.srReview then page.srReview = SoftReserve.CreateReserveReview(page, options.getData, options.refresh) end
         return page.srReview:Open()
     end
@@ -672,6 +672,11 @@ function RaidManagement.RefreshPage(renderer)
     end
     RaidManagement.UpdateConvertRaidButton(page, lootMasterMode)
     local attendance = renderer.getData()
+    local pendingReview = SoftReserve.GetPendingReview(attendance)
+    if page.softReserveImportDialog and page.softReserveImportDialog:IsVisible() then
+        page.softReserveImportDialog:RefreshReviewState()
+    end
+    if not pendingReview and page.srReview and page.srReview:IsShown() then page.srReview:Hide() end
     local hasSession = inRaid or renderer.isHistoricalLoaded() or Raider.Services.RaidRes.HasSession(attendance)
     local scanReady = renderer.isScanReady()
     local showingGroups = not lootMasterMode and page.raidView == "groups" and hasSession and scanReady
@@ -687,9 +692,12 @@ function RaidManagement.RefreshPage(renderer)
         if Raider.UI.ComponentsAPI.IsClassicSkin() and not lootMasterMode then
             local issueCount = 0
             issues = Raider.Services.Raid.GetSoftReserveIssues(attendance, page.getSoftReserveRules and page.getSoftReserveRules())
+            issues.pendingReview = pendingReview
+            issues.pendingReviewRaid = pendingReview and (attendance.syncRaidId or attendance.snapshotId)
             if table.getn(issues.unmatchedNames) > 0 then issueCount = issueCount + 1 end
             if table.getn(issues.missingNames) > 0 then issueCount = issueCount + 1 end
             if table.getn(issues.invalidNames) > 0 then issueCount = issueCount + 1 end
+            if pendingReview then issueCount = issueCount + 1 end
             page.classicRaidName.bootyRaidName = attendance.raidName or "Unknown zone"; page.classicRaidName:SetText(page.classicRaidName.bootyRaidName); page.classicRaidName:Show()
             page.classicMeta.bootyRaidId = tostring(raidId); page.classicMeta:SetText("|  " .. page.classicMeta.bootyRaidId); page.classicMeta:Show()
             page.classicSaved.bootyRaidSavedText = savedText; page.classicSaved:SetText(savedText); page.classicSaved:Show()

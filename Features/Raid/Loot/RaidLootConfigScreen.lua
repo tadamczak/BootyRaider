@@ -404,7 +404,7 @@ function Loot.CreateAutoLootControls(page, view)
     view.lmAutoLootExceptions = exceptions
     view.lmExceptionsTooltip = tooltipHit
     local font, _, flags = view.lmConfigTitle:GetFont()
-    local size = 12
+    local size = 13
     modeLabel:SetFont(font, size, flags); label:SetFont(font, size, flags); exceptionsLabel:SetFont(font, size, flags)
     inclusionsLabel:SetFont(font, size, flags)
     view.lmConfigLabels = { modeLabel, label, exceptionsLabel, inclusionsLabel }

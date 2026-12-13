@@ -276,24 +276,163 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
 end
 
 function SoftReserve.CreateReserveReview(page, getAttendance, refresh)
-    local frame=Dialog("BootyRaiderReserveReview", "Reapply custom SR changes", page, 410)
+    local inset, listTop, lineHeight, footerHeight, pagerHeight = 8, 52, 23, 22, 24
+    local minHeight = listTop + lineHeight + footerHeight + pagerHeight + 2 * inset + 12
+    local frame=Dialog("BootyRaiderReserveReview", "Reapply custom SR changes", page, minHeight)
     frame.help=UI.CreateLabel(frame,nil,"OVERLAY","GameFontHighlightSmall")
-    frame.help:SetPoint("TOPLEFT",frame,"TOPLEFT",12,-45)
-    frame.help:SetText("Select changes to apply to the new import. Unchecked changes will be discarded.")
+    frame.help:SetPoint("TOPLEFT",frame,"TOPLEFT",inset,-32)
+    frame.help:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-inset,-32)
+    frame.help:SetHeight(16);frame.help:SetJustifyH("LEFT")
+    local setReserve="Set SR:"
+    frame.help:SetText(setReserve)
+    local itemInset=math.ceil(frame.help:GetStringWidth())+6
+    frame.help:SetText("Select changes to apply. Unchecked changes will be discarded.")
     frame.selected={}
-    frame.list=PagedList(frame,12,616,-78,function(row,change)
-        local detail
-        if change.kind=="exception" then detail=change.allowed and "Allow SR exception" or "Remove SR exception"
-        elseif change.optOut then detail="No Soft Reserve"
-        else
-            local labels={}
-            for _,id in ipairs(change.itemIds or {}) do table.insert(labels,ItemText(id)) end
-            detail=table.getn(labels)>0 and ("Set SR: " .. table.concat(labels,", ")) or "Remove SR"
-        end
-        row.fullText=change.name .. " - " .. detail
-        row:SetText((frame.selected[row.valueIndex] and "[x] " or "[ ] ") .. UI.ShortenText(row.fullText,90))
-    end,function(_,index) frame.selected[index]=not frame.selected[index]; frame.list:Refresh() end)
+    local list={values={}, lines={}, rows={}, offset=0, pageSize=1}
+    frame.list=list
+    list.count=UI.CreateLabel(frame,nil,"OVERLAY","GameFontHighlightSmall")
+    list.count:SetWidth(44);list.count:SetHeight(22);list.count:SetJustifyH("CENTER")
+    list.previous=PageArrow(frame,"left");list.previous:SetPoint("RIGHT",list.count,"LEFT",-4,0)
+    list.next=PageArrow(frame,"right");list.next:SetPoint("LEFT",list.count,"RIGHT",4,0)
+    frame.selectAll=UI.CreateButton(frame,nil,"Select All",92,footerHeight)
     frame.save:SetText("Apply selected")
+    UI.StyleActionButton(frame.save);UI.StyleActionButton(frame.selectAll)
+
+    local function UpdateChecks()
+        local all=table.getn(list.values)>0
+        for index in ipairs(list.values) do if not frame.selected[index] then all=false;break end end
+        for _,row in ipairs(list.rows) do
+            if row.valueIndex then row.check:SetChecked(frame.selected[row.valueIndex] and 1 or nil) end
+        end
+        frame.selectAll:SetText(all and "Deselect All" or "Select All")
+        return all
+    end
+    local function ToggleRow(row)
+        if not row.valueIndex then return end
+        frame.selected[row.valueIndex]=not frame.selected[row.valueIndex]
+        UpdateChecks()
+    end
+    frame.selectAll:SetScript("OnClick",function()
+        local all=UpdateChecks()
+        for index in ipairs(list.values) do frame.selected[index]=not all end
+        UpdateChecks()
+    end)
+
+    local function RowLabel(row)
+        local label=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall")
+        label:SetHeight(lineHeight);label:SetJustifyH("LEFT");label:SetJustifyV("MIDDLE")
+        if label.SetWordWrap then label:SetWordWrap(false) end
+        return label
+    end
+    local function CreateRow()
+        local row=UI.CreateControl(nil,frame)
+        UI.StyleSelectableTableRow(row,false,false)
+        row.check=UI.CreateCheckButton(nil,row,"UICheckButtonTemplate")
+        row.check:SetWidth(20);row.check:SetHeight(20)
+        row.check:SetPoint("CENTER",row,"TOPLEFT",13,-lineHeight/2)
+        row.check:SetScript("OnClick",function() ToggleRow(row) end)
+        row:SetScript("OnClick",function() ToggleRow(row) end)
+        row.player=RowLabel(row);row.player:SetPoint("TOPLEFT",row,"TOPLEFT",29,0)
+        row.action=RowLabel(row);row.action:SetPoint("LEFT",row.player,"RIGHT",8,0)
+        row.items={}
+        return row
+    end
+    local function CreateItem(row)
+        local item={caption=RowLabel(row)}
+        item.target=UI.CreateItemNameTarget(row,item.caption,function(_,target)
+            UI.ShowItemTooltip(item,target)
+            if not item.itemLink then item.caption:SetText(UI.GetItemLabel(item.itemId,item.itemName)) end
+        end,function(_,target)
+            if not UI.HandleItemClick(item,target) then ToggleRow(row) end
+        end)
+        return item
+    end
+    function frame:LayoutContent(width,height)
+        if not list.lines[1] then return end
+        local contentWidth=width-2*inset
+        local messageWidth=contentWidth-self.selectAll:GetWidth()-self.save:GetWidth()-2*inset
+        self.message:SetWidth(messageWidth);self.message:SetHeight(0)
+        local messageHeight=math.max(footerHeight,UI.MeasureTextHeight(self.message,messageWidth,true))
+        self.message:SetHeight(messageHeight)
+        local bodyHeight=height-listTop-messageHeight-2*inset
+        local size=math.max(1,math.floor(bodyHeight/lineHeight))
+        local total=table.getn(list.lines)
+        local paging=total>size
+        if paging then size=math.max(1,math.floor((bodyHeight-pagerHeight)/lineHeight)) end
+        list.pageSize=size
+        list.offset=math.min(math.floor(list.offset/size),math.floor((total-1)/size))*size
+        local nextLine,lastLine=list.offset+1,math.min(total,list.offset+size)
+        local playerWidth=math.floor(contentWidth*0.26)
+        local actionX=29+playerWidth+8
+        local rowIndex,y=0,listTop
+        while nextLine<=lastLine do
+            local line=list.lines[nextLine]
+            local rowEnd=nextLine
+            while rowEnd<lastLine and list.lines[rowEnd+1].index==line.index do rowEnd=rowEnd+1 end
+            rowIndex=rowIndex+1
+            local row=list.rows[rowIndex] or CreateRow()
+            list.rows[rowIndex]=row
+            row.valueIndex=line.index;row.value=list.values[line.index]
+            row:ClearAllPoints();row:SetPoint("TOPLEFT",self,"TOPLEFT",inset,-y)
+            row:SetWidth(contentWidth);row:SetHeight((rowEnd-nextLine+1)*lineHeight-1)
+            UI.SetAlternatingRowColor(row,nil,line.index)
+            row.player:SetWidth(playerWidth);row.player:SetText(line.player)
+            row.action:SetWidth(contentWidth-actionX-8);row.action:SetText(line.action)
+            local itemCount=0
+            for index=nextLine,rowEnd do
+                local entry=list.lines[index]
+                if entry.item then
+                    itemCount=itemCount+1
+                    local item=row.items[itemCount] or CreateItem(row)
+                    row.items[itemCount]=item
+                    local itemId,_,name,color=UI.GetItemLinkParts(entry.item)
+                    item.itemId=itemId or Raider.Services.ItemReference.Id(entry.item)
+                    item.itemLink=itemId and entry.item or nil
+                    item.itemName=name
+                    item.caption:SetText(color and ("|c"..color.."["..name.."]|r")
+                        or item.itemId and UI.GetItemLabel(item.itemId,name) or tostring(entry.item))
+                    local itemX=actionX+itemInset
+                    local itemWidth=contentWidth-itemX-8
+                    item.caption:ClearAllPoints()
+                    item.caption:SetPoint("TOPLEFT",row,"TOPLEFT",itemX,-(index-nextLine)*lineHeight)
+                    item.caption:SetWidth(itemWidth);item.caption:Show()
+                    item.target:Fit(item.itemId and entry.item or nil,itemWidth)
+                end
+            end
+            for index=itemCount+1,table.getn(row.items) do
+                local item=row.items[index];item.caption:Hide();item.target:Fit(nil)
+            end
+            row:Show();y=y+(rowEnd-nextLine+1)*lineHeight
+            nextLine=rowEnd+1
+        end
+        for index=rowIndex+1,table.getn(list.rows) do
+            local row=list.rows[index]
+            row.value=nil;row.valueIndex=nil;row:Hide()
+            for _,item in ipairs(row.items) do item.target:Fit(nil) end
+        end
+        UpdateChecks()
+        local visibility=paging and "Show" or "Hide"
+        list.count[visibility](list.count);list.previous[visibility](list.previous);list.next[visibility](list.next)
+        if paging then
+            list.count:ClearAllPoints();list.count:SetPoint("TOP",self,"TOP",0,-y-2)
+            list.count:SetText((math.floor(list.offset/size)+1) .. "/" .. math.ceil(total/size))
+            UI.SetButtonEnabled(list.previous,list.offset>0)
+            UI.SetButtonEnabled(list.next,lastLine<total)
+            y=y+pagerHeight
+        end
+        self.save:ClearAllPoints();self.save:SetPoint("TOPRIGHT",self,"TOPRIGHT",-inset,-y-5-(messageHeight-footerHeight)/2)
+        self.selectAll:ClearAllPoints();self.selectAll:SetPoint("TOPLEFT",self,"TOPLEFT",inset,-y-5-(messageHeight-footerHeight)/2)
+    end
+    function list:Refresh() frame:LayoutContent(frame:GetWidth(),frame:GetHeight()) end
+    function frame:SetMessage(text)
+        self.message:SetText(text or "");list:Refresh()
+    end
+    list.previous:SetScript("OnClick",function() list.offset=math.max(0,list.offset-list.pageSize);list:Refresh() end)
+    list.next:SetScript("OnClick",function()
+        if list.offset+list.pageSize<table.getn(list.lines) then list.offset=list.offset+list.pageSize;list:Refresh() end
+    end)
+    UI.Window.MakeResizable(frame,{minWidth=580,minHeight=minHeight,save=function() frame.hasUserSize=true end})
+
     frame.save:SetScript("OnClick",function()
         local attendance=getAttendance()
         if not frame.attendance or not attendance or attendance~=frame.attendance and
@@ -342,21 +481,41 @@ function SoftReserve.CreateReserveReview(page, getAttendance, refresh)
     end)
     function frame:Open()
         self.attendance=getAttendance(); self.importInfo=self.attendance and self.attendance.softReserveImport
-        local changes=self.importInfo and self.importInfo.customReview
-        if table.getn(changes or {})==0 then return false end
+        local changes=SoftReserve.GetPendingReview(self.attendance)
+        if not changes then return false end
         local audit=Raider.Services.RaidAudit
         self.raidId=self.attendance.syncRaidId
         local keys={"import:sr","raid:lifecycle"}
         for _,change in ipairs(changes) do table.insert(keys,"sr:"..string.lower(change.name)) end
         self.editBase=audit.CaptureEditBase(self.attendance,keys)
         self.importValue=audit.ImportValue(self.importInfo)
-        self.selected={}; self.list.values=self.importValue.review; self.list.offset=0; self.list:Refresh()
-        self:SetMessage("Closing this window keeps the review pending. Reopen it from Import SR.")
+        self.selected={};list.values=self.importValue.review;list.lines={};list.offset=0
+        for index,change in ipairs(list.values) do
+            local player=SoftReserve.SoftReservePlayerLabel(change.name,self.attendance)
+            if change.kind=="exception" then
+                table.insert(list.lines,{index=index,player=player,action=change.allowed and "Allow SR exception" or "Remove SR exception"})
+            elseif change.optOut then
+                table.insert(list.lines,{index=index,player=player,action="No Soft Reserve"})
+            elseif change.itemIds and change.itemIds[1] then
+                for _,item in ipairs(change.itemIds) do
+                    table.insert(list.lines,{index=index,player=player,action=setReserve,item=item})
+                end
+            else table.insert(list.lines,{index=index,player=player,action="Remove SR"}) end
+        end
+        local lines=math.min(table.getn(list.lines),9)
+        local initialHeight=listTop+lines*lineHeight+footerHeight+2*inset
+        if table.getn(list.lines)>lines then initialHeight=initialHeight+pagerHeight end
+        if not self.hasUserSize then self:SetHeight(math.max(minHeight,initialHeight)) end
+        self:SetMessage()
         if UI.WindowStack then UI.WindowStack.WithOwner(page, function() self:Show() end) else self:Show() end
         return true
     end
     frame:SetScript("OnHide",function()
-        frame.list.values={};frame.list:Refresh();frame.attendance=nil;frame.importInfo=nil;frame.selected={}
+        list.values={};list.lines={};frame.attendance=nil;frame.importInfo=nil;frame.selected={}
+        for _,row in ipairs(list.rows) do
+            row.value=nil;row.valueIndex=nil;row:Hide()
+            for _,item in ipairs(row.items) do item.target:Fit(nil);item.caption:Hide() end
+        end
         frame.importValue=nil;frame.editBase=nil;frame.raidId=nil
     end)
     return frame

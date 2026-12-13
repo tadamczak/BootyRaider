@@ -84,13 +84,21 @@ function SoftReserve.CreateSoftReserveImportDialog(options)
             self:SetHeight(360); self.exportLabel:Show(); self.exportFrame:Show(); self.scroll:Show(); self.counter:Show(); self.save:SetText("Import")
         end
         openEditor(self, testMode and "" or (options.getRollForExport() or value or ""))
+        self:RefreshReviewState()
         if testMode then self.url:SetFocus() end
     end
     dialog.cancel:ClearAllPoints(); dialog.cancel:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -86, inset)
-    dialog.review = Raider.UI.ComponentsAPI.CreateButton(dialog, nil, "Review custom changes", 180, footerHeight)
+    dialog.review = Raider.UI.ComponentsAPI.CreateButton(dialog, nil, "Review custom SR changes", 190, footerHeight)
     dialog.review:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", inset, inset)
+    function dialog:RefreshReviewState()
+        local attendance=options.getAttendance and options.getAttendance()
+        local pending=not (options.isTestRaid and options.isTestRaid()) and SoftReserve.GetPendingReview(attendance)
+        Raider.UI.ComponentsAPI.SetButtonEnabled(self.review,pending and true or false)
+    end
+    dialog:RefreshReviewState()
     dialog.review:SetScript("OnClick", function()
-        if options.page and options.page.OpenSRReview and not options.page.OpenSRReview() then dialog:SetMessage("No custom changes are awaiting review.", false) end
+        dialog:RefreshReviewState()
+        if dialog.review:IsEnabled() and options.page and options.page.OpenSRReview then options.page.OpenSRReview() end
     end)
     dialog.save:ClearAllPoints(); dialog.save:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -inset, inset)
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(dialog, options.page) end
@@ -193,9 +201,23 @@ function SoftReserve.HideSoftReserveWarnings(page)
     HideWarning(page.softReserveWarning)
     HideWarning(page.missingSoftReserveWarning)
     HideWarning(page.invalidSoftReserveWarning)
+    if page.pendingSoftReserveWarning then page.pendingSoftReserveWarning:Hide() end
 end
 
 function SoftReserve.CreateSoftReserveWarnings(page, clearUnmatched, refresh, getAttendance, createWarning)
+    local pending = createWarning(page, refresh)
+    page.pendingSoftReserveWarning = pending
+    pending.text:SetText("Pending custom SR changes")
+    pending.text:ClearAllPoints()
+    pending.text:SetPoint("TOPLEFT",pending,"TOPLEFT",15,-36)
+    pending.text:SetPoint("TOPRIGHT",pending,"TOPRIGHT",-15,-36)
+    pending.text:SetJustifyH("LEFT")
+    pending.review=Raider.UI.ComponentsAPI.CreateButton(pending,nil,"Review",82,22)
+    pending.review:SetFrameLevel(pending:GetFrameLevel()+2)
+    pending.review:SetPoint("BOTTOMRIGHT",pending,"BOTTOMRIGHT",-12,6)
+    Raider.UI.ComponentsAPI.SetClassicButtonVariant(pending.review,"red")
+    Raider.UI.ComponentsAPI.AttachTooltip(pending.review,"Pending custom SR changes","Review the changes saved before the last import.")
+    pending.review:SetScript("OnClick",function() if page.OpenSRReview then page.OpenSRReview() end end)
     page.getWarningAttendance = getAttendance
     page.softReserveWarning = CreateReserveWarning(page, createWarning, refresh, "BootyRaiderSoftReserveWarningDetails", "Soft Reserves outside raid")
     page.softReserveWarning.text:ClearAllPoints(); page.softReserveWarning.text:SetPoint("LEFT", page.softReserveWarning, "LEFT", 9, -5); page.softReserveWarning.text:SetPoint("RIGHT", page.softReserveWarning, "RIGHT", -84, -5)
@@ -481,6 +503,10 @@ function SoftReserve.UpdateIssueAttention(button, issues)
             if not previous[key] then newIssue = true end
         end
     end
+    if issues.pendingReview then
+        current.pendingReview=true;count=count+1
+        if not previous.pendingReview then newIssue=true end
+    end
     button.bootyIssueKeys = current; button.bootyIssueScratch = previous
     Raider.UI.ComponentsAPI.SetAttentionPulse(button, count > 0 and (newIssue or button.bootyAttentionPending))
 end
@@ -498,6 +524,8 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
     if not issues then
         local attendance = page.getSoftReserveData and page.getSoftReserveData() or nil
         issues = Raider.Services.Raid.GetSoftReserveIssues(attendance, page.getSoftReserveRules and page.getSoftReserveRules())
+        issues.pendingReview = SoftReserve.GetPendingReview(attendance)
+        issues.pendingReviewRaid = issues.pendingReview and (attendance.syncRaidId or attendance.snapshotId)
     end
     local unmatchedNames, missingNames, invalidNames = issues.unmatchedNames, issues.missingNames, issues.invalidNames
     local unmatchedCount = unmatchedNames and table.getn(unmatchedNames) or 0
@@ -512,28 +540,34 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
     local showUnmatched = not lootMasterMode and unmatchedCount > 0 and not page.softReserveWarning.userDismissed
     local showMissing = not lootMasterMode and missingCount > 0 and not page.missingSoftReserveWarning.userDismissed
     local showInvalid = not lootMasterMode and invalidCount > 0 and not page.invalidSoftReserveWarning.userDismissed
+    local pending = page.pendingSoftReserveWarning
+    if pending and (not issues.pendingReview or pending.raidId ~= issues.pendingReviewRaid) then
+        pending.raidId=issues.pendingReviewRaid
+        pending.userDismissed=nil;pending.userMinimized=nil;pending.forceExpanded=nil
+    end
+    local showPending = pending and not lootMasterMode and issues.pendingReview ~= nil and not pending.userDismissed
     if not showUnmatched then page.softReserveWarning:Hide() end
     if not showMissing then page.missingSoftReserveWarning:Hide() end
     if not showInvalid then page.invalidSoftReserveWarning:Hide() end
+    if pending and not showPending then pending:Hide() end
     page.classicWarningBottom = 0
-    local cards = {page.softReserveWarning, page.missingSoftReserveWarning, page.invalidSoftReserveWarning}
+    local cards = {page.softReserveWarning, page.missingSoftReserveWarning, page.invalidSoftReserveWarning, pending}
     for index = 1, 3 do
         local card = cards[index]
         card.text:Show(); card.info:Show(); card.fix:Show(); if card.ping then card.ping:Show() end
     end
-    if not showUnmatched and not showMissing and not showInvalid and not dockedWarning then return 0, 0 end
-    local visible = {showUnmatched, showMissing, showInvalid}
-    local titles = {"Unassigned SR", "Missing SR", "Invalid SR"}
+    if not showUnmatched and not showMissing and not showInvalid and not showPending and not dockedWarning then return 0, 0 end
+    local visible = {showUnmatched, showMissing, showInvalid, showPending}
+    local titles = {"Unassigned SR", "Missing SR", "Invalid SR", "Pending SR changes"}
     local pageWidth, pageHeight = Roster.GetPageSpan(page)
     local sideTop = (contentTop or -100 - (page.classicSectionOffset or 0) - (page.classicActionOffset or 0)) - (topOffset or 0)
-    local expandedCount = (showUnmatched and 1 or 0) + (showMissing and 1 or 0) + (showInvalid and 1 or 0)
+    local expandedCount = (showUnmatched and 1 or 0) + (showMissing and 1 or 0) + (showInvalid and 1 or 0) + (showPending and 1 or 0)
     -- Preserve space for the heading, body and action when the recording card is present.
-    local insufficientHeight = (topOffset or 0) > 0 and pageHeight + sideTop < expandedCount * 90
+    local insufficientHeight = ((topOffset or 0) > 0 or showPending) and pageHeight + sideTop < expandedCount * 90
     local autoDock = side and (pageWidth < 620 or insufficientHeight)
     local dockCount = dockedWarning and 1 or 0
-    for index = 1, 3 do
-        local card = cards[index]
-        card.docked = visible[index] and (card.userMinimized or (autoDock and not card.forceExpanded)) or false
+    for index, card in ipairs(cards) do
+        card.docked = visible[index] and (card.userMinimized or (autoDock and (card==pending or not card.forceExpanded))) or false
         if card.docked then dockCount = dockCount + 1 end
         if card.classicHeader then
             if card.classicHeader.minimize then Raider.UI.ComponentsAPI.SetWindowButtonAction(card.classicHeader.minimize, card.docked and "maximize" or "minimize") end
@@ -544,27 +578,38 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
     end
     local dockIndex = 0
     local dockWidth = dockCount > 0 and math.max(1, math.min(339 / 2, (pageWidth - 4 - 2 * (dockCount - 1)) / dockCount))
-    for index = 1, 3 do
-        local card = cards[index]
+    for index, card in ipairs(cards) do
         if card.docked then
             DockWarning(card, page, dockWidth, dockIndex)
-            card.text:Hide(); card.info:Hide(); card.fix:Hide(); if card.ping then card.ping:Hide() end
+            card.text:Hide()
             if card.classicHeader then card.classicHeader:Show(); card.classicHeader.title:SetText(titles[index]); card.classicHeader.title:SetTextColor(1, 1, 1) end
+            if card.review then
+                local header=card.classicHeader
+                header.close:Hide();header.minimize:Hide()
+                header.title:SetText("Pending SR")
+                header.title:ClearAllPoints()
+                header.title:SetPoint("LEFT",header.icon,"RIGHT",6,0)
+                header.title:SetPoint("RIGHT",card.review,"LEFT",-4,0)
+                if dockWidth<142 then header:Hide() end
+                card.review:ClearAllPoints()
+                card.review:SetWidth(math.max(1,math.min(60,dockWidth-8)))
+                card.review:SetPoint("RIGHT",card,"RIGHT",-4,0);card.review:Show()
+            else card.info:Hide(); card.fix:Hide(); if card.ping then card.ping:Hide() end end
             card:Show(); dockIndex = dockIndex + 1; visible[index] = false
         end
     end
     if dockedWarning then DockWarning(dockedWarning, page, dockWidth, dockIndex) end
     page.classicWarningBottom = dockCount > 0 and 34 or 0
-    showUnmatched, showMissing, showInvalid = visible[1], visible[2], visible[3]
-    if not showUnmatched and not showMissing and not showInvalid then return 0, page.classicWarningBottom end
-    for index = 1, 3 do
-        if cards[index].classicHeader and not cards[index].docked then cards[index].classicHeader.title:SetText("Warning"); cards[index].classicHeader.title:SetTextColor(1, 0.82, 0.28) end
+    showUnmatched, showMissing, showInvalid, showPending = visible[1], visible[2], visible[3], visible[4]
+    if not showUnmatched and not showMissing and not showInvalid and not showPending then return 0, page.classicWarningBottom end
+    for _,card in ipairs(cards) do
+        if card.classicHeader and not card.docked then card.classicHeader.title:SetText("Warning"); card.classicHeader.title:SetTextColor(1, 0.82, 0.28) end
     end
     if side then
         local width = math.min(250, math.max(210, math.floor(pageWidth * 0.30)))
         local top = sideTop
         local available = math.max(0, pageHeight + top - 8 - (page.classicWarningBottom or 0))
-        local shownCount = (showUnmatched and 1 or 0) + (showMissing and 1 or 0) + (showInvalid and 1 or 0)
+        local shownCount = (showUnmatched and 1 or 0) + (showMissing and 1 or 0) + (showInvalid and 1 or 0) + (showPending and 1 or 0)
         local gap = shownCount > 1 and 8 or 0
         local cardHeight = math.min(115, math.max(1, math.floor((available - gap * (shownCount - 1)) / shownCount)))
         local unmatchedHeight, missingHeight, invalidHeight = showUnmatched and cardHeight or 0, showMissing and cardHeight or 0, showInvalid and cardHeight or 0
@@ -601,6 +646,21 @@ function SoftReserve.LayoutSoftReserveWarnings(page, lootMasterMode, side, issue
             warning.fix:ClearAllPoints(); warning.fix:SetPoint("BOTTOMLEFT", warning, "BOTTOMLEFT", 12, 6); warning.fix:SetWidth(actionWidth); warning.fix:SetHeight(22)
             warning.info:ClearAllPoints(); warning.info:SetPoint("LEFT", warning.fix, "RIGHT", 7, 0); warning.info:SetWidth(actionWidth); warning.info:SetHeight(22)
             warning.ping:ClearAllPoints(); warning.ping:SetPoint("LEFT", warning.info, "RIGHT", 7, 0); warning.ping:SetWidth(actionWidth); warning.ping:SetHeight(22)
+            top = top - invalidHeight - gap
+        end
+        if showPending then
+            pending:ClearAllPoints();pending:SetPoint("TOPRIGHT",page,"TOPRIGHT",-2,top)
+            pending:SetWidth(width);pending:SetHeight(cardHeight)
+            local header=pending.classicHeader
+            header:Show();header.close:Show();header.minimize:Show()
+            header.title:ClearAllPoints()
+            header.title:SetPoint("LEFT",header.icon,"RIGHT",6,0)
+            header.title:SetPoint("RIGHT",header.minimize,"LEFT",-4,0)
+            if cardHeight<78 then pending.text:Hide();header.title:SetText("Pending SR changes")
+            else pending.text:Show() end
+            pending.review:ClearAllPoints();pending.review:SetWidth(82)
+            pending.review:SetPoint("BOTTOMRIGHT",pending,"BOTTOMRIGHT",-12,6)
+            pending.review:Show();pending:Show()
         end
         for index = 1, 3 do
             local card = cards[index]
