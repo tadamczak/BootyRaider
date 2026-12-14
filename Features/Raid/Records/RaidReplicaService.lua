@@ -2132,14 +2132,18 @@ function Replica.Create(options)
                 local metadata,record=Record(id,"raid:metadata")
                 local lifecycle=Record(id,"raid:lifecycle")
                 local saved=Record(id,"saved:snapshot")
-                if metadata and not api.IsSessionDeleted(id) and (lifecycle=="active" or lifecycle=="saved" or saved==true) then
+                local sessionRemoved=api.IsSessionDeleted(id)
+                if sessionRemoved and saved==true then saved=ExistingHistory("softReserveHistory",id)~=nil end
+                if metadata and (saved==true or not sessionRemoved and (lifecycle=="active" or lifecycle=="saved")) then
                     local operation=record.revision and J.GetOperation(db,record.revision)
-                    local lifecycle,lifecycleRecord=Record(id,"raid:lifecycle");lifecycle=lifecycle or "active"
+                    local _,lifecycleRecord=Record(id,"raid:lifecycle")
+                    lifecycle=sessionRemoved and "ended" or lifecycle or "active"
                     local memberCount=0
                     for key,value in pairs(Raid(id).records or {}) do if string.find(key,"^member:") and not value.deleted then memberCount=memberCount+1 end end
                     local limits={["Molten Core"]=40,["Blackwing Lair"]=40,["Onyxia's Lair"]=40,["Zul'Gurub"]=20,["Karazhan10"]=10,["Lower Karazhan Halls"]=10}
                     return {createdAt=metadata.startedAt,memberCount=memberCount,memberLimit=limits[metadata.raidName],id=id,name=metadata.id,raidType=metadata.raidName,state=lifecycle,author=operation and operation.author,
-                        updatedAt=operation and operation.timestamp or metadata.startedAt or 0,conflicts=table.getn(state.conflictCache and state.conflictCache[id] or publishedConflicts[id] or {}),lifecycleRevision=lifecycleRecord and lifecycleRecord.revision,recoverable=true}
+                        updatedAt=operation and operation.timestamp or metadata.startedAt or 0,conflicts=table.getn(state.conflictCache and state.conflictCache[id] or publishedConflicts[id] or {}),lifecycleRevision=lifecycleRecord and lifecycleRecord.revision,
+                        sessionRemoved=sessionRemoved, recoverable=not sessionRemoved}
                 end
             end
     end
@@ -2188,7 +2192,7 @@ function Replica.Create(options)
         local metadata=Record(id,"raid:metadata") or {}
         local members=Raid(id) and Raid(id).records or {}
         for _,entry in ipairs(list) do
-            if entry.id~=id and entry.raidType==metadata.raidName then
+            if entry.id~=id and not entry.sessionRemoved and entry.raidType==metadata.raidName then
                 local candidate=Copy(entry);candidate.overlap=0
                 for key in pairs(Raid(entry.id).records) do
                     if string.find(key,"^member:") and members[key] then candidate.overlap=candidate.overlap+1 end

@@ -42,7 +42,8 @@ function Session.CreateStartDialog(options, controls)
         if value == "" then return ShowFailure("Raid ID is required.") end
         if options.raidIdExists(value) then return ShowFailure("This raid ID already exists.") end
         local priorPendingId = Raider.pendingRaidSessionId
-        local started, startFailure = options.startNewRaid(value, selectedRaidName, newRaidDialog.raidSync:GetChecked() and true or false)
+        local checked = newRaidDialog.raidSync:GetChecked()
+        local started, startFailure = options.startNewRaid(value, selectedRaidName, checked == 1 or checked == true)
         if started == false then
             local message = startFailure or "Finish the current session or scan first."
             if not priorPendingId and Raider.pendingRaidSessionId == value then
@@ -102,7 +103,7 @@ function Session.CreateStartDialog(options, controls)
     end)
     local openNewRaidDialog = newRaidDialog.Open
     newRaidDialog.Open = function(self)
-        self.raidSync:SetChecked(true)
+        self.raidSync:SetChecked(1)
         openNewRaidDialog(self)
         ShowFailure(failedCancellationMessage)
     end
@@ -110,7 +111,7 @@ function Session.CreateStartDialog(options, controls)
     newRaidDialog.raidSync:SetWidth(22)
     newRaidDialog.raidSync:SetHeight(22)
     newRaidDialog.raidSync:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset, -88)
-    newRaidDialog.raidSync:SetChecked(true)
+    newRaidDialog.raidSync:SetChecked(1)
     newRaidDialog.raidSync.label = UI.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
     newRaidDialog.raidSync.label:SetPoint("LEFT", newRaidDialog.raidSync, "RIGHT", 3, 0)
     newRaidDialog.raidSync.label:SetText("Raid sync")

@@ -39,6 +39,8 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - CSR includes archived and awarded history by default; awarded entries have no expiry countdown.
 - Officer synchronization, session recovery and Raid Log. Open **Sync** for transfer progress, measured speed and the Sync log. Resize Sync to show more rows. Hover over the gold officer count beside the tabs to see **Connection status** with each officer's live average round-trip time.
 - Choose **Stop Sync** to stop sending and receiving on this character and notify connected officers. Use **Start Sync** to resume. **Retry Sync** sits beside this switch and is disabled until a retry is available.
+- **Raid sync** starts checked in **New Raid**. For a private session, open **Raid Sync** and use **Enable Sync for this raid**. The status list includes preserved snapshots of removed active sessions.
+- In **Compare independent raids**, click the selected option again to clear that decision. Open **Details** to review both values.
 - Choose **Turbo 1.5×** or **Turbo 2×** to the right of the progress bar. Each officer opts in on their own client. The connection uses the lower chosen limit, and other officers can stay on **Normal**. Hover over the picker to see the agreed rates. Your choice lasts up to five minutes. Choose **Normal** to end it early.
 - After seven unchanged days, completed raids use smaller technical history; saved raids, SR/CSR and officer actions remain available.
 - Deleted unsaved sessions keep a small permanent deletion marker. Cleanup runs outside raids and combat.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.56 — 2026-12-14
+
+- Check Raid sync in Start New Raid and simplify the controls for private sessions.
+- List preserved snapshots in Raid synchronization after their active sessions are removed.
+- Let officers clear comparison decisions and keep detail values visible when resizing.
+
 ## 2.1.0-dev.55 — 2026-12-14
 
 - Ship matching Default and protected BootyRaider Default profiles.

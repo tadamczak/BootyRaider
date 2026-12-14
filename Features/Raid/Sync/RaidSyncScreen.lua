@@ -674,7 +674,12 @@ local function TextPane(frame,x,y,width,height,name,tableHeading)
     local function Layout(w,h,reset)
         pane.layingOut=true
         if reset then viewport:SetVerticalScroll(0) end
-        UI.LayoutResponsiveCanvas(canvas,Measure,nil,heading and math.max(1,w-6) or w,heading and math.max(1,h-26) or h)
+        local bodyWidth,bodyHeight=w,h
+        if heading then
+            bodyWidth,bodyHeight=math.max(1,w-6),math.max(1,h-26)
+            LayoutWidth(body,bodyWidth);LayoutHeight(body,bodyHeight)
+        end
+        UI.LayoutResponsiveCanvas(canvas,Measure,nil,bodyWidth,bodyHeight)
         if panel then
             LayoutWidth(panel,w)
             LayoutHeight(panel,math.min(h,(pane.blocks and pane.tableHeight or 0)+26))
@@ -886,7 +891,7 @@ function Sync.Create(parent,api)
             cell:SetJustifyV("MIDDLE");cell:SetHeight(0)
             if cell.SetWordWrap then cell:SetWordWrap(true) end
         end
-        for actionIndex,spec in ipairs({{"stop","refresh","Stop Sync on this character"},{"join","start","Join active raid"},{"reopen","refresh","Reopen and join raid"},{"conflicts","warning","Review conflicting changes"},{"compare","raids","Compare with the open raid"},{"resolve","fix","Resolve this conflict"}}) do
+        for actionIndex,spec in ipairs({{"stop","refresh","Stop Sync for this raid"},{"join","start","Join active raid"},{"reopen","refresh","Reopen and join raid"},{"conflicts","warning","Review conflicting changes"},{"compare","raids","Compare with the open raid"},{"resolve","fix","Resolve this conflict"}}) do
             local kind=spec[1];local button=Button(row,"",600+(actionIndex-1)*32,-3,26,function() RowAction(row,kind) end)
             UI.SetClassicButtonIcon(button,spec[2],14,6,0);UI.AttachTooltip(button,spec[3],spec[3]);row.actions[kind]=button
         end
@@ -1028,9 +1033,9 @@ function Sync.Create(parent,api)
         details.heading:SetText(RecordName(entry))
         details.leftHeading:SetText(Field("Current raid:")..tostring(controller.raidName or controller.raidId))
         details.rightHeading:SetText(Field("Compared raid:")..tostring(comparison.sourceName))
+        details:Show();details:LayoutContent(details:GetWidth(),details:GetHeight())
         PaneRecord(details.leftPane,entry.key,entry.targetValue,entry.targetDeleted,controller.raidId,entry.targetRevision)
         PaneRecord(details.rightPane,entry.key,entry.sourceValue,entry.sourceDeleted,comparison.sourceId,entry.sourceRevision)
-        details:Show();details:LayoutContent(details:GetWidth(),details:GetHeight())
         if UI.WindowStack then UI.WindowStack.Raise(details,comparison) end
     end
     local function CreateComparedRow(index)
@@ -1042,8 +1047,10 @@ function Sync.Create(parent,api)
         for choiceIndex=1,2 do
             row.buttons[choiceIndex]=Button(row,"",0,0,1,function()
                 if not row.entry or not this.choice then return end
-                comparison.choices[row.entry.id]=this.choice
-                for _,control in ipairs(row.buttons) do UI.SetClassicButtonSelected(control,control.choice==this.choice) end
+                local id, choice = row.entry.id, this.choice
+                if comparison.choices[id]==choice then choice=nil end
+                comparison.choices[id]=choice
+                for _,control in ipairs(row.buttons) do UI.SetClassicButtonSelected(control,choice~=nil and control.choice==choice) end
                 CompareProgress()
             end)
         end
@@ -1095,6 +1102,7 @@ function Sync.Create(parent,api)
                 for _,row in ipairs(comparison.rows) do row.entry=nil;row:Hide() end
                 comparison.empty:Hide()
                 comparison.count:SetText("0/0")
+                SetVisible(comparison.previous,false);SetVisible(comparison.count,false);SetVisible(comparison.next,false)
                 UI.SetButtonEnabled(comparison.previous,false);UI.SetButtonEnabled(comparison.next,false)
                 UI.SetButtonEnabled(comparison.merge,false)
                 LayoutComparedRows()
@@ -1124,6 +1132,8 @@ function Sync.Create(parent,api)
             end
         end
         SetVisible(comparison.empty,page.total==0)
+        local showPages=lastPage>1
+        SetVisible(comparison.previous,showPages);SetVisible(comparison.count,showPages);SetVisible(comparison.next,showPages)
         comparison.count:SetText(page.total==0 and "0/0" or (math.floor(offset/size)+1).."/"..lastPage)
         UI.SetButtonEnabled(comparison.previous,offset>0)
         UI.SetButtonEnabled(comparison.next,offset+size<page.total)
@@ -1229,6 +1239,8 @@ function Sync.Create(parent,api)
         self.private=self.raidId and self.api.IsRaidSyncEnabled and not self.api.IsRaidSyncEnabled(self.raidId)
         status=status or self.api.GetStatus(self.raidId);self.revision=status.revision
         self:RefreshSyncControls(status)
+        if self.toggleSync then SetVisible(self.toggleSync,not self.private or self.syncEnabled==false) end
+        SetVisible(self.retry,not self.private)
         local retryEnabled=not self.private and self.syncEnabled~=false and status.retryAvailable==true and type(self.api.Discover)=="function"
         if retryEnabled~=self.retryEnabled then
             self.retryEnabled=retryEnabled;UI.SetButtonEnabled(self.retry,retryEnabled)
@@ -1281,13 +1293,21 @@ function Sync.Create(parent,api)
             row.label:SetText(entry and entry.name or "")
             row.typeLabel:SetText(entry and not entry.log and not entry.conflict and Raider.Services.RaidRes.ShortRaidName(entry.raidType) or "")
             row.number:SetText(entry and tostring(self.offset+index) or "")
-            row.lifecycle:SetText(entry and (entry.state=="ended" and "Ended" or "Active") or "")
+            row.lifecycle:SetText(entry and (entry.sessionRemoved and "Saved snapshot" or entry.state=="ended" and "Ended" or "Active") or "")
             local entryStatus
             if entry and not entry.log and not entry.conflict then entryStatus=statuses[entry.id] or self.api.GetStatus(entry.id);statuses[entry.id]=entryStatus end
             row.syncState:SetText(entryStatus and StableSyncStatus(entryStatus) or "")
             row.stateLabel:SetText(entry and not entry.log and not entry.conflict and ((entry.conflicts or 0)>0 and tostring(entry.conflicts) or "None") or "")
             for kind,button in pairs(row.actions) do
-                local show=entry and not entry.log and ((entry.conflict and kind=="resolve") or (not entry.conflict and (kind=="stop" and self.raidId==entry.id and (not self.api.IsRaidSyncEnabled or self.api.IsRaidSyncEnabled(entry.id)) or kind=="conflicts" and (entry.conflicts or 0)>0 or kind=="compare" and self.raidId and self.raidId~=entry.id)))
+                local show
+                if entry and not entry.log then
+                    if entry.conflict then show=kind=="resolve"
+                    elseif kind=="conflicts" then show=(entry.conflicts or 0)>0
+                    elseif not entry.sessionRemoved and self.raidId then
+                        show=kind=="compare" and self.raidId~=entry.id or kind=="stop" and self.raidId==entry.id
+                            and (not self.api.IsRaidSyncEnabled or self.api.IsRaidSyncEnabled(entry.id))
+                    end
+                end
                 SetVisible(button,show)
             end
             SetVisible(row,entry)
@@ -1307,6 +1327,11 @@ function Sync.Create(parent,api)
         if not self:IsShown() then return end
         local _,_,_,_,dividerTop=self.projectDivider:GetPoint(1)
         local dividerHeight=self.projectDivider:GetHeight()
+        if controller.private then
+            if controller.toggleSync then LayoutPoint(controller.toggleSync,"CENTER",self,"CENTER",0,0) end
+            if Raider.Artwork then Raider.Artwork.AttachWindow(self,nil,-dividerTop+dividerHeight) end
+            return
+        end
         local progressGap=6
         local progressY=dividerTop-dividerHeight-progressGap
         local retryX=w-14-controller.retry:GetWidth()
@@ -1316,10 +1341,6 @@ function Sync.Create(parent,api)
             local toggleX=barRight-controller.toggleSync:GetWidth()
             LayoutPoint(controller.toggleSync,"TOPLEFT",self,"TOPLEFT",toggleX,progressY)
             barRight=toggleX-6
-        end
-        if controller.private then
-            if Raider.Artwork then Raider.Artwork.AttachWindow(self, nil, -progressY + controller.retry:GetHeight() + progressGap) end
-            return
         end
         local showCaption=w>=620 or not controller.toggleSync
         if showCaption then
