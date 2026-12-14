@@ -702,6 +702,18 @@ function Replica.Create(options)
         if id and CatchingUp(id) and db.raidAttendance and not db.raidAttendance.syncEnded then return id end
         return id and not api.IsSessionDeleted(id) and Raid(Canonical(id)) and Record(Canonical(id),"raid:lifecycle")~="ended" and id or nil
     end
+    local function WasEndedBeforeReopen(lifecycle,record)
+        if lifecycle~="active" or not record or not record.revision then return false end
+        local operation=Operation(record.revision)
+        -- The lifecycle head preserves completion across compaction. A saved
+        -- end time alone does not mean the session was completed.
+        if operation and operation.kind=="raid.reopen" then
+            for _,change in ipairs(operation.changes) do
+                if change.key=="raid:lifecycle" and change.before=="ended" then return true end
+            end
+        end
+        return false
+    end
     function api.GetRaidInfo(id)
         if not id then return {storage="In memory"} end
         id=Canonical(id)
@@ -723,18 +735,7 @@ function Replica.Create(options)
         end
         local removed=api.IsSessionDeleted(id)
         local lifecycle,record=Record(id,"raid:lifecycle")
-        local savedLifecycle
-        if removed and lifecycle=="active" and record and record.revision then
-            local operation=Operation(record.revision)
-            -- Reopening changes the live lifecycle, not the earlier completion.
-            -- Its current head survives compaction; an end-time field alone is
-            -- insufficient because Save can record a time without ending.
-            if operation and operation.kind=="raid.reopen" then
-                for _,change in ipairs(operation.changes) do
-                    if change.key=="raid:lifecycle" and change.before=="ended" then savedLifecycle="ended";break end
-                end
-            end
-        end
+        local savedLifecycle=removed and WasEndedBeforeReopen(lifecycle,record) and "ended" or nil
         local info={storage=state.loadedRaids[id] and not state.changedRaids[id] and "On disk" or "In memory",
             lifecycle=removed and "deleted" or lifecycle or "active",savedLifecycle=savedLifecycle,
             lastAuthor=latest and latest.author or "Unknown",lastSave=metadata.savedAt,modifiedAt=latest and latest.timestamp}
@@ -2130,13 +2131,14 @@ function Replica.Create(options)
     CatalogEntry=function(id)
             if Canonical(id)==id then
                 local metadata,record=Record(id,"raid:metadata")
-                local lifecycle=Record(id,"raid:lifecycle")
+                local lifecycle,lifecycleRecord=Record(id,"raid:lifecycle")
                 local saved=Record(id,"saved:snapshot")
                 local sessionRemoved=api.IsSessionDeleted(id)
-                if sessionRemoved and saved==true then saved=ExistingHistory("softReserveHistory",id)~=nil end
+                if sessionRemoved then
+                    saved=WasEndedBeforeReopen(lifecycle,lifecycleRecord) and ExistingHistory("softReserveHistory",id)~=nil
+                end
                 if metadata and (saved==true or not sessionRemoved and (lifecycle=="active" or lifecycle=="saved")) then
                     local operation=record.revision and J.GetOperation(db,record.revision)
-                    local _,lifecycleRecord=Record(id,"raid:lifecycle")
                     lifecycle=sessionRemoved and "ended" or lifecycle or "active"
                     local memberCount=0
                     for key,value in pairs(Raid(id).records or {}) do if string.find(key,"^member:") and not value.deleted then memberCount=memberCount+1 end end

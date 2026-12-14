@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-dev.57 — 2026-12-14
+
+- Keep completed raids marked Ended in Raid synchronization after removing their reopened sessions.
+
 ## 2.1.0-dev.56 — 2026-12-14
 
 - Check Raid sync in Start New Raid and simplify the controls for private sessions.

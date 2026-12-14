@@ -1293,7 +1293,7 @@ function Sync.Create(parent,api)
             row.label:SetText(entry and entry.name or "")
             row.typeLabel:SetText(entry and not entry.log and not entry.conflict and Raider.Services.RaidRes.ShortRaidName(entry.raidType) or "")
             row.number:SetText(entry and tostring(self.offset+index) or "")
-            row.lifecycle:SetText(entry and (entry.sessionRemoved and "Saved snapshot" or entry.state=="ended" and "Ended" or "Active") or "")
+            row.lifecycle:SetText(entry and (entry.state=="ended" and "Ended" or "Active") or "")
             local entryStatus
             if entry and not entry.log and not entry.conflict then entryStatus=statuses[entry.id] or self.api.GetStatus(entry.id);statuses[entry.id]=entryStatus end
             row.syncState:SetText(entryStatus and StableSyncStatus(entryStatus) or "")
