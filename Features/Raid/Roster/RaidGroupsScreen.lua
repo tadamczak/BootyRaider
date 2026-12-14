@@ -5,6 +5,16 @@ local Groups = Roster.Groups
 local groupMemberArtwork = {path="Interface\\RaidFrame\\UI-RaidFrame-GroupButton", width=164, height=14, inset=3, coords={0,0.640625,0,0.4375}}
 local groupHoverArtwork = {path="Interface\\RaidFrame\\UI-RaidFrame-GroupButton", width=164, height=14, inset=3, coords={0,0.640625,0.46875,0.90625}}
 local groupOutlineArtwork = {path="Interface\\RaidFrame\\UI-RaidFrame-GroupOutline", width=170, height=80, inset=4, coords={0,0.6640625,0,0.625}}
+local groupMemberRegions = {"name", "level", "class", "offline", "crown", "lootMasterIcon"}
+
+local stockVerticalFields = {
+    raidGroupTileHeight = true, raidGroupHeaderHeight = true, raidGroupMargin = true,
+    raidGroupGroupPadding = true, raidGroupTileSpacing = true,
+}
+for _, field in ipairs(Raider.Database.NativeRaidGroupFields) do
+    local key = "raidGroup" .. field[1]
+    if stockVerticalFields[key] then stockVerticalFields[key] = field[2] end
+end
 
 local function GroupSettings(page)
     return page and page.groupSettings or BootyRaiderDB
@@ -12,7 +22,7 @@ end
 
 local function OnGroupViewportMouseWheel()
     local page = this.groupPage
-    local maximum = math.max(0, page.groupCanvas:GetHeight() - this:GetHeight())
+    local maximum = math.max(0, page.groupCanvas:GetHeight() - (page.bootyGroupHeight or this:GetHeight()))
     local value = math.max(0, math.min(maximum, this:GetVerticalScroll() - (arg1 * 42)))
     if page.groupScrollBar then page.groupScrollBar:SetValue(value) else this:SetVerticalScroll(value) end
 end
@@ -34,17 +44,7 @@ end
 
 function Groups.CreateGroupViewport(page)
     page.raidView = "list"
-    page.viewButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Group View", 92, 22)
-    page.viewButton:Hide()
-    page.classicListButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "List", 90, 24); page.classicListButton:Hide()
-    page.classicGroupButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "Groups", 100, 24); page.classicGroupButton:Hide()
-    page.classicTwoButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "2 x 4", 78, 24); page.classicTwoButton:Hide()
-    page.classicFourButton = Raider.UI.ComponentsAPI.CreateButton(page, nil, "4 x 2", 76, 24); page.classicFourButton:Hide()
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicListButton, "list", 13, 7, 2); Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicGroupButton, "groups", 13, 7, 2)
-    Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicTwoButton, "list", 12, 7, 2); Raider.UI.ComponentsAPI.SetClassicButtonIcon(page.classicFourButton, "groups", 12, 7, 2)
-    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicListButton, 2); Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicGroupButton, 2)
-    Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicTwoButton, 2); Raider.UI.ComponentsAPI.SetClassicButtonLabelOffset(page.classicFourButton, 2)
-    for _, button in ipairs({page.classicListButton, page.classicGroupButton, page.classicTwoButton, page.classicFourButton}) do button.bootySelectedTextColor = {1,0.82,0.28}; Raider.UI.ComponentsAPI.SetButtonTextColor(button, {1,1,1}) end
+    page.nativeRaidLayout = true
     return CreateGroupCanvas(page, "BootyRaiderRaidGroupScroll")
 end
 
@@ -56,6 +56,7 @@ function Groups.CreateCompactGroupView(parent, dependencies)
     page.bootyGroupLayout = true; page.bootyGroupLeft = 0; page.bootyGroupTop = 0; page.bootyGroupBottom = 0
     page.isTestRaid = function() return false end
     page.getGroupSettings = dependencies.getGroupSettings
+    page.showGroupCanvasBackground = true
     page.nativeRaidLayout = dependencies.nativeRaidLayout == true
     page.canManageGroups = dependencies.canManageGroups
     page.moveMemberToSlot = dependencies.moveMemberToSlot or function() return false end
@@ -69,17 +70,6 @@ function Groups.CreateCompactGroupView(parent, dependencies)
     end, dependencies.isPlayerIgnored or function() return false end)
     Raider.UI.ComponentsAPI.Window.ApplyProjectSurface(page.memberMenu)
     Groups.CreateGroupGrid(page)
-    if page.getGroupSettings then
-        local group, index
-        for group = 1, 8 do
-            for index = 1, 5 do
-                local slot = page.groupSlots[group][index]
-                if slot.name.SetWordWrap then
-                    slot.name:SetWordWrap(false); slot.class:SetWordWrap(false); slot.level:SetWordWrap(false); slot.offline:SetWordWrap(false); slot.empty:SetWordWrap(false)
-                end
-            end
-        end
-    end
     Groups.SetGroupRenderer(page, {
         ensureDatabase = dependencies.ensureDatabase or function() end,
         getLootMasterInfo = dependencies.getLootMasterInfo or function() return nil end,
@@ -103,8 +93,7 @@ function Groups.CreateCompactGroupView(parent, dependencies)
         Groups.RefreshGroupView(page)
     end
     function controller:Hide()
-        if page.dragGhost:IsShown() then Raider.dragRaidIndex = nil; Raider.raidDropSlot = nil; Raider.raidDragStarted = nil end
-        page.dragGhost:SetScript("OnUpdate", nil); page.dragGhost:Hide()
+        Groups.CancelDrag(page)
         page.memberMenu:Hide(); page.memberMenuDismiss:Hide(); page.contextSlot = nil
         page:Hide(); members = {}
     end
@@ -177,8 +166,10 @@ end
 
 local function ApplyGroupSlotAppearance(slot, settings)
     local UI=Raider.UI.ComponentsAPI
-    local stockEmpty=not slot.hasMember and settings.raidGroupEmptySlotTexture=="game"
-    local style=slot.hasMember and settings.raidGroupMemberTexture=="game" and groupMemberArtwork or nil
+    local occupied = slot.hasMember and not slot.dragPlaceholder
+    local hovered = not slot.dragPlaceholder and slot.bootyRaidHovered
+    local stockEmpty=not occupied and settings.raidGroupEmptySlotTexture=="game"
+    local style=occupied and settings.raidGroupMemberTexture=="game" and groupMemberArtwork or nil
     if slot.bootyTransparentSurface~=stockEmpty then UI.SetSurfaceTransparent(slot,stockEmpty) end
     UI.SetAtlasSurface(slot,style)
     if stockEmpty or style then
@@ -187,9 +178,9 @@ local function ApplyGroupSlotAppearance(slot, settings)
     else
         slot.topEdge:Show();slot.bottomEdge:Show();Raider.UI.ComponentsAPI.SetInsetBorder(slot, true)
         UI.SetAlternatingRowColor(slot,settings.raidGroupBackgroundColor,slot.slotIndex,settings.raidGroupOddLightness)
-        if slot.bootyRaidHovered then UI.SetRowColor(slot,settings.raidGroupHoverColor,0.98) end
+        if hovered then UI.SetRowColor(slot,settings.raidGroupHoverColor,0.98) end
     end
-    SetGroupSlotHover(slot,settings,slot.bootyRaidHovered)
+    SetGroupSlotHover(slot,settings,hovered)
     UI.SetClassicRowShade(slot,math.mod(slot.slotIndex,2)==0,false)
 end
 
@@ -248,7 +239,7 @@ function Groups.CalculateGroupGeometry(width, height, columns, preferredTileWidt
     }
 end
 
-function Groups.CalculateGroupSlotColumns(slotWidth, reserveRoleIcon, reserveLootIcon, showLevel, showClass, offline, fitWidth, nativeClassWidth, nativeLayout)
+function Groups.CalculateGroupSlotColumns(slotWidth, reserveRoleIcon, reserveLootIcon, showLevel, showClass, offline, fitWidth, nativeClassWidth, nativeLayout, nativeLevelWidth)
     if fitWidth then
         local width = math.max(1, tonumber(slotWidth) or 1)
         local padding = math.min(3, (width - 1) / 10)
@@ -256,7 +247,7 @@ function Groups.CalculateGroupSlotColumns(slotWidth, reserveRoleIcon, reserveLoo
         local available = math.max(1, width - padding - right)
         local nameMinimum = math.min(16, available)
         -- The native Raid pane reserves its complete class caption before
-        -- giving the remaining width to the player name (stock minimum50px).
+        -- giving the remaining width to the player name.
         local classWidth = nativeClassWidth and showClass and math.max(0, math.min(nativeClassWidth, available - nameMinimum - 5)) or 0
         if classWidth > 0 then available = available - classWidth - 5 end
         local iconSize = nativeLayout and 14 or 10
@@ -267,7 +258,7 @@ function Groups.CalculateGroupSlotColumns(slotWidth, reserveRoleIcon, reserveLoo
         if loot then available = available - iconStep end
         local offlineWidth = offline and available >= nameMinimum + 46 and 42 or 0
         if offlineWidth > 0 then available = available - offlineWidth - 4 end
-        local desiredLevel = nativeLayout and 22 or 24
+        local desiredLevel = nativeLevelWidth or (nativeLayout and 22 or 24)
         local levelWidth = showLevel and available >= nameMinimum + desiredLevel + 5 and desiredLevel or 0
         if levelWidth > 0 then available = available - levelWidth - 5 end
         local preferredClass = math.max(36, math.min(64, math.floor(width * 0.25)))
@@ -314,170 +305,222 @@ local function SetGroupFont(fontString, size, settings)
     else SetFontSize(fontString,size) end
 end
 
-local function NativeClassWidth(page, label)
+local function MeasuredNativeTextWidth(page, label)
     local font, size, flags = label:GetFont()
-    if page.nativeClassFont ~= font or page.nativeClassSize ~= size or page.nativeClassFlags ~= flags then
-        page.nativeClassWidths = nil
-        page.nativeClassFont, page.nativeClassSize, page.nativeClassFlags = font, size, flags
+    if page.nativeTextFont ~= font or page.nativeTextSize ~= size or page.nativeTextFlags ~= flags then
+        page.nativeTextWidths = nil
+        page.nativeTextFont, page.nativeTextSize, page.nativeTextFlags = font, size, flags
     end
-    local widths = page.nativeClassWidths or {};page.nativeClassWidths = widths
+    local widths = page.nativeTextWidths or {};page.nativeTextWidths = widths
     local text = label:GetText() or ""
     if widths[text] then return widths[text] end
-    local measure = page.nativeClassMeasure
+    local measure = page.nativeTextMeasure
     if not measure then
         measure = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormalSmall")
-        measure:SetWidth(0);measure:Hide();page.nativeClassMeasure = measure
+        measure:SetWidth(0);measure:Hide();page.nativeTextMeasure = measure
     end
     measure:SetFont(font, size, flags);measure:SetText(text)
-    widths[text] = math.max(50, math.ceil(measure:GetStringWidth()) + 2)
+    widths[text] = math.ceil(measure:GetStringWidth()) + 2
     return widths[text]
+end
+
+local function StockSlotColumns(role, loot, showLevel, showClass)
+    -- Stock RaidGroupButton keeps the rank spacer even when there is no icon.
+    -- Its fixed anchors give the name, centered level and class their own space.
+    local nameRight = showLevel and 81 or showClass and 105 or 153
+    return { nameInset = 21, nameWidth = nameRight - 21, levelInset = 86,
+        levelWidth = showLevel and 22 or 0, classInset = 110, classWidth = showClass and 46 or 0,
+        offlineWidth = 0, showRoleIcon = role, showLootIcon = loot,
+        iconInset = 5, iconSize = 14, iconStep = 16 }
 end
 
 function Groups.UpdateDragGhost(page)
     local cursorX, cursorY = GetCursorPosition()
-    local uiScale = UIParent:GetEffectiveScale() or 1
-    cursorX = cursorX / uiScale; cursorY = cursorY / uiScale
     page.dragGhost:ClearAllPoints()
-    page.dragGhost:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", cursorX - (page.dragOffsetX or 0), cursorY - (page.dragOffsetY or 0))
+    page.dragGhost:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT",
+        (cursorX - page.dragOffsetX) / page.dragScale, (cursorY - page.dragOffsetY) / page.dragScale)
 end
 
-local function PositionGroupGhostText(source, target, slot, ghost)
+local function CopyGroupGhostRegion(slot, ghost, key)
+    local source, target = slot[key], ghost[key]
+    if not source:IsShown() then target:Hide(); return end
     local point, relative, relativePoint, x, y = source:GetPoint(1)
-    if not point then return end
     if relative == slot then relative = ghost
     elseif relative == slot.class then relative = ghost.class
     elseif relative == slot.offline then relative = ghost.offline end
-    target:ClearAllPoints(); target:SetPoint(point, relative, relativePoint, x, y); target:SetWidth(source:GetWidth())
+    target:ClearAllPoints(); target:SetPoint(point, relative, relativePoint, x, y)
+    target:SetWidth(source:GetWidth()); target:SetHeight(source:GetHeight())
+    if source.GetText then
+        target:SetText(source:GetText()); target:SetFont(source:GetFont()); target:SetTextColor(source:GetTextColor())
+    else
+        Raider.UI.ComponentsAPI.SetTextureSource(target, (source:GetTexture()))
+        if source.GetAlpha then target:SetAlpha(source:GetAlpha()) end
+    end
+    target:Show()
+end
+
+local function CanDragGroupSlot(slot)
+    if not slot:IsVisible() or not slot.raidIndex or not slot.displayedMember.name then return false end
+    local page = slot.groupPage
+    if page.canManageGroups then return page.canManageGroups() end
+    if page.isTestRaid() then return true end
+    local leader = type(IsRaidLeader) == "function" and IsRaidLeader()
+    local officer = type(IsRaidOfficer) == "function" and IsRaidOfficer()
+    return leader and leader ~= 0 or officer and officer ~= 0
+end
+
+local function ShowGroupDragPlaceholder(page, slot)
+    slot.dragPlaceholder = true
+    for _, key in ipairs(groupMemberRegions) do
+        page.dragMemberVisibility[key] = slot[key]:IsShown()
+        slot[key]:Hide()
+    end
+    slot.empty:Show()
+end
+
+function Groups.CancelDrag(page)
+    local source = page.dragSource
+    if not source then return end
+    page.dragSource = nil;page.dragMemberName = nil
+    page.dragGhost:SetScript("OnUpdate", nil);page.dragGhost:Hide()
+    if source.dragPlaceholder then
+        source.dragPlaceholder = nil
+        for _, key in ipairs(groupMemberRegions) do
+            if page.dragMemberVisibility[key] then source[key]:Show() end
+        end
+        source.empty:Hide()
+        ApplyGroupSlotAppearance(source, GroupSettings(page))
+    end
+end
+
+local function GroupSlotScale(slot)
+    return slot.GetEffectiveScale and slot:GetEffectiveScale() or UIParent:GetEffectiveScale() or 1
+end
+
+local function GroupSlotGrabOffset(slot, scale)
+    local x, y = GetCursorPosition()
+    local left, bottom = slot:GetLeft(), slot:GetBottom()
+    return left and x - left * scale or 0, bottom and y - bottom * scale or 0
 end
 
 local function OnGroupSlotMouseDown()
-    if arg1 ~= "LeftButton" or not this.raidIndex then return end
-    if type(IsRaidLeader) == "function" and type(IsRaidOfficer) == "function" and not IsRaidLeader() and not IsRaidOfficer() then return end
+    if arg1 ~= "LeftButton" or this.dragPlaceholder or not CanDragGroupSlot(this) then return end
+    -- OnDragStart arrives after the cursor has moved past the drag threshold.
+    this.dragGrabX, this.dragGrabY = GroupSlotGrabOffset(this, GroupSlotScale(this))
+    Raider.UI.ComponentsAPI.SetRowColor(this, GroupSettings(this.groupPage).raidGroupPressedColor, 0.98)
+end
+
+local function OnGroupSlotDragStart()
+    if not CanDragGroupSlot(this) then return end
     local page = this.groupPage
-    if page.canManageGroups and not page.canManageGroups() then return end
+    Groups.CancelDrag(page)
     local settings = GroupSettings(page)
-    local pressed = settings.raidGroupPressedColor; Raider.UI.ComponentsAPI.SetRowColor(this, pressed, 0.98)
-    Raider.dragRaidIndex = this.raidIndex; Raider.raidDropSlot = this; Raider.raidDragStarted = nil
-    local cursorX, cursorY = GetCursorPosition(); local uiScale = UIParent:GetEffectiveScale() or 1
-    cursorX = cursorX / uiScale; cursorY = cursorY / uiScale
-    page.dragOffsetX = cursorX - (this:GetLeft() or cursorX); page.dragOffsetY = cursorY - (this:GetBottom() or cursorY)
+    page.dragScale = GroupSlotScale(this)
+    page.dragOffsetX, page.dragOffsetY = this.dragGrabX, this.dragGrabY
+    if not page.dragOffsetX then page.dragOffsetX, page.dragOffsetY = GroupSlotGrabOffset(this, page.dragScale) end
+    this.dragGrabX, this.dragGrabY = nil, nil
     local ghost = page.dragGhost
+    ghost:SetScale(page.dragScale / (UIParent:GetEffectiveScale() or 1))
     ghost:SetWidth(this:GetWidth()); ghost:SetHeight(this:GetHeight())
-    local background = settings.raidGroupBackgroundColor; Raider.UI.ComponentsAPI.SetRowColor(ghost, background, 0.98)
-    ghost.name:SetText(this.name:GetText()); ghost.level:SetText(this.level:GetText()); ghost.class:SetText(this.class:GetText())
-    ghost.name:SetFont(this.name:GetFont()); ghost.level:SetFont(this.level:GetFont()); ghost.class:SetFont(this.class:GetFont()); ghost.offline:SetFont(this.offline:GetFont())
-    local r, g, b = this.name:GetTextColor(); ghost.name:SetTextColor(r, g, b)
-    r, g, b = this.level:GetTextColor(); ghost.level:SetTextColor(r, g, b)
-    r, g, b = this.class:GetTextColor(); ghost.class:SetTextColor(r, g, b)
-    local hasRole, hasLootMaster = this.crown:IsVisible(), this.lootMasterIcon:IsVisible()
-    if hasRole then Raider.UI.ComponentsAPI.SetTextureSource(ghost.crown, (this.crown:GetTexture())); ghost.crown:Show() else ghost.crown:Hide() end
-    ghost.crown:ClearAllPoints(); ghost.crown:SetPoint("LEFT", ghost, "LEFT", 5, 0)
-    ghost.lootMasterIcon:ClearAllPoints(); ghost.lootMasterIcon:SetPoint("LEFT", ghost, "LEFT", hasRole and 23 or 5, 0)
-    if hasLootMaster then ghost.lootMasterIcon:Show() else ghost.lootMasterIcon:Hide() end
-    ghost.name:ClearAllPoints(); ghost.name:SetPoint("LEFT", ghost, "LEFT", 5 + (hasRole and 18 or 0) + (hasLootMaster and 18 or 0), 0); ghost.name:SetWidth(this.name:GetWidth())
-    ghost.level:SetWidth(this.level:GetWidth()); ghost.level:ClearAllPoints(); ghost.level:SetPoint("RIGHT", ghost, "RIGHT", -6, 0)
-    ghost.level:SetJustifyH("RIGHT")
-    ghost.class:ClearAllPoints(); ghost.class:SetPoint("RIGHT", ghost, "RIGHT", -6 - (this.offline:IsVisible() and this.offline:GetWidth() + 4 or 0), 0); ghost.class:SetWidth(this.class:GetWidth())
-    if this.class:IsVisible() then ghost.level:SetPoint("RIGHT", ghost.class, "LEFT", -5, 0) end
-    if this.level:IsVisible() then ghost.level:Show() else ghost.level:Hide() end
-    if this.class:IsVisible() then ghost.class:Show() else ghost.class:Hide() end
-    if this.offline:IsVisible() then ghost.offline:Show() else ghost.offline:Hide() end
-    PositionGroupGhostText(this.name, ghost.name, this, ghost)
-    if page.nativeRaidLayout then
-        PositionGroupGhostText(this.crown, ghost.crown, this, ghost);ghost.crown:SetHeight(this.crown:GetHeight())
-        PositionGroupGhostText(this.lootMasterIcon, ghost.lootMasterIcon, this, ghost);ghost.lootMasterIcon:SetHeight(this.lootMasterIcon:GetHeight())
-    end
-    if this.class:IsVisible() then PositionGroupGhostText(this.class, ghost.class, this, ghost) end
-    if this.level:IsVisible() then PositionGroupGhostText(this.level, ghost.level, this, ghost) end
-    if this.offline:IsVisible() then PositionGroupGhostText(this.offline, ghost.offline, this, ghost) end
+    ghost.slotIndex = this.slotIndex
+    ApplyGroupSlotAppearance(ghost, settings)
+    ghost.level:SetJustifyH(this.stockSlotColumns and "CENTER" or "RIGHT")
+    for _, key in ipairs(groupMemberRegions) do CopyGroupGhostRegion(this, ghost, key) end
+    page.dragSource = this;page.dragMemberName = this.displayedMember.name
+    ShowGroupDragPlaceholder(page, this)
+    ApplyGroupSlotAppearance(this, settings)
     ghost:SetScript("OnUpdate", page.updateDragGhost); ghost:Show(); page.updateDragGhost()
+    if not page.isTestRaid() and type(SetRaidRosterSelection) == "function" then SetRaidRosterSelection(this.raidIndex) end
 end
 
 local function OnGroupSlotMouseUp()
-    local page = this.groupPage
-    local hover = GroupSettings(page).raidGroupHoverColor; Raider.UI.ComponentsAPI.SetRowColor(this, hover, 0.98)
-    if arg1 == "LeftButton" and Raider.dragRaidIndex and not Raider.raidDragStarted then
-        Raider.dragRaidIndex = nil; Raider.raidDropSlot = nil; page.dragGhost:SetScript("OnUpdate", nil); page.dragGhost:Hide()
-    end
+    this.dragGrabX, this.dragGrabY = nil, nil
+    ApplyGroupSlotAppearance(this, GroupSettings(this.groupPage))
 end
 
 local function OnGroupSlotClick()
-    if arg1 == "RightButton" and this.hasMember then
+    if arg1 == "RightButton" and this.hasMember and not this.dragPlaceholder then
         if this.groupPage.showMemberMenu then this.groupPage.showMemberMenu(this)
         elseif Raider.ShowRaidMemberMenu then Raider.ShowRaidMemberMenu(this) end
     end
 end
 
-local function OnGroupSlotDragStart()
-    if not Raider.dragRaidIndex then return end
-    if this.groupPage.canManageGroups and not this.groupPage.canManageGroups() then
-        Raider.dragRaidIndex = nil; Raider.raidDropSlot = nil
-        this.groupPage.dragGhost:SetScript("OnUpdate", nil); this.groupPage.dragGhost:Hide()
-        return
+local function GroupFrameAtCursor(frame, x, y)
+    local left, right, bottom, top = frame:GetLeft(), frame:GetRight(), frame:GetBottom(), frame:GetTop()
+    if not left or not right or not bottom or not top then return false end
+    local scale = frame:GetEffectiveScale() or 1
+    return x >= left * scale and x < right * scale and y >= bottom * scale and y < top * scale
+end
+
+local function GroupDropTarget(page)
+    -- The mouse can remain captured by the source until OnDragStop. Resolve
+    -- its actual position over the clipped viewport instead of using hover.
+    local x, y = GetCursorPosition()
+    if not page.groupFrame:IsVisible() or not GroupFrameAtCursor(page.groupFrame, x, y) then return nil end
+    for group, panel in ipairs(page.groupPanels) do
+        if panel:IsVisible() and GroupFrameAtCursor(panel, x, y) then
+            local empty
+            for _, slot in ipairs(page.groupSlots[group]) do
+                if GroupFrameAtCursor(slot, x, y) then return slot:IsVisible() and slot or nil end
+                if not empty and slot:IsVisible() and not slot.hasMember then empty = slot end
+            end
+            return empty
+        end
     end
-    Raider.raidDragStarted = true
-    this.groupPage.groupMovePending = true
-    if not this.groupPage.isTestRaid() and type(SetRaidRosterSelection) == "function" then SetRaidRosterSelection(this.raidIndex) end
 end
 
 local function OnGroupSlotDragStop()
-    if not Raider.dragRaidIndex then return end
     local page = this.groupPage
-    local target = Raider.raidDropSlot
-    page.groupMovePending = true
-    Raider.dragRaidIndex = nil; Raider.raidDropSlot = nil; Raider.raidDragStarted = nil
-    page.dragGhost:SetScript("OnUpdate", nil); page.dragGhost:Hide()
-    local settings = GroupSettings(page)
-    Raider.UI.ComponentsAPI.SetAlternatingRowColor(this, settings.raidGroupBackgroundColor, this.slotIndex, settings.raidGroupOddLightness)
-    if not target and type(MouseIsOver) == "function" then
-        for group = 1, 8 do
-            if MouseIsOver(page.groupPanels[group]) then
-                for index = 1, 5 do
-                    local candidate = page.groupSlots[group][index]
-                    if not candidate.hasMember then target = candidate; break end
-                end
-                break
-            end
-        end
+    if page.dragSource ~= this then return end
+    local sourceName = page.dragMemberName
+    Groups.CancelDrag(page)
+    if this.displayedMember.name ~= sourceName or not CanDragGroupSlot(this) then return end
+    local target = GroupDropTarget(page)
+    if not target or target == this then return end
+    local targetName = target.displayedMember.name
+    local movedToOtherGroup = target.targetGroup ~= this.targetGroup
+    if movedToOtherGroup then page.groupMovePending = true end
+    if not page.moveMemberToSlot(this.displayedMember, target.displayedMember, target.targetGroup) then
+        if movedToOtherGroup then page.groupMovePending = nil end
+        return
     end
-    if not target then page.refreshGroupView(); return end
-    local sourceName = this.displayedMember and this.displayedMember.name
-    local targetName = target.displayedMember and target.displayedMember.name
-    if not page.moveMemberToSlot(this.displayedMember, target.displayedMember, target.targetGroup) then page.refreshGroupView(); return end
-    if sourceName then
-        page.groupDisplaySlots[sourceName] = { group = target.targetGroup, slot = target.slotIndex }
-        if targetName then
-            page.groupDisplaySlots[targetName] = { group = this.targetGroup, slot = this.slotIndex }
-            page.groupVacantSlots[this.targetGroup][this.slotIndex] = nil
-        else
-            page.groupVacantSlots[this.targetGroup][this.slotIndex] = true
-        end
-        page.groupVacantSlots[target.targetGroup][target.slotIndex] = nil
+    page.groupDisplaySlots[sourceName] = { group = target.targetGroup, slot = target.slotIndex }
+    if targetName then
+        page.groupDisplaySlots[targetName] = { group = this.targetGroup, slot = this.slotIndex }
+        page.groupVacantSlots[this.targetGroup][this.slotIndex] = nil
+    else
+        page.groupVacantSlots[this.targetGroup][this.slotIndex] = true
     end
+    page.groupVacantSlots[target.targetGroup][target.slotIndex] = nil
     page.refreshGroupView()
 end
 
 local function OnGroupSlotEnter()
+    if this.dragPlaceholder then return end
     if Raider.UI.ComponentsAPI.IsClassicSkin() then Raider.UI.ComponentsAPI.SetClassicRowShade(this, math.mod(this.slotIndex or 1, 2) == 0, true) end
     local settings = GroupSettings(this.groupPage)
     this.bootyRaidHovered = true
     SetGroupSlotHover(this, settings, true)
     local color = settings.raidGroupHoverColor; Raider.UI.ComponentsAPI.SetRowColor(this, color, this.bootyTransparentSurface and 0 or 0.98)
-    if Raider.dragRaidIndex then Raider.raidDropSlot = this end
 end
 
 local function OnGroupSlotLeave()
     this.bootyRaidHovered = nil
+    if this.dragPlaceholder then return end
     SetGroupSlotHover(this, GroupSettings(this.groupPage), false)
     if Raider.UI.ComponentsAPI.IsClassicSkin() then Raider.UI.ComponentsAPI.SetClassicRowShade(this, math.mod(this.slotIndex or 1, 2) == 0, false) end
     local settings = GroupSettings(this.groupPage)
     if this.bootyTransparentSurface then Raider.UI.ComponentsAPI.SetRowColor(this, settings.raidGroupBackgroundColor, 0)
     else Raider.UI.ComponentsAPI.SetAlternatingRowColor(this, settings.raidGroupBackgroundColor, this.slotIndex, settings.raidGroupOddLightness) end
-    if Raider.raidDropSlot == this then Raider.raidDropSlot = nil end
+end
+
+local function OnGroupSlotHide()
+    this.dragGrabX, this.dragGrabY = nil, nil
+    Roster.OnRaidMemberHide()
 end
 
 function Groups.AttachGroupSlotHandlers(slot, page)
-    slot:SetScript("OnHide",Roster.OnRaidMemberHide)
+    slot:SetScript("OnHide",OnGroupSlotHide)
     slot.groupPage = page
     slot:SetScript("OnMouseDown", OnGroupSlotMouseDown); slot:SetScript("OnMouseUp", OnGroupSlotMouseUp)
     slot:SetScript("OnClick", OnGroupSlotClick); slot:SetScript("OnDragStart", OnGroupSlotDragStart); slot:SetScript("OnDragStop", OnGroupSlotDragStop)
@@ -494,9 +537,30 @@ local function GroupGeometry(page, width, height)
         return Groups.CalculateGroupGeometry(width, height, width < 260 and 1 or 2, width, 20, true, true, 22, 6, db.raidGroupShowBorder)
     end
     local hidden = db.raidGroupHideEmptyGroups
-    return Groups.CalculateGroupGeometry(width, height, db.raidGroupColumns, db.raidGroupTileWidth, db.raidGroupTileHeight, db.raidGroupShowHeader, db.raidGroupAutoTileWidth, db.raidGroupHeaderHeight, db.raidGroupMargin, db.raidGroupShowBorder, true,
+    local geometry = Groups.CalculateGroupGeometry(width, height, db.raidGroupColumns, db.raidGroupTileWidth, db.raidGroupTileHeight, db.raidGroupShowHeader, db.raidGroupAutoTileWidth, db.raidGroupHeaderHeight, db.raidGroupMargin, db.raidGroupShowBorder, true,
         hidden and page.visibleGroupCount or 8, hidden and db.raidGroupAutoAdjustVertically, hidden and db.raidGroupAutoAdjustHorizontally, false,
         db.raidGroupGroupPadding, db.raidGroupTileSpacing, db.raidGroupColumnSpacing)
+    if page.bootyCompactGroupWidth or geometry.columns ~= 2 or geometry.visibleCount ~= 8
+        or geometry.headerHeight == 0 or geometry.contentHeight <= height then return geometry end
+    for key, value in pairs(stockVerticalFields) do
+        if db[key] ~= value then return geometry end
+    end
+    local minimumScale = math.max((db.raidGroupTileTextSize + 1) / geometry.tileHeight,
+        (db.raidGroupHeaderTextSize + 1) / geometry.headerHeight)
+    local contentHeight = math.max(math.floor(height), math.ceil(geometry.contentHeight * minimumScale))
+    if contentHeight >= geometry.contentHeight then return geometry end
+    -- Preserve the proportions of the stock five-slot backdrop and its hit areas.
+    local scale = contentHeight / geometry.contentHeight
+    geometry.groupHeight = geometry.groupHeight * scale
+    geometry.margin = geometry.margin * scale
+    geometry.headerHeight = geometry.headerHeight * scale
+    geometry.tileHeight = geometry.tileHeight * scale
+    geometry.tileSpacing = geometry.tileSpacing * scale
+    geometry.tileTopInset = geometry.tileInset * scale
+    geometry.contentHeight = contentHeight
+    geometry.canvasHeight = math.max(height, contentHeight)
+    geometry.maximumScroll = math.max(0, contentHeight - height)
+    return geometry
 end
 
 function Groups.MeasureGroupHeight(width, page)
@@ -505,6 +569,7 @@ function Groups.MeasureGroupHeight(width, page)
 end
 
 function Groups.ResolveGroupViewport(page)
+    local UI = Raider.UI.ComponentsAPI
     local width, height
     if page.bootyGroupLayout then
         local pageWidth, pageHeight = Roster.GetPageSpan(page)
@@ -514,8 +579,8 @@ function Groups.ResolveGroupViewport(page)
     width, height = math.max(1, width), math.max(1, height)
     page.bootyGroupHeight = height
     local overflow, maximum, measuredHeight
-    width, measuredHeight, overflow, maximum = Raider.UI.ComponentsAPI.ResolveScrollLayout(width, height, 20, Groups.MeasureGroupHeight, page)
-    page.bootyGroupScrollGutter = overflow and 20 or 0
+    width, measuredHeight, overflow, maximum = UI.ResolveScrollLayout(width, height, UI.ScrollGutter, Groups.MeasureGroupHeight, page)
+    page.bootyGroupScrollGutter = overflow and UI.ScrollGutter or 0
     if page.bootyGroupLayout then
         page.groupFrame:ClearAllPoints()
         page.groupFrame:SetPoint("TOPLEFT", page, "TOPLEFT", page.bootyGroupLeft, page.bootyGroupTop)
@@ -526,6 +591,12 @@ function Groups.ResolveGroupViewport(page)
         -- native anchored descendants retain bounds from the preceding layout.
         page.groupFrame:SetWidth(width); page.groupFrame:SetHeight(height)
     end
+    if page.groupScrollBar then
+        local gap = UI.ScrollGutter - UI.ScrollBarWidth
+        page.groupScrollBar:ClearAllPoints()
+        UI.SetScrollBarPoint(page.groupScrollBar, "TOPLEFT", page.groupFrame, "TOPRIGHT", gap, -12)
+        UI.SetScrollBarPoint(page.groupScrollBar, "BOTTOMLEFT", page.groupFrame, "BOTTOMRIGHT", gap, 12)
+    end
     return width, height, maximum
 end
 
@@ -535,7 +606,9 @@ function Groups.RefreshGroupView(page)
     renderer.ensureDatabase()
     if page.getGroupSettings then page.groupSettings = page.getGroupSettings() end
     local settings = GroupSettings(page)
-    Groups.ApplyGroupViewBackground(page.groupCanvas, settings, page.getGroupSettings ~= nil)
+    if page.showGroupCanvasBackground then
+        Groups.ApplyGroupViewBackground(page.groupCanvas, settings, page.getGroupSettings ~= nil)
+    end
     local roster = page.groupRoster or {}; page.groupRoster = roster
     local memberCount = math.floor(math.max(0, math.min(40, tonumber(renderer.getRaidMemberCount()) or 0)))
     local index
@@ -565,11 +638,13 @@ function Groups.RefreshGroupView(page)
     local layoutWidth, xOffset, columnWidth = geometry.layoutWidth, geometry.xOffset, geometry.columnWidth
     local headerHeight, groupHeight = geometry.headerHeight, geometry.groupHeight
     local groupInset = geometry.tileInset
+    local groupTopInset = geometry.tileTopInset or groupInset
     local contentHeight = geometry.contentHeight
     local yOffset = 0
     page.groupCanvas:SetWidth(width); page.groupCanvas:SetHeight(geometry.canvasHeight)
     if compact and page.groupFrame.UpdateScrollChildRect then page.groupFrame:UpdateScrollChildRect() end
     Raider.UI.ComponentsAPI.ApplyScrollRange(page.groupFrame, page.groupScrollBar, maximum)
+    local matches = page.groupFilterMatches
     local groupIndex, slotIndex
     local visibleIndex = 0
     for groupIndex = 1, 8 do
@@ -608,18 +683,20 @@ function Groups.RefreshGroupView(page)
         for slotIndex = 1, 5 do
             local slot = page.groupSlots[groupIndex][slotIndex]
             SetGroupFont(slot.name, tileTextSize, settings); SetGroupFont(slot.level, tileTextSize, settings); SetGroupFont(slot.class, tileTextSize, settings); SetGroupFont(slot.empty, tileTextSize, settings); SetGroupFont(slot.offline, tileTextSize, settings)
-            local slotTop = math.floor(top + headerHeight + groupInset + (slotIndex - 1) * (slotHeight + geometry.tileSpacing) + 0.5)
-            local slotBottom = math.floor(top + headerHeight + groupInset + slotIndex * slotHeight + (slotIndex - 1) * geometry.tileSpacing + 0.5)
+            local slotTop = math.floor(top + headerHeight + groupTopInset + (slotIndex - 1) * (slotHeight + geometry.tileSpacing) + 0.5)
+            local slotBottom = math.floor(top + headerHeight + groupTopInset + slotIndex * slotHeight + (slotIndex - 1) * geometry.tileSpacing + 0.5)
             local slotWidth = math.max(1, panelWidth - groupInset * 2)
             slot:ClearAllPoints(); slot:SetPoint("TOPLEFT", page.groupCanvas, "TOPLEFT", x + groupInset, -slotTop); slot:SetWidth(slotWidth); slot:SetHeight(math.max(1, slotBottom - slotTop))
             slot.bootyGroupWidth = slotWidth
-            if visible then slot:Show() else slot:Hide() end
-            if page.getGroupSettings then
+            if not visible then slot:Hide()
+            elseif not matches then slot:Show() end
+            if page.nativeRaidLayout or page.getGroupSettings then
                 slot.empty.bootyFitFontSize = tileTextSize; Raider.UI.ComponentsAPI.FitButtonLabel(slot.empty, math.max(1, panelWidth - groupInset * 2 - 4)); slot.empty:SetJustifyH("CENTER")
             end
             slot.empty:SetTextColor(textColor[1] * 0.55, textColor[2] * 0.55, textColor[3] * 0.55); slot.offline:SetTextColor(textColor[1] * 0.55, textColor[2] * 0.55, textColor[3] * 0.55)
             if settings.raidGroupFontStyle == "game" and GameFontDarkGraySmall and GameFontDarkGraySmall.GetTextColor then slot.empty:SetTextColor(GameFontDarkGraySmall:GetTextColor()) end
-            slot.raidIndex = nil; slot.hasMember = nil; slot.displayedMember.name = nil; slot.displayedMember.raidRank = nil
+            slot.raidIndex = nil; slot.hasMember = nil; slot.dragPlaceholder = nil
+            slot.displayedMember.name = nil; slot.displayedMember.raidRank = nil
             slot.name:Hide(); slot.level:Hide(); slot.class:Hide(); slot.crown:Hide(); slot.lootMasterIcon:Hide(); slot.offline:Hide(); slot.empty:Show()
         end
     end
@@ -665,9 +742,14 @@ function Groups.RefreshGroupView(page)
                 end
             end
         end
-        if slot and name then
+        if slot and name and matches and not matches[string.lower(name)] then
+            -- A filter hides the tile without freeing its occupied raid slot.
+            slot.hasMember = true
+            slot:Hide()
+        elseif slot and name then
             local memberIndex = raidIndex
             if renderer.getRaidMemberIndex then memberIndex = renderer.getRaidMemberIndex(raidIndex) end
+            if matches then slot:Show() end
             slot.raidIndex = memberIndex
             slot.hasMember = true; slot.displayedMember.name = name or "Unknown"; slot.displayedMember.raidRank = raidRank or 0
             slot.displayedMember.raidIndex = memberIndex; slot.displayedMember.subgroup = subgroup
@@ -677,9 +759,21 @@ function Groups.RefreshGroupView(page)
             local showLevel = not legacyCompact and online and settings.raidGroupShowLevel
             local showClass = not legacyCompact and settings.raidGroupShowClass
             local slotWidth = slot.bootyGroupWidth
-            local showOffline = not online and (not page.getGroupSettings or not settings.raidGroupShowClass)
-            local nativeClassWidth = page.nativeRaidLayout and showClass and NativeClassWidth(page, slot.class) or nil
-            local columns = Groups.CalculateGroupSlotColumns(slotWidth, showRoleIcon, showLootMasterIcon, showLevel, showClass, showOffline, true, nativeClassWidth, page.nativeRaidLayout)
+            local showOffline = not online and (not settings.raidGroupShowClass or not (page.nativeRaidLayout or page.getGroupSettings))
+            local classTextWidth = page.nativeRaidLayout and showClass and MeasuredNativeTextWidth(page, slot.class) or nil
+            local stockColumns = page.nativeRaidLayout and not compact and slotWidth == 156 and not showOffline
+                and not (showRoleIcon and showLootMasterIcon) and (not classTextWidth or classTextWidth <= 46)
+            local columns
+            if stockColumns then
+                columns = StockSlotColumns(showRoleIcon, showLootMasterIcon, showLevel, showClass)
+            else
+                -- On the integrated Raid tab, size these columns to their
+                -- captions so short classes and levels leave room for names.
+                local nativeClassWidth = classTextWidth and (compact and classTextWidth or math.max(50, classTextWidth))
+                local nativeLevelWidth = page.nativeRaidLayout and compact and showLevel and MeasuredNativeTextWidth(page, slot.level) or nil
+                columns = Groups.CalculateGroupSlotColumns(slotWidth, showRoleIcon, showLootMasterIcon, showLevel, showClass,
+                    showOffline, true, nativeClassWidth, page.nativeRaidLayout, nativeLevelWidth)
+            end
             showRoleIcon, showLootMasterIcon = columns.showRoleIcon, columns.showLootIcon
             showLevel, showClass = columns.levelWidth > 0, columns.classWidth > 0
             if showRoleIcon and (tonumber(raidRank) or 0) == 2 then
@@ -696,14 +790,23 @@ function Groups.RefreshGroupView(page)
             if showLootMasterIcon then slot.lootMasterIcon:Show() else slot.lootMasterIcon:Hide() end
             local nameInset, nameWidth = columns.nameInset, columns.nameWidth
             local classWidth, levelWidth, offlineWidth = columns.classWidth, columns.levelWidth, columns.offlineWidth
-            slot.name:ClearAllPoints(); slot.name:SetPoint("LEFT", slot, "LEFT", nameInset, 0); slot.name:SetWidth(nameWidth); slot.name:Show(); slot.empty:Hide()
+            local textY = stockColumns and 1 or 0
+            slot.name:ClearAllPoints(); slot.name:SetPoint("LEFT", slot, "LEFT", nameInset, textY); slot.name:SetWidth(nameWidth); slot.name:Show(); slot.empty:Hide()
             local rightInset = columns.rightInset or 6
             slot.offline:ClearAllPoints(); slot.offline:SetPoint("RIGHT", slot, "RIGHT", -rightInset, 0); slot.offline:SetWidth(offlineWidth); slot.offline:SetJustifyH("RIGHT")
             slot.class:ClearAllPoints(); slot.class:SetWidth(classWidth); slot.class:SetJustifyH("LEFT")
-            if showClass then slot.class:SetPoint("RIGHT", slot, "RIGHT", -rightInset - offlineWidth - (offlineWidth > 0 and 4 or 0), 0) end
+            if showClass then
+                if stockColumns then slot.class:SetPoint("LEFT", slot, "LEFT", columns.classInset, textY)
+                else slot.class:SetPoint("RIGHT", slot, "RIGHT", -rightInset - offlineWidth - (offlineWidth > 0 and 4 or 0), 0) end
+            end
             slot.level:ClearAllPoints(); slot.level:SetWidth(levelWidth)
+            if slot.stockSlotColumns ~= stockColumns then
+                slot.level:SetJustifyH(stockColumns and "CENTER" or "RIGHT")
+                slot.stockSlotColumns = stockColumns
+            end
             if showLevel then
-                if showClass then slot.level:SetPoint("RIGHT", slot.class, "LEFT", -5, 0)
+                if stockColumns then slot.level:SetPoint("LEFT", slot, "LEFT", columns.levelInset, textY)
+                elseif showClass then slot.level:SetPoint("RIGHT", slot.class, "LEFT", -5, 0)
                 elseif offlineWidth > 0 then slot.level:SetPoint("RIGHT", slot.offline, "LEFT", -5, 0)
                 else slot.level:SetPoint("RIGHT", slot, "RIGHT", -rightInset, 0) end
             end
@@ -717,35 +820,59 @@ function Groups.RefreshGroupView(page)
             slot.crown:SetAlpha(online and 1 or 0.55); slot.lootMasterIcon:SetAlpha(online and 1 or 0.55)
             local classKey = string.upper(classFile or class or "")
             local color = (RAID_CLASS_COLORS and RAID_CLASS_COLORS[classKey]) or Raider.UI.ComponentsAPI.Theme.classColors[classKey]
-            if online and settings.raidGroupClassColors and color then slot.name:SetTextColor(color.r, color.g, color.b); slot.class:SetTextColor(color.r, color.g, color.b) end
+            if online and settings.raidGroupClassColors and color then
+                slot.name:SetTextColor(color.r, color.g, color.b); slot.class:SetTextColor(color.r, color.g, color.b)
+                if stockColumns then slot.level:SetTextColor(color.r, color.g, color.b) end
+            end
         end
     end
-    for groupIndex=1,8 do
-        for slotIndex=1,5 do ApplyGroupSlotAppearance(page.groupSlots[groupIndex][slotIndex],settings) end
+    local dragSource = page.dragSource
+    if dragSource and (not dragSource:IsVisible() or dragSource.displayedMember.name ~= page.dragMemberName) then
+        Groups.CancelDrag(page)
+        dragSource = nil
     end
+    for groupIndex=1,8 do
+        local showEmpty = matches and page.groupPanels[groupIndex]:IsShown()
+        for slotIndex=1,5 do
+            local slot = page.groupSlots[groupIndex][slotIndex]
+            if showEmpty and not slot.hasMember then slot:Show() end
+            if slot == dragSource then ShowGroupDragPlaceholder(page, slot) end
+            ApplyGroupSlotAppearance(slot,settings)
+        end
+    end
+end
+
+local function CreateGroupSlotSurface(slot)
+    local UI = Raider.UI.ComponentsAPI
+    UI.ApplyInsetSurface(slot, "slot")
+    slot.topEdge = UI.CreateTexture(slot, nil, "BORDER")
+    slot.topEdge:SetPoint("TOPLEFT", slot, "TOPLEFT", 3, -2); slot.topEdge:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -3, -2)
+    slot.topEdge:SetHeight(1); UI.SetTextureFill(slot.topEdge, 0.42, 0.42, 0.42, 0.8)
+    slot.bottomEdge = UI.CreateTexture(slot, nil, "BORDER")
+    slot.bottomEdge:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 3, 2); slot.bottomEdge:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -3, 2)
+    slot.bottomEdge:SetHeight(1); UI.SetTextureFill(slot.bottomEdge, 0, 0, 0, 1)
 end
 
 function Groups.CreateDragGhost(page)
     local ghost = Raider.UI.ComponentsAPI.CreateContainer(nil, UIParent)
-    ghost:SetWidth(300); ghost:SetHeight(20); ghost:EnableMouse(false)
-    Raider.UI.ComponentsAPI.ApplyInsetSurface(ghost, "dragPreview")
-    ghost.topEdge = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "BORDER")
-    ghost.topEdge:SetPoint("TOPLEFT", ghost, "TOPLEFT", 3, -2); ghost.topEdge:SetPoint("TOPRIGHT", ghost, "TOPRIGHT", -3, -2); ghost.topEdge:SetHeight(1); Raider.UI.ComponentsAPI.SetTextureFill(ghost.topEdge, 0.42, 0.42, 0.42, 0.8)
-    ghost.bottomEdge = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "BORDER")
-    ghost.bottomEdge:SetPoint("BOTTOMLEFT", ghost, "BOTTOMLEFT", 3, 2); ghost.bottomEdge:SetPoint("BOTTOMRIGHT", ghost, "BOTTOMRIGHT", -3, 2); ghost.bottomEdge:SetHeight(1); Raider.UI.ComponentsAPI.SetTextureFill(ghost.bottomEdge, 0, 0, 0, 1)
+    ghost:EnableMouse(false)
+    ghost.hasMember = true
+    CreateGroupSlotSurface(ghost)
     ghost.name = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
-    ghost.name:SetPoint("LEFT", ghost, "LEFT", 6, 0); ghost.name:SetJustifyH("LEFT")
+    ghost.name:SetJustifyH("LEFT")
     ghost.crown = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "OVERLAY")
-    ghost.crown:SetPoint("LEFT", ghost, "LEFT", 5, 0); ghost.crown:SetWidth(13); ghost.crown:SetHeight(13); ghost.crown:Hide()
     ghost.lootMasterIcon = Raider.UI.ComponentsAPI.CreateTexture(ghost, nil, "OVERLAY")
-    ghost.lootMasterIcon:SetPoint("LEFT", ghost, "LEFT", 5, 0); ghost.lootMasterIcon:SetWidth(13); ghost.lootMasterIcon:SetHeight(13); Raider.UI.ComponentsAPI.SetTextureSource(ghost.lootMasterIcon, "Interface\\GroupFrame\\UI-Group-MasterLooter"); ghost.lootMasterIcon:Hide()
     ghost.level = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
-    ghost.level:SetPoint("RIGHT", ghost, "RIGHT", -76, 0); ghost.level:SetJustifyH("RIGHT")
     ghost.class = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontHighlightSmall")
-    ghost.class:SetPoint("RIGHT", ghost, "RIGHT", -6, 0); ghost.class:SetWidth(64); ghost.class:SetJustifyH("RIGHT")
+    ghost.class:SetJustifyH("LEFT")
     ghost.offline = Raider.UI.ComponentsAPI.CreateLabel(ghost, nil, "OVERLAY", "GameFontDisableSmall")
-    ghost.offline:SetPoint("RIGHT", ghost, "RIGHT", -6, 0); ghost.offline:SetWidth(42); ghost.offline:SetJustifyH("RIGHT"); ghost.offline:SetText("Offline"); ghost.offline:Hide(); ghost:Hide()
+    ghost.offline:SetJustifyH("RIGHT")
+    if (page.nativeRaidLayout or page.getGroupSettings) and ghost.name.SetWordWrap then
+        ghost.name:SetWordWrap(false); ghost.class:SetWordWrap(false); ghost.level:SetWordWrap(false); ghost.offline:SetWordWrap(false)
+    end
+    ghost:Hide()
     page.dragGhost = ghost
+    page.dragMemberVisibility = {}
     page.updateDragGhost = function() Groups.UpdateDragGhost(page) end
     local stack = Raider.UI.ComponentsAPI.WindowStack
     if stack then
@@ -778,9 +905,7 @@ function Groups.CreateGroupGrid(page)
         for slotIndex = 1, 5 do
             local slot = Raider.UI.ComponentsAPI.CreateControl(nil, page.groupCanvas)
             slot:SetHeight(18)
-            Raider.UI.ComponentsAPI.ApplyInsetSurface(slot, "slot")
-            slot.topEdge = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "BORDER"); slot.topEdge:SetPoint("TOPLEFT", slot, "TOPLEFT", 3, -2); slot.topEdge:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -3, -2); slot.topEdge:SetHeight(1); Raider.UI.ComponentsAPI.SetTextureFill(slot.topEdge, 0.42, 0.42, 0.42, 0.8)
-            slot.bottomEdge = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "BORDER"); slot.bottomEdge:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 3, 2); slot.bottomEdge:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -3, 2); slot.bottomEdge:SetHeight(1); Raider.UI.ComponentsAPI.SetTextureFill(slot.bottomEdge, 0, 0, 0, 1)
+            CreateGroupSlotSurface(slot)
             slot.name = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.name:SetPoint("LEFT", slot, "LEFT", 6, 0); slot.name:SetJustifyH("LEFT")
             slot.crown = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "OVERLAY"); slot.crown:SetPoint("LEFT", slot, "LEFT", 5, 0); slot.crown:SetWidth(13); slot.crown:SetHeight(13); slot.crown:Hide()
             slot.lootMasterIcon = Raider.UI.ComponentsAPI.CreateTexture(slot, nil, "OVERLAY"); slot.lootMasterIcon:SetPoint("RIGHT", slot, "RIGHT", -4, 0); slot.lootMasterIcon:SetWidth(13); slot.lootMasterIcon:SetHeight(13); Raider.UI.ComponentsAPI.SetTextureSource(slot.lootMasterIcon, "Interface\\GroupFrame\\UI-Group-MasterLooter"); slot.lootMasterIcon:Hide()
@@ -788,6 +913,9 @@ function Groups.CreateGroupGrid(page)
             slot.class = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontHighlightSmall"); slot.class:SetPoint("RIGHT", slot, "RIGHT", -6, 0); slot.class:SetWidth(64); slot.class:SetJustifyH("RIGHT")
             slot.empty = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontDisableSmall"); slot.empty:SetPoint("CENTER", slot, "CENTER", 0, 0); slot.empty:SetText("Empty")
             slot.offline = Raider.UI.ComponentsAPI.CreateLabel(slot, nil, "OVERLAY", "GameFontDisableSmall"); slot.offline:SetPoint("RIGHT", slot, "RIGHT", -6, 0); slot.offline:SetWidth(42); slot.offline:SetJustifyH("RIGHT"); slot.offline:SetText("Offline"); slot.offline:Hide()
+            if (page.nativeRaidLayout or page.getGroupSettings) and slot.name.SetWordWrap then
+                slot.name:SetWordWrap(false); slot.class:SetWordWrap(false); slot.level:SetWordWrap(false); slot.offline:SetWordWrap(false); slot.empty:SetWordWrap(false)
+            end
             slot.targetGroup = groupIndex; slot.slotIndex = slotIndex; slot.displayedMember = {}; slot:RegisterForClicks("LeftButtonUp", "RightButtonUp"); slot:RegisterForDrag("LeftButton")
             Groups.AttachGroupSlotHandlers(slot, page)
             page.groupSlots[groupIndex][slotIndex] = slot

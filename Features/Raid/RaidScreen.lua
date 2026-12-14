@@ -7,6 +7,27 @@ local UI = Raider.UI.ComponentsAPI
 local Raid = Raider.Modules.RaidManagement
 local Runtime = Raider.Runtime
 local Screen = Raider.Modules.Raid
+local activeRaidArtwork = {["Blackwing Lair"] = "dragon", ["Molten Core"] = "ragnaros"}
+
+function Screen.CreateArtwork(page)
+    if not UI.CreateBoundArtwork then return end
+    local bounds = UI.CreateContainer(nil, page)
+    local setArtwork = UI.CreateBoundArtwork(page, bounds)
+    local topOwner, topInset = page, 0
+    bounds:SetAllPoints(page)
+    return function(selected, owner, inset)
+        if not page:IsVisible() then return end
+        selected = selected or Raider.Database.GetSetting("raidMainBackground")
+        owner, inset = owner or page, inset or 0
+        if owner ~= topOwner or inset ~= topInset then
+            bounds:ClearAllPoints()
+            bounds:SetPoint("TOPLEFT", owner, owner == page and "TOPLEFT" or "BOTTOMLEFT", 0, -inset)
+            bounds:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
+            topOwner, topInset = owner, inset
+        end
+        setArtwork(Raider.Artwork.Main(selected))
+    end
+end
 
 function Screen.Create(parent, host)
     Runtime.Initialize(host)
@@ -14,6 +35,7 @@ function Screen.Create(parent, host)
     page.bootyStandalone = host and host.standalone or false
     page:SetAllPoints(parent);page.bootyWidthOwner=parent;page.bootyHeightOwner=parent
     page.bootyWidthInset=0;page.bootyHeightInset=0;page:Hide()
+    local updateArtwork = Screen.CreateArtwork(page)
     local function SizePage()
         local width,height=UI.GetFrameSpan(parent)
         page:SetWidth(math.max(1,width));page:SetHeight(math.max(1,height))
@@ -92,6 +114,7 @@ function Screen.Create(parent, host)
         selectedClasses=selectedClasses,selectedRanks=selectedRanks,countRefresh=function() Raider.Diagnostics.Count("uiRefreshes") end,
         isLootMasterMode=function() return false end,isLootMasterMinimized=function() return false end,
         isTestRaid=Runtime.IsTestRaid,isInRaid=Runtime.IsInRaid,isHistoricalLoaded=function() return Runtime.historicalLoaded end,
+        canRecordRaid=Runtime.CanRecordRaid,
         isScanReady=function() return Raider.raidScanReady end,setScanReady=function(value) Raider.raidScanReady=value end,
         getData=Runtime.GetAttendance,getSelectedName=function() return selectedName end,getSortKey=function() return sortKey end,
         getSettings=function() return BootyRaiderDB end,
@@ -132,8 +155,20 @@ function Screen.Create(parent, host)
         if page:IsVisible() then
             Raid.RefreshPage(renderer)
             local attendance=Runtime.GetAttendance()
+            local hasSession = Raider.Services.RaidRes.HasSession(attendance)
+            if updateArtwork then
+                local history = page.syncHistoryControls and page.syncHistoryControls.historyToolbar
+                local owner = page.filterToolbar:IsShown() and page.filterToolbar or (history and history:IsShown() and history)
+                local joinedActive = hasSession and Runtime.joinedActiveRaidId and attendance.syncRaidId == Runtime.joinedActiveRaidId
+                -- Reload freezes recording until the roster is confirmed, but an
+                -- active draft keeps its raid art while that safeguard is on.
+                local restoredActive = hasSession and Raider.raidSessionDraft and attendance._sessionDraft and not attendance._loadedSnapshotId
+                local selected = hasSession and (joinedActive or restoredActive or not Runtime.historicalLoaded) and not attendance.syncEnded
+                    and activeRaidArtwork[attendance.raidName]
+                updateArtwork(selected, owner)
+            end
             local label=UI.IsClassicSkin() and page.classicRaidName or page.refreshControls.title
-            if not Runtime.IsTestRaid() and Raider.Services.RaidRes.HasSession(attendance) and label:IsShown() then
+            if not Runtime.IsTestRaid() and hasSession and label:IsShown() then
                 raidTypeButton:ClearAllPoints();raidTypeButton:SetAllPoints(label);raidTypeButton:Show()
             else raidTypeButton:Hide();if page.raidTypePanel then page.raidTypePanel:Hide() end end
         end
@@ -143,16 +178,33 @@ function Screen.Create(parent, host)
     Loot.RegisterResetLootDialog({getAttendance=Runtime.GetAttendance,clearSelection=function() selectedName=nil end,
         refresh=Refresh,printMessage=Runtime.PrintAction})
     local lifecycle=Session.CreateLifecycle({
-        page=page,isInRaid=Runtime.IsInRaid,getTrackingEnabled=function()
-            return Raider.active and BootyRaiderDB.raidLiveTrackingEnabled and not Raider.raidSessionPaused and not Raider.raidSessionTransitionPending
-        end,
-        getScanReady=function() return Raider.raidScanReady end,isHistoricalLoaded=function() return Runtime.historicalLoaded end,
+        page=page,canRecordRaid=Runtime.CanRecordRaid,getRecordingStatus=Runtime.GetRaidRecordingStatus,
         isPresentationActive=function() return page:IsVisible() or page.lootMasterController and page.lootMasterController.IsVisible() end,
         isDetachedActive=function() return page.lootMasterController and page.lootMasterController.IsVisible() end,
-        saveRaidRoster=Runtime.CaptureActiveRoster,setLiveTracking=function(value) Raider.raidLiveTracking=value end,
-        setScanReady=function(value) Raider.raidScanReady=value end,refresh=Refresh,onWorldContextChanged=Runtime.worldContext.Update,
-    }, SoftReserve.HideSoftReserveWarnings)
+        saveRaidRoster=Runtime.CaptureActiveRoster,refresh=Refresh,onWorldContextChanged=Runtime.worldContext.Update,
+    }, Raid.HideRaidWarnings)
+    local function SuspendRaidForLootMaster()
+        if not page:IsVisible() then return end
+        local owner=UI.WindowStack and UI.WindowStack.GetWindow(page)
+        if owner and owner~=page and host and host.ToggleView then
+            local ready, reason=host.ToggleView("raid")
+            if ready==false then
+                if reason then Runtime.Print(reason) end
+                return false
+            end
+            if not owner:IsVisible() then return owner end
+            return false
+        end
+        controller:Hide()
+        return page
+    end
+    local function RestoreRaidAfterLootMaster(owner)
+        if owner:IsVisible() then return end
+        if host and host.OpenView then return host.OpenView("raid") end
+        controller:Show()
+    end
     Loot.CreateLootMasterController({page=page,getSettings=function() return BootyRaiderDB end,refresh=Refresh,
+        suspendRaid=SuspendRaidForLootMaster,restoreRaid=RestoreRaidAfterLootMaster,
         refreshListView=Raid.RefreshListView,onToolChoice=Raid.InvokeToolChoice})
     controller.quickActions=Raid.AttachActionHandlers({
         page=page,isTestRaid=Runtime.IsTestRaid,
@@ -167,20 +219,24 @@ function Screen.Create(parent, host)
         loadRaidSnapshot=function(id) return Runtime.session:LoadSnapshot(id) end,
         prepareRaidSave=function(options) return Runtime.session:PrepareSave(options) end,
         cancelRaidSave=function(confirmation) return Runtime.session:CancelPreparedSave(confirmation) end,
+        waitForRaidReconciliation=function(id,complete) return Runtime.replica.AfterReconciliation(id,complete) end,
         updateRaidMetadata=Raider.Database.UpdateRaidMetadata,
         showSavedPopup=function() UI.ShowOpaquePopup("BOOTY_RAIDER_ATTENDANCE_RELOAD") end,
-        acceptLoadedRaid=Runtime.AcceptLoadedSnapshot,
+        openSavedRaid=function()
+            Runtime.joinedActiveRaidId=nil
+            Runtime.historicalLoaded=true
+            Runtime.sessionController:Begin()
+            Raider.raidScanReady=true
+        end,
         setHistoricalLoaded=function(value) Runtime.historicalLoaded=value and true or false end,getRules=Rules,
         saveRules=function(rules)
             if Runtime.IsTestRaid() then return Raider.Services.TestRaid.SaveLootRules(rules) else return Raider.Database.SaveLootRules(rules) end
         end,
-        getHighlyContestedItems=function()
-            local items=Raider.Database.GetHighlyContestedItems()
-            return Runtime.IsTestRaid() and Raider.Services.TestRaid.GetHighlyContestedItems(items) or items
-        end,
+        getHighlyContestedItems=function() return Raider.Services.Raid.GetHighlyContestedItems(Runtime.GetAttendance()) end,
         saveHighlyContestedItems=function(items)
             if Runtime.IsTestRaid() then return Raider.Services.TestRaid.SaveHighlyContestedItems(items) end
-            return Raider.Database.SaveHighlyContestedItems(items)
+            local attendance=Runtime.GetAttendance()
+            return Raider.Database.SaveHighlyContestedItems(items,attendance and attendance.raidName)
         end,
         isInRaid=Runtime.IsInRaid,isSessionActive=function() return Raider.raidSessionDraft or Raider.raidScanReady or Runtime.IsTestRaid() end,
         requestRosterScan=Runtime.RequestRaidScan,saveRaidRoster=Runtime.CaptureActiveRoster,
@@ -188,23 +244,24 @@ function Screen.Create(parent, host)
         startNewRaid=function(id,name,syncEnabled) return Runtime.sessionController:StartNew(id,name,syncEnabled) end,
         saveRaidSession=Runtime.SaveSession,quitRaidSession=Runtime.QuitSession,
         handleEndedSession=Runtime.ShowEndedSessionPrompt,
-        continueRaidSession=function(context) Runtime.sessionController:Continue(context) end,
+        continueRaidSession=Runtime.ContinueSession,
         dismissRaidSessionTransition=function(context) Runtime.sessionController:DismissTransition(context) end,
         hasPendingRaidTransition=function() return Raider.raidSessionTransitionPending end,
-        refreshCurrentRaid=function() return Runtime.sessionController:RefreshCurrentRaid() end,
+        refreshCurrentRaid=function() return Runtime.sessionController:RefreshCurrentRaid(false) end,
         cancelPendingRaidScan=function() return Runtime.sessionController:CancelPendingRaidScan() end,
         getPendingRaidToken=function() return Runtime.session.pendingRaid end,
         dismissRaidStartReminder=function(context) Raider.raidStartReminderContext=context end,openRaidManagement=function() Runtime.OpenView("raid") end,
         startTestRaid=function() Runtime.sessionController:StartTest() end,refresh=Refresh,printMessage=Runtime.PrintAction,showPopup=UI.ShowOpaquePopup,
-        getLiveTracking=function() return Raider.raidLiveTracking end,setLiveTracking=function(value) Raider.raidLiveTracking=value end,
+        canRecordRaid=Runtime.CanRecordRaid,getRecordingStatus=Runtime.GetRaidRecordingStatus,
+        pauseRecording=Runtime.PauseRaidRecording,offerRecording=Runtime.OfferRecording,reportError=Runtime.Print,
         setScanReady=function(value) Raider.raidScanReady=value end,
     })
     Raid.AttachResizeHandler(page,Refresh);Roster.List.AttachListScroll(page,Refresh)
     function controller:Show() if not Raider.active then return end;SizePage();lifecycle:Show() end
-    function controller:Hide() page:Hide();lifecycle:Hide() end
+    function controller:Hide() Session.CloseRaidDeletion(page.refreshControls);page:Hide();lifecycle:Hide() end
     function controller:Refresh() Refresh() end
     function controller:RefreshLoot(names)
-        if page:IsVisible() then Roster.List.RefreshLootRows(list.rows,names,false) end
+        if page:IsVisible() then Roster.List.RefreshLootRows(list.rows, names, Refresh) end
         if page.lootMasterController then page.lootMasterController.RefreshLoot(names) end
         if page.reyCoinPanel and page.reyCoinPanel:IsVisible() and page.RefreshReyCoinList then page.RefreshReyCoinList() end
     end
@@ -217,13 +274,15 @@ function Screen.Create(parent, host)
     function controller:OnRosterUpdate() self:OnGroupChanged();lifecycle:OnRosterUpdate() end
     function controller:SyncTrackingSetting(skipRefresh) lifecycle:SyncTrackingSetting(skipRefresh) end
     function controller:Stop()
+        page.CancelSessionSave()
         if Raider.Modules.RaidLog then Raider.Modules.RaidLog.Close() end
-        if page.lootMasterController then page.lootMasterController.Close() end
+        if page.lootMasterController then page.lootMasterController.Stop() end
+        page.reyCoinSolo = nil
+        page.reyCoinPanel:Hide()
         page:Hide();lifecycle:Hide();lifecycle:CancelRosterUpdate()
     end
     function controller:ClearSelection() selectedName=nil end
     function controller:OpenSaveDialog(context, endSession) page.OpenSaveDialog(context, endSession) end
-    function controller:OfferCurrentRaidRefresh() page.OfferCurrentRaidRefresh() end
     page.lootMasterController.resetOnLoad()
     return controller
 end

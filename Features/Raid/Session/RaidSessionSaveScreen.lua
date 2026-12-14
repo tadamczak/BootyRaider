@@ -1,6 +1,16 @@
 local Raider = BootyRaider
 local Session = Raider.Modules.RaidSession
 
+function Session.CreateRecordingPrompt(owner)
+    local UI = Raider.UI.ComponentsAPI
+    local dialog = UI.Window.CreateProjectConfirmation("BootyRaiderLiveLoad", "Resume recording", "Resume recording", "start")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
+    if UI.WindowStack then UI.WindowStack.SetOwner(dialog, owner) end
+    dialog:SetWidth(390); dialog.yes:SetWidth(138)
+    dialog.no:ClearAllPoints(); dialog.no:SetPoint("RIGHT", dialog.yes, "LEFT", -8, 0)
+    return dialog
+end
+
 function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, resetIssueAttention)
     local sessionPrompt
     local saveDialog = Raider.UI.ComponentsAPI.CreateContainer("BootyRaiderSaveRaidSessionDialog", UIParent)
@@ -18,6 +28,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
         return checkbox
     end
     Raider.UI.ComponentsAPI.Window.StyleProjectDialog(saveDialog)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(saveDialog) end
     saveDialog.idLabel=Raider.UI.ComponentsAPI.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall");saveDialog.idLabel:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-42);saveDialog.idLabel:SetText("Raid ID")
     saveDialog.raidId=Raider.UI.ComponentsAPI.CreateFramedEditBox(saveDialog,nil,190);saveDialog.raidId:SetPoint("LEFT",saveDialog.idLabel,"RIGHT",8,0);saveDialog.raidId:SetMaxLetters(80)
     saveDialog.error=Raider.UI.ComponentsAPI.CreateLabel(saveDialog,nil,"OVERLAY","GameFontHighlightSmall");saveDialog.error:SetPoint("TOPLEFT",saveDialog,"TOPLEFT",18,-68);saveDialog.error:SetWidth(264);saveDialog.error:SetTextColor(1,0.35,0.30);saveDialog.error:Hide()
@@ -47,11 +58,33 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     saveDialog.cancel:SetPoint("BOTTOMLEFT", saveDialog, "BOTTOMLEFT", 12, 12)
     saveDialog.save = Raider.UI.ComponentsAPI.CreateButton(saveDialog, nil, "Save Raid", 112, 24)
     saveDialog.save:SetPoint("BOTTOMRIGHT", saveDialog, "BOTTOMRIGHT", -12, 12)
-    local pendingSaveRequest
+    local pendingSaveRequest, cancelSaveWait
     local overwriteDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderOverwriteRaid", "Replace Saved Raid", "Replace", "save")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(overwriteDialog) end
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(overwriteDialog, saveDialog) end
     saveDialog.overwriteDialog = overwriteDialog
+    local function SetWaiting(waiting)
+        local UI = Raider.UI.ComponentsAPI
+        saveDialog.save:SetText(waiting and "Saving…" or saveDialog.endSession and "End & Save" or "Save")
+        UI.SetButtonEnabled(saveDialog.save, not waiting)
+        UI.Settings.SetTextFieldEnabled(saveDialog.raidId, not waiting)
+        UI.SetButtonEnabled(saveDialog.statistics, not waiting)
+        UI.SetButtonEnabled(saveDialog.csr, not waiting)
+        UI.SetButtonEnabled(saveDialog.endTimeCheck, not waiting and not saveDialog.endSession)
+        if waiting then
+            saveDialog.raidId:ClearFocus()
+            UI.SetButtonEnabled(saveDialog.attendance, false)
+            UI.Settings.SetTextFieldEnabled(saveDialog.raidEndTime, false)
+        else
+            SyncAttendanceOption()
+            SyncEndTimeInput()
+        end
+    end
     local function CancelPreparedSave()
+        if cancelSaveWait then
+            cancelSaveWait(); cancelSaveWait=nil
+            SetWaiting(false)
+        end
         if pendingSaveRequest and options.cancelRaidSave then options.cancelRaidSave(pendingSaveRequest.confirmation) end
         pendingSaveRequest = nil
     end
@@ -81,13 +114,24 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     end
     local function SubmitSave(request)
         if StopEndedTransition() then return end
-        pendingSaveRequest = nil
-        local saved, failure = options.saveRaidSession(request)
-        if saved == true then saveDialog.transitionContext = nil; saveDialog:Hide()
-        else
-            if options.cancelRaidSave then options.cancelRaidSave(request.confirmation) end
-            SaveFailure(failure)
+        local saved, failure, reconcilingRaid = options.saveRaidSession(request)
+        if saved == true then
+            saveDialog.transitionContext = nil; saveDialog:Hide()
+            return
         end
+        if failure=="reconciliation-pending" then
+            if reconcilingRaid and options.waitForRaidReconciliation then
+                cancelSaveWait=options.waitForRaidReconciliation(reconcilingRaid,function()
+                    if pendingSaveRequest~=request then return end
+                    cancelSaveWait=nil; SetWaiting(false)
+                    SubmitSave(request)
+                end)
+                if cancelSaveWait then saveDialog.error:Hide(); SetWaiting(true); return end
+            end
+            failure="Raid data is still being prepared. Try again shortly."
+        end
+        CancelPreparedSave()
+        SaveFailure(failure)
     end
     local saveHide = saveDialog:GetScript("OnHide")
     saveDialog:SetScript("OnHide", function()
@@ -101,6 +145,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
         if transitionContext and not StopEndedTransition() then options.page.ShowSessionTransitionPrompt(transitionContext) end
     end)
     saveDialog.save:SetScript("OnClick", function()
+        if cancelSaveWait then return end
         if StopEndedTransition() then return end
         local raidId=string.gsub(tostring(saveDialog.raidId:GetText() or ""),"^%s+","");raidId=string.gsub(raidId,"%s+$","")
         if raidId=="" then saveDialog.error:SetText("Raid ID is required.");saveDialog.error:Show();return end
@@ -169,6 +214,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     end)
     controls.addStatistics:Hide()
     local leaveDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderLeaveSessionDialog", "Leave Session", "Leave", "quit")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(leaveDialog) end
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(leaveDialog, options.page) end
     options.page.quitDialog = leaveDialog
     controls.leave:SetScript("OnClick", function()
@@ -203,6 +249,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     closeButton:SetPoint("TOPRIGHT", sessionPrompt, "TOPRIGHT", -10, -10)
     Raider.UI.ComponentsAPI.AttachTooltip(closeButton, "Not now", "Keep the session data and pause tracking until you choose what to do.")
     Raider.UI.ComponentsAPI.Window.StyleProjectDialog(sessionPrompt)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(sessionPrompt) end
     promptTitle:SetHeight(16); promptTitle:SetJustifyV("MIDDLE")
     promptText:ClearAllPoints(); promptText:SetPoint("TOPLEFT", sessionPrompt.projectDivider, "BOTTOMLEFT", 6, -10)
     promptText:SetPoint("TOPRIGHT", sessionPrompt.projectDivider, "BOTTOMRIGHT", -6, -10)
@@ -214,7 +261,6 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
         if StopEndedTransition() then return end
         sessionPrompt:Hide()
         if options.continueRaidSession then options.continueRaidSession(sessionPrompt.contextKey) end
-        if sessionPrompt.contextKey and string.find(sessionPrompt.contextKey, "different-raid-context|", 1, true) == 1 then offerCurrentRaidRefresh() end
     end)
     saveButton:SetScript("OnClick", function()
         if StopEndedTransition() then return end
@@ -229,11 +275,12 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     end)
     options.page.ShowSessionTransitionPrompt = function(contextKey)
         if StopEndedTransition() then return end
+        if contextKey and string.find(contextKey, "different-raid-context|", 1, true) == 1 then
+            offerCurrentRaidRefresh(contextKey)
+            return
+        end
         if sessionPrompt:IsVisible() then return end
         sessionPrompt.contextKey = contextKey
-        if contextKey and string.find(contextKey, "different-raid-context|", 1, true) == 1 then
-            promptText:SetText("You joined a different raid. Continue this session, or save and end it before starting a new one?")
-        else promptText:SetText("You left the raid context. Continue this session, or save and end it?") end
         sessionPrompt:Show()
     end
     options.page.HideSessionTransitionPrompt = function() sessionPrompt:Hide() end
@@ -242,7 +289,7 @@ function Session.AttachSaveActions(options, controls, offerCurrentRaidRefresh, r
     -- Keep its pooled window while installing the page-specific callbacks.
     local previousRaidReminder = StaticPopupDialogs["BOOTY_RAIDER_START_RAID_REMINDER"]
     StaticPopupDialogs["BOOTY_RAIDER_START_RAID_REMINDER"] = {
-        bootyProjectTitle = "Start Raid", bootyProjectOwner = options.page,
+        bootyProjectDecorate = Raider.Artwork and Raider.Artwork.AttachWindow, bootyProjectTitle = "Start Raid", bootyProjectOwner = options.page,
         bootyProjectFrame = previousRaidReminder and previousRaidReminder.bootyProjectFrame,
         text = "You entered a raid instance without an active Raider raid session.",
         button1 = "No", button2 = "Start New Raid",

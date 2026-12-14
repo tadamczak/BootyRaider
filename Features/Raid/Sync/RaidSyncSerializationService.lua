@@ -11,7 +11,6 @@ local unsafe = "[%z\001-\031\127-\255%%|~]"
 local function HexByte(char) return string.format("%02x",string.byte(char)) end
 local function QuoteByte(char) return "%"..HexByte(char) end
 local function Unhex(pair) return string.char(tonumber(pair,16)) end
-local function Count(values) return table.getn(values) end
 local function Finite(value) return type(value)=="number" and value==value and value-value==0 end
 local function Key(value)
     return type(value)=="string" or (Finite(value) and value>=0 and value<=9007199254740991 and value==math.floor(value))
@@ -72,15 +71,15 @@ local function NextEntry(job)
     local state=job.state
     while state.top>0 do
         local frame=state.frames[state.top]
-        if frame.index<=Count(frame.keys) then
+        if frame.index<=frame.count then
             local key=frame.keys[frame.index]
             state.depth=frame.depth+1
             if frame.nextValue then
-                state.entry=frame.value[key];frame.index=frame.index+1;frame.nextValue=false
+                state.entry=frame.value[key];frame.keys[frame.index]=nil;frame.index=frame.index+1;frame.nextValue=false
             else state.entry=key;frame.nextValue=true end
             return
         end
-        state.seen[frame.value]=nil;frame.value=nil;frame.keys=nil
+        state.seen[frame.value]=nil;frame.value=nil
         state.top=state.top-1
     end
     Finish(job,table.concat(state.output))
@@ -92,11 +91,12 @@ local function EncodeStep(job)
         local key=next(frame.value,frame.key)
         if key~=nil then
             if not Key(key) then Raise("codec-key") end
-            table.insert(frame.keys,key);frame.key=key
-            if Count(frame.keys)>Codec.limits.nodes then Raise("codec-node-limit") end
+            frame.count=frame.count+1
+            if frame.count>Codec.limits.nodes then Raise("codec-node-limit") end
+            frame.keys[frame.count]=key;frame.key=key
         else
             frame.collecting=false;frame.key=nil
-            Emit(state,"m"..Count(frame.keys)..":");NextEntry(job)
+            Emit(state,"m"..frame.count..":");NextEntry(job)
         end
         return
     end
@@ -112,8 +112,8 @@ local function EncodeStep(job)
     elseif kind=="table" then
         if getmetatable(entry) or state.seen[entry] then Raise("codec-non-plain-data") end
         state.seen[entry]=true;state.top=state.top+1
-        frame=state.frames[state.top] or {};state.frames[state.top]=frame
-        frame.value=entry;frame.depth=state.depth;frame.keys={};frame.index=1
+        frame=state.frames[state.top] or {keys={}};state.frames[state.top]=frame
+        frame.value=entry;frame.depth=state.depth;frame.count=0;frame.index=1
         frame.key=nil;frame.collecting=true;frame.nextValue=false
         state.entry=nil
         return
@@ -150,14 +150,15 @@ local function Accept(job,value)
     while state.top>0 do
         local frame=state.frames[state.top]
         if frame.key==nil then
-            if not Key(value) or frame.seen[value] then Raise("codec-key") end
-            frame.seen[value]=true;frame.key=value
+            -- Map values cannot be nil, so the output already tracks used keys.
+            if not Key(value) or frame.value[value]~=nil then Raise("codec-key") end
+            frame.key=value
             return
         end
         if value==nil then Raise("codec-nil-value") end
         frame.value[frame.key]=value;frame.key=nil;frame.remaining=frame.remaining-1
         if frame.remaining>0 then return end
-        value=frame.value;frame.value=nil;frame.seen=nil;state.top=state.top-1
+        value=frame.value;frame.value=nil;state.top=state.top-1
     end
     if state.position~=state.length+1 then Raise("codec-trailing-data") end
     Finish(job,value)
@@ -202,7 +203,7 @@ local function DecodeStep(job)
         if count>0 then
             state.top=state.top+1
             local frame=state.frames[state.top] or {};state.frames[state.top]=frame
-            frame.value=value;frame.seen={};frame.remaining=count;frame.key=nil
+            frame.value=value;frame.remaining=count;frame.key=nil
             return
         end
     else Raise("codec-tag") end

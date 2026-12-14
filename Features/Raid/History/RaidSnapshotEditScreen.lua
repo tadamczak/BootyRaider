@@ -59,6 +59,7 @@ function RaidEdit.Create(name, owner, saveMetadata, onSaved, showSavedPopup)
         self:SetRaidType(snapshot.raidName); return true
     end
     UI.Window.StyleProjectDialog(dialog)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
     if UI.WindowStack then UI.WindowStack.SetOwner(dialog, owner) end
     return dialog
 end

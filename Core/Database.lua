@@ -3,6 +3,39 @@ local Raider = BootyRaider
 Raider.Database = Raider.Database or {}
 local Database = Raider.Database
 
+local function BackgroundChoices(choices)
+    local default = choices[1]
+    local byValue = {}
+    for _, choice in ipairs(choices) do byValue[choice.value] = choice end
+    return {
+        Choices = choices,
+        Default = default.value,
+        Resolve = function(value)
+            return type(value) == "string" and byValue[value] or default
+        end,
+    }
+end
+
+Raider.RaidBackgrounds = BackgroundChoices({
+    {value = "default", text = "Default"},
+    {value = "sonsOfMukla02", text = "Sons of Mukla 1"},
+    {value = "sonsOfMukla03", text = "Sons of Mukla 2"},
+    {value = "sonsOfMukla06", text = "Sons of Mukla 3"},
+    {value = "battlefield", text = "Battlefield"},
+    {value = "dragon", text = "Dragon"},
+    {value = "ragnaros", text = "Ragnaros"},
+    {value = "black", text = "Black"},
+    {value = "suiteHeader", text = "Dark rough"},
+})
+
+Raider.RaidHeaderBackgrounds = BackgroundChoices({
+    {value = "default", text = "Default"},
+    {value = "black", text = "Black"},
+    {value = "suiteHeader", text = "Dark rough"},
+    {value = "reliefSky", text = "Relief Sky"},
+    {value = "battlefieldSky", text = "Battlefield Sky"},
+})
+
 -- Retired panel expansion flags have no reader in the current settings UI.
 local retiredSettings = {raidGeneralExpanded=true,raidLayoutExpanded=true,raidLeaderExpanded=true,raidLootExpanded=true}
 
@@ -40,6 +73,7 @@ end
 
 -- Native Raid settings use their own durable keys; they never inherit the main
 -- addon layout. Compact defaults fit all eight groups in the stock raid panel.
+local stockGroupWidth = 162
 local nativeRaidGroupFields = {
     { "Columns", 2, 1, 4, true },
     { "ShowClass", true }, { "ShowLevel", true }, { "ShowHeader", true }, { "ShowBorder", false },
@@ -49,7 +83,7 @@ local nativeRaidGroupFields = {
     { "MemberTexture", "game" }, { "EmptySlotTexture", "game" }, { "BorderTexture", "game" }, { "ViewBackgroundTexture", "game" }, { "FontStyle", "game" },
     { "ViewBackgroundColor", { 0.025, 0.025, 0.025 } }, { "BorderColor", { 1, 1, 1 } },
     { "ShowLootMaster", false }, { "ShowRoleIcon", true }, { "ClassColors", true }, { "AutoTileWidth", true },
-    { "TileWidth", 162, 160, 340 }, { "TileHeight", 14, 13, 28 }, { "HeaderHeight", 14, 12, 40 },
+    { "TileWidth", stockGroupWidth, 160, 340 }, { "TileHeight", 14, 13, 28 }, { "HeaderHeight", 14, 12, 40 },
     { "Margin", 0, 0, 32 }, { "GroupPadding", 3, 0, 12 }, { "TileSpacing", 1, 0, 8 }, { "ColumnSpacing", 3, 0, 32 },
     { "TileTextSize", 10, 8, 16 }, { "HeaderTextSize", 10, 8, 16 },
     { "HideEmptyGroups", false }, { "AutoAdjustVertically", false }, { "AutoAdjustHorizontally", false },
@@ -89,10 +123,11 @@ local function EnsureNativeRaidGroupSettings()
 end
 
 local function EnsureRaidGroupDefaults()
-    -- Both presentations start from the stock layout, but own their values.
+    -- The stock Raid panel is already fixed-width. The addon window can grow.
     for _,field in ipairs(nativeRaidGroupFields) do
         local key,value="raidGroup"..field[1],field[2]
         if BootyRaiderDB[key]==nil then
+            if field[1]=="AutoTileWidth" then value=false end
             if type(value)=="table" then value={value[1],value[2],value[3]} end
             BootyRaiderDB[key]=value
         end
@@ -143,7 +178,12 @@ local function FreezeLegacyLootRules(store)
     store.raidLootRulesVersion = 1
 end
 
+local checkedInitialStore=false
 local function InitializeDefaults(store)
+    if not checkedInitialStore then
+        Database.freshSettings=next(store)==nil
+        checkedInitialStore=true
+    end
     BootyRaiderDB = store
     for key in pairs(retiredSettings) do store[key] = nil end
     if store.raidJournalDataVersion ~= 1 then
@@ -154,6 +194,10 @@ local function InitializeDefaults(store)
     end
     MigratePreferenceNames(store)
     if store.raidSyncEnabled==nil then store.raidSyncEnabled=true end
+    store.raidMainBackground = Raider.RaidBackgrounds.Resolve(store.raidMainBackground).value
+    store.raidHeaderBackground = Raider.RaidHeaderBackgrounds.Resolve(store.raidHeaderBackground).value
+    store.raidWindowBackground = Raider.RaidBackgrounds.Resolve(store.raidWindowBackground).value
+    store.raidWindowHeaderBackground = Raider.RaidHeaderBackgrounds.Resolve(store.raidWindowHeaderBackground).value
     FreezeLegacyLootRules(store)
     if Raider.Services and Raider.Services.LootMessages then Raider.Services.LootMessages.EnsureDefaults(BootyRaiderDB) end
     if (tonumber(BootyRaiderDB.groupLayoutVersion) or 0) < 2 then
@@ -181,6 +225,15 @@ local function InitializeDefaults(store)
         local color = BootyRaiderDB.nativeRaidGroupBorderColor
         if type(color) ~= "table" or color[1] == 0.48 and color[2] == 0.38 and color[3] == 0.20 then BootyRaiderDB.nativeRaidGroupBorderColor = {1,1,1} end
         BootyRaiderDB.groupLayoutVersion = 4
+    end
+    if (tonumber(store.groupLayoutVersion) or 0) < 5 then
+        -- Both former factory widths expanded across wide addon windows.
+        local width = tonumber(store.raidGroupTileWidth)
+        if store.raidGroupAutoTileWidth == true and (not width or width == 280 or width == stockGroupWidth) then
+            store.raidGroupAutoTileWidth = false
+            store.raidGroupTileWidth = stockGroupWidth
+        end
+        store.groupLayoutVersion = 5
     end
     if BootyRaiderDB.nativeRaidVisualVersion ~= 1 then
         -- Requested once for the integrated client Raid tab; other layouts,
@@ -210,13 +263,11 @@ local function InitializeDefaults(store)
     if BootyRaiderDB.raidClassColors == nil then BootyRaiderDB.raidClassColors = true end
     if BootyRaiderDB.csrShowClassIcon == nil then BootyRaiderDB.csrShowClassIcon = true end
     if BootyRaiderDB.csrUseClassColors == nil then BootyRaiderDB.csrUseClassColors = true end
-    if BootyRaiderDB.csrHideSectionHeader == nil then BootyRaiderDB.csrHideSectionHeader = false end
     if BootyRaiderDB.csrPolicy==nil then
         local policy,failure=Raider.Services.CSR.CopyPolicy(nil)
         assert(policy,failure);BootyRaiderDB.csrPolicy=policy
     end
     if BootyRaiderDB.csrApplyCurrentRulesToExisting==nil then BootyRaiderDB.csrApplyCurrentRulesToExisting=false end
-    if BootyRaiderDB.raidStatsHideSectionHeader == nil then BootyRaiderDB.raidStatsHideSectionHeader = false end
     if BootyRaiderDB.raidStatsUseClassColors==nil then
         local previous=BootyRaiderDB.raidStatsSingleUseClassColors
         if previous==nil then previous=BootyRaiderDB.raidStatsMultiUseClassColors end
@@ -232,12 +283,10 @@ local function InitializeDefaults(store)
     end
     BootyRaiderDB.raidGroupOddLightness = math.max(0,math.min(100,tonumber(BootyRaiderDB.raidGroupOddLightness) or 5))
     BootyRaiderDB.raidListOddLightness = math.max(0,math.min(100,tonumber(BootyRaiderDB.raidListOddLightness) or 5))
-    if BootyRaiderDB.raidHideSectionHeader == nil then BootyRaiderDB.raidHideSectionHeader = false end
     if BootyRaiderDB.useBootyRaidTab == nil then BootyRaiderDB.useBootyRaidTab = false end
     if BootyRaiderDB.useBootyRaidLogo == nil then BootyRaiderDB.useBootyRaidLogo = false end
     if BootyRaiderDB.nativeRaidButtonStyle ~= "booty" then BootyRaiderDB.nativeRaidButtonStyle = "game" end
     EnsureNativeRaidGroupSettings()
-    if BootyRaiderDB.raidLiveTrackingEnabled == nil then BootyRaiderDB.raidLiveTrackingEnabled = true end
     local raidGroupColumns = tonumber(BootyRaiderDB.raidGroupColumns) or 2
     BootyRaiderDB.raidGroupColumns = math.max(1, math.min(4, math.floor(raidGroupColumns)))
     if BootyRaiderDB.raidGroupShowClass == nil then BootyRaiderDB.raidGroupShowClass = true end
@@ -259,8 +308,7 @@ local function InitializeDefaults(store)
     if BootyRaiderDB.raidGroupShowLootMaster == nil then BootyRaiderDB.raidGroupShowLootMaster = true end
     if BootyRaiderDB.raidGroupShowRoleIcon == nil then BootyRaiderDB.raidGroupShowRoleIcon = true end
     if BootyRaiderDB.raidGroupClassColors == nil then BootyRaiderDB.raidGroupClassColors = true end
-    if BootyRaiderDB.raidGroupAutoTileWidth == nil then BootyRaiderDB.raidGroupAutoTileWidth = true end
-    BootyRaiderDB.raidGroupTileWidth = math.max(160, math.min(340, tonumber(BootyRaiderDB.raidGroupTileWidth) or 280))
+    BootyRaiderDB.raidGroupTileWidth = math.max(160, math.min(340, tonumber(BootyRaiderDB.raidGroupTileWidth) or stockGroupWidth))
     BootyRaiderDB.raidGroupTileHeight = math.max(14, math.min(28, tonumber(BootyRaiderDB.raidGroupTileHeight) or 22))
     BootyRaiderDB.raidGroupHeaderHeight = math.max(12, math.min(40, tonumber(BootyRaiderDB.raidGroupHeaderHeight) or 18))
     BootyRaiderDB.raidGroupMargin = math.max(0, math.min(32, tonumber(BootyRaiderDB.raidGroupMargin) or 0))
@@ -297,7 +345,7 @@ local ownedExact = {
     groupLayoutVersion=true, useBootyRaidTab=true, useBootyRaidLogo=true,
     outOfFocusOpacity=true, reyCoinPanelWidth=true, reyCoinPanelHeight=true,
     masterLootWindowWidth=true, masterLootWindowHeight=true,
-    lootRulesByRank=true, highlyContestedItems=true, highlyContestedItemsCustomized=true,
+    lootRulesByRank=true, highlyContestedItems=true, highlyContestedItemsCustomized=true, highlyContestedItemsByRaid=true,
     softReserveHistory=true, presentation=true, raidLootRulesVersion=true, hideMinimapIcon=true,
 }
 function Database.OwnsField(key)
@@ -338,6 +386,10 @@ function Database.SetSetting(key,value)
         value=policy
     elseif key=="csrApplyCurrentRulesToExisting" and value~=nil and type(value)~="boolean" then
         return nil,"Choose whether current rules apply to existing CSR."
+    elseif key=="raidMainBackground" or key=="raidWindowBackground" then
+        value=Raider.RaidBackgrounds.Resolve(value).value
+    elseif key=="raidHeaderBackground" or key=="raidWindowHeaderBackground" then
+        value=Raider.RaidHeaderBackgrounds.Resolve(value).value
     end
     store[key]=value
     if Raider.OnSettingChanged then Raider.OnSettingChanged(key) end
@@ -407,26 +459,38 @@ function Database.SaveLootRules(rules)
 end
 
 local defaultHighlyContestedItems = {
-    "Heavy Dark Iron Ring", "Lost Dark Iron Chain", "Fireguard Shoulders", "Runed Wardstone",
-    "Talisman of Ephemeral Power", "Wild Growth Spaulders", "Molten Emberstone",
-    "Sigil of Ancient Accord", "Onslaught Girdle", "Band of Accuria",
-    "Yoxtez, Black Breath of the Dragonflight", "Broodwarden's Bulwarkblade",
+    ["Blackwing Lair"] = {
+        "The Untamed Blade", "Drake Fang Talisman", "Rejuvenating Gem", "Ashjre'thul, Crossbow of Smiting",
+        "Chromatically Tempered Swords", "Ashkandi, Greatsword of the Brotherhood", "Neltharion's Tear",
+        "Prestor's Talisman of Connivery", "Staff of the Shadowflame", "Lok'amir il Romathis",
+    },
+    ["Molten Core"] = {
+        "Heavy Dark Iron Ring - Druid prio", "Lost Dark Iron Chain - Druid prio",
+        "Fireguard Shoulders - Tank prio", "Runed Wardstone - Tank prio",
+        "Wild Growth Spaulders", "Molten Emberstone", "Sigil of Ancient Accord", "Onslaught Girdle", "Band of Accuria - Tanks prio",
+    },
+    ["Onyxia's Lair"] = { "Yoxtez, Black Breath of the Dragonflight", "Broodwarden's Bulwarkblade" },
 }
+local emptyContestedItems = {}
 
-function Database.GetHighlyContestedItems()
-    Database.Ensure()
-    if type(BootyRaiderDB.highlyContestedItems) ~= "table"
-        or (table.getn(BootyRaiderDB.highlyContestedItems) == 0 and not BootyRaiderDB.highlyContestedItemsCustomized) then
-        local items = {}
-        local index
-        for index = 1, table.getn(defaultHighlyContestedItems) do items[index] = defaultHighlyContestedItems[index] end
-        BootyRaiderDB.highlyContestedItems = items
-    end
-    return BootyRaiderDB.highlyContestedItems
+local function ContestedRaidKey(raidName)
+    local attendance = BootyRaiderDB.raidAttendance
+    return raidName or (attendance and attendance.raidName) or "Other"
 end
 
-function Database.SaveHighlyContestedItems(items)
-    Database.Ensure()
+function Database.GetHighlyContestedItems(raidName)
+    local db = Database.Ensure()
+    local key = ContestedRaidKey(raidName)
+    local overrides = db.highlyContestedItemsByRaid
+    if type(overrides) == "table" and type(overrides[key]) == "table" then return overrides[key] end
+    if db.highlyContestedItemsCustomized and type(db.highlyContestedItems) == "table" then
+        return db.highlyContestedItems
+    end
+    return defaultHighlyContestedItems[key] or emptyContestedItems
+end
+
+function Database.SaveHighlyContestedItems(items, raidName)
+    local db = Database.Ensure()
     local saved, seen, count = {}, {}, 0
     local index
     for index = 1, table.getn(items or {}) do
@@ -435,8 +499,8 @@ function Database.SaveHighlyContestedItems(items)
         local key = string.lower(name)
         if name ~= "" and not seen[key] then count = count + 1; saved[count] = name; seen[key] = true end
     end
-    BootyRaiderDB.highlyContestedItems = saved
-    BootyRaiderDB.highlyContestedItemsCustomized = true
+    if type(db.highlyContestedItemsByRaid) ~= "table" then db.highlyContestedItemsByRaid = {} end
+    db.highlyContestedItemsByRaid[ContestedRaidKey(raidName)] = saved
     return count
 end
 
@@ -490,11 +554,16 @@ function Database.HasSoftReserveSnapshot(snapshotId)
     return false
 end
 
-function Database.DeleteSoftReserveSnapshot(snapshotId)
+function Database.DeleteSoftReserveSnapshot(snapshotId, expected)
     Database.Ensure()
     local history = BootyRaiderDB.softReserveHistory
-    if not snapshotId or not history or type(history.order) ~= "table" or type(history.raids) ~= "table" or not history.raids[snapshotId] then return false end
-    local ok, reason = CommitAudit(history.raids[snapshotId], "raid.snapshot.delete", {{key="saved:snapshot",deleted=true}}, {subject=snapshotId})
+    local snapshot=snapshotId and history and type(history.raids)=="table" and history.raids[snapshotId]
+    if not snapshot or type(history.order)~="table" then return false,"This saved raid no longer exists." end
+    if expected and (snapshot.syncRaidId~=expected.syncRaidId or snapshot.savedAt~=expected.savedAt or snapshot.modifiedAt~=expected.modifiedAt) then
+        return false,"This saved raid changed. Select it again before deleting it."
+    end
+    local ok, reason = CommitAudit(snapshot, "raid.snapshot.delete", {{key="saved:snapshot",deleted=true}}, {subject=snapshotId})
+    if not ok and reason=="reconciliation-pending" then return false,reason,snapshot.syncRaidId end
     if not ok then return false, reason end
     history.raids[snapshotId] = nil
     local index
@@ -571,13 +640,16 @@ function Database.CanManageHistory()
     return false, "Guild permissions are unavailable."
 end
 
-function Database.DeleteRaidStatistic(raidId)
+function Database.DeleteRaidStatistic(raidId, expectedSyncRaidId)
     local allowed, reason = Database.CanManageHistory()
     if not allowed then return false, reason end
     Database.Ensure()
     local canonical, entry = FindSavedRaid(BootyRaiderDB.raidStatistics, raidId)
-    if not entry then return false end
+    if not entry or expectedSyncRaidId and entry.syncRaidId~=expectedSyncRaidId then
+        return false,"This saved raid changed. Select it again before removing it."
+    end
     local ok, failure = CommitAudit(entry, "raid.statistic.delete", {{key="saved:statistic",deleted=true}}, {subject=canonical})
+    if not ok and failure=="reconciliation-pending" then return false, failure, entry.syncRaidId end
     if not ok then return false, failure end
     return RemoveRaidStatistic(canonical)
 end

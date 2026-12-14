@@ -2,8 +2,8 @@
 ## Title: BootyRaider
 ## Notes: Raid sessions, loot tools, raid statistics and CSR. Works with or without Booty Suite.
 ## Author: Mukla
-## Version: 2.0.1
-## X-Release-Version: 2.0.1
+## Version: 2.1.0
+## X-Release-Version: 2.1.0
 ## RequiredDeps: BootyLib
 ## SavedVariables: BootyRaiderDB
 
@@ -12,11 +12,13 @@ Services\CSRService.lua
 Features\Raid\Roster\RankPolicy.lua
 Features\Raid\Loot\LootMessageService.lua
 Core\Database.lua
+Features\Raid\RaidArtworkScreen.lua
 Features\Raid\Records\RaidOperationService.lua
 Features\Raid\Records\RaidJournalService.lua
 Features\Raid\Records\RaidArchiveService.lua
 Features\Raid\Records\RaidConflictService.lua
 Features\Raid\Sync\RaidSyncSerializationService.lua
+Features\Raid\Sync\RaidSyncTurboService.lua
 Features\Raid\Sync\RaidSyncService.lua
 Features\Raid\Records\RaidAuditService.lua
 Features\Raid\ItemReferenceService.lua
@@ -59,6 +61,7 @@ Features\Raid\Loot\RaidLootConfigScreen.lua
 Features\Raid\Loot\RaidLootWindowController.lua
 Features\Raid\RaidLayoutScreen.lua
 Features\Raid\Session\RaidInfoScreen.lua
+Features\Raid\Records\RaidRecordDetailsService.lua
 Features\Raid\History\RaidLogScreen.lua
 Features\Raid\Sync\RaidSyncAPI.lua
 Features\Raid\Sync\RaidSyncScreen.lua
@@ -68,4 +71,5 @@ Core\RaiderLifecycleController.lua
 Features\Raid\RaidAPI.lua
 Features\Raid\RaidScreen.lua
 Core\Settings.lua
+Core\DefaultProfileConstants.lua
 BootyRaiderAPI.lua

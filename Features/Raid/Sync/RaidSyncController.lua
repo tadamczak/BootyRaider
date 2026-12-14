@@ -1,10 +1,63 @@
 local Raider=BootyRaider
 local SyncRuntime={}
 Raider.Modules.RaidSyncRuntime=SyncRuntime
-local runtime,nextWake,changed,statusChanged,registered,rosterAt,lastRosterFailure
+local runtime,nextWake,changed,statusChanged,registered,rosterAt,rosterRetry,lastRosterFailure
 local statusRefreshAt
 local lootRefresh,lootRefreshAt={},nil
-local onlineOfficers
+local onlineOfficers,worldReadyPending,worldInstance
+local transferStarts,transferStartCount,transferOrder={},0,0
+local transferLogLimit=100
+
+local function ForgetTransfers(name,id,direction,keepHistory)
+    if transferStartCount==0 then return end
+    if not name and not id and not direction then
+        transferStarts={};transferStartCount=0;transferOrder=0;return
+    end
+    for key,entry in pairs(transferStarts) do
+        if (not name or entry.name==name) and (not id or entry.id==id)
+            and (not direction or entry.direction==direction) and (not keepHistory or entry.kind~="history") then
+            transferStarts[key]=nil;transferStartCount=transferStartCount-1
+        end
+    end
+end
+local function TransferKey(name,id,direction,kind) return name.."\031"..id.."\031"..direction.."\031"..kind end
+local function LogTransfer(name,id,direction,phase,kind,count,complete)
+    if (kind~="snapshot" and kind~="history") or not id or not name or (direction~="send" and direction~="receive") then return end
+    local key=TransferKey(name,id,direction,kind)
+    local entry=transferStarts[key]
+    if phase=="history-progress" and kind=="history" and entry then
+        local amount=count or 1
+        entry.confirmed=(entry.confirmed or 0)+amount
+        local unit
+        if count then unit=entry.confirmed==1 and "change" or "changes"
+        else unit=entry.confirmed==1 and "batch confirmed" or "batches confirmed" end
+        local action=direction=="send" and "Sent " or "Received "
+        local officer=direction=="send" and " to " or " from "
+        local subject=runtime.replica.DescribeSyncTransfer(id,kind)
+        entry.complete=entry.complete or complete
+        local message=(entry.complete and "History complete. " or "")..action..subject..officer..name.." ("..entry.confirmed.." "..unit..")."
+        entry.row=runtime.replica.LogSyncProgress(message,entry.row)
+        statusChanged=true;SyncRuntime.Wake()
+        return
+    end
+    if phase~="start" or entry and not entry.complete then return end
+    if entry then transferStarts[key]=nil;transferStartCount=transferStartCount-1 end
+    -- Keep deduplication bounded independently of raid history and peer count.
+    if transferStartCount>=transferLogLimit then
+        local oldest
+        for candidate,entry in pairs(transferStarts) do
+            if not oldest or entry.order<transferStarts[oldest].order then oldest=candidate end
+        end
+        transferStarts[oldest]=nil;transferStartCount=transferStartCount-1
+    end
+    transferOrder=transferOrder+1;transferStartCount=transferStartCount+1
+    local subject=runtime.replica.DescribeSyncTransfer(id,kind)
+    local message=direction=="send" and "Preparing "..subject.." for "..name.."." or "Requested "..subject.." from "..name.."."
+    local row
+    if kind=="history" then row=runtime.replica.LogSyncProgress(message) else runtime.replica.LogSync(message) end
+    transferStarts[key]={name=name,id=id,direction=direction,kind=kind,order=transferOrder,row=row}
+    statusChanged=true;SyncRuntime.Wake()
+end
 local maintenance,waitingConfirmation,compactedAt,maintenanceArmed={},{},{},false
 local maintenanceJob,maintenanceSeed,maintenanceCursor
 local function Now() return type(GetTime)=="function" and GetTime() or time() end
@@ -27,9 +80,12 @@ end
 local function DirectoryReady()
     return BootyLib.GuildDirectory and BootyLib.GuildDirectory.GetSnapshot()~=nil
 end
-local function Authority(name,scope)
-    if not Raider.active or not runtime or Raider.Database.GetSetting("raidSyncEnabled")==false or scope~=Scope() then return false end
+local function NoticeAuthority(name,scope)
+    if not Raider.active or not runtime or scope~=Scope() then return false end
     return Raider.Services.RankPolicy.HasOfficerAuthority(name)
+end
+local function Authority(name,scope)
+    return Raider.Database.GetSetting("raidSyncEnabled")~=false and NoticeAuthority(name,scope)
 end
 local function LocalAuthority()
     return Raider.Services.RankPolicy.CanManageHistory()
@@ -125,9 +181,7 @@ local function HiddenRecording()
     if not runtime or not runtime.replica or not LocalAuthority() then return false end
     local view=runtime.views.raid
     if view and view.page and (view.page:IsVisible() or view.page.lootMasterController and view.page.lootMasterController.IsVisible()) then return false end
-    return Raider.Database.GetSetting("raidLiveTrackingEnabled") and not Raider.raidSessionPaused and not Raider.raidSessionTransitionPending
-        and not runtime.IsTestRaid() and Raider.raidScanReady and not runtime.historicalLoaded and Raider.Services.Raid.IsInRaid()
-        and Raider.Services.RaidRes.HasSession(Raider.Database.GetRaidAttendance())
+    return runtime.CanRecordRaid()
 end
 function SyncRuntime.Tick()
     if not Raider.active then this:SetScript("OnUpdate",nil);nextWake=nil;return end
@@ -135,15 +189,22 @@ function SyncRuntime.Tick()
     -- Wake clears the deadline when client events add work. Until then, avoid
     -- walking peers, queues and maintenance state on every rendered frame.
     if not HasWork() then this:SetScript("OnUpdate",nil);nextWake=nil;return end
-    if runtime.raidSync then runtime.raidSync:Tick() end
+    -- Local projection and history maintenance can run while transport sleeps.
+    if runtime.raidSync and runtime.raidSync:HasWork() then runtime.raidSync:Tick() end
     if rosterAt and now>=rosterAt then
-        rosterAt=nil
-        if HiddenRecording() then
+        local retry=rosterRetry
+        rosterAt=nil;rosterRetry=nil
+        if retry and runtime.HasRosterRetry() or not retry and HiddenRecording() then
             local count,reason=runtime.CaptureActiveRoster()
             if count==nil then
-                if reason~=lastRosterFailure then runtime.Print("Raid observation retained previous data: "..tostring(reason)) end
+                if reason~="raid-sr-projection-pending" and reason~=lastRosterFailure then
+                    runtime.Print("Raid observation retained previous data: "..tostring(reason))
+                end
                 lastRosterFailure=reason
-            else lastRosterFailure=nil end
+            else
+                lastRosterFailure=nil
+                if retry then changed=true end
+            end
         end
     end
     runtime.replica.Flush(1)
@@ -180,8 +241,26 @@ function SyncRuntime.QueueLootRefresh(id,names)
 end
 function SyncRuntime.OnRosterUpdate()
     if runtime and runtime.raidSync then runtime.raidSync:RefreshSchedulingPolicy() end
-    if HiddenRecording() then rosterAt=Now()+0.25 else rosterAt=nil end
+    if HiddenRecording() then rosterAt=Now()+0.25
+    elseif not rosterRetry then rosterAt=nil end
     SyncRuntime.Wake()
+end
+function SyncRuntime.OnWorldReady(areaChanged)
+    if not runtime or not runtime.replica or not SyncRuntime.WantsDirectory() then return false end
+    local instance
+    local inside,kind,hasInstanceState=runtime.GetPhysicalInstanceState()
+    if hasInstanceState then
+        instance=inside and inside~=0 and (kind or true) or false
+    end
+    -- Outdoor zone changes are frequent. The world event also covers clients
+    -- without an instance API and lets a reload resume durable work.
+    if areaChanged and (worldInstance==nil or instance==nil or instance==worldInstance) then return true end
+    worldInstance=instance;worldReadyPending=true
+    local ok,reason=SyncRuntime.RefreshAuthority()
+    if not ok and (reason=="directory-not-ready" or reason=="guild-scope-unavailable") then
+        runtime.RequestHistoryAuthority()
+    end
+    return ok,reason
 end
 function SyncRuntime.Wake()
     if runtime and runtime.events and Raider.active and HasWork() then nextWake=nil;runtime.events:SetScript("OnUpdate",Update) end
@@ -191,7 +270,7 @@ local function Restore(attendance)
         or Raider.Modules.MasterLootWindow.IsBusy and Raider.Modules.MasterLootWindow.IsBusy() then return false,"Finish the current loot action or Test Raid before recovering a session." end
     Raider.Database.StoreRaidAttendance(attendance)
     runtime.sessionController:RestoreActive();runtime.sessionController:Begin();runtime.historicalLoaded=true
-    if attendance.syncEnded then Raider.raidSessionPaused=true;Raider.raidLiveTracking=false end
+    if attendance.syncEnded then Raider.raidSessionPaused=true;runtime.PauseRaidRecording() end
     runtime.CloseSessionPrompts()
     attendance.syncRecoveryNotice=attendance.syncRecoveryNotice or "Recovered agreed data. Events missed by every recorder cannot be reconstructed."
     runtime.RefreshViews();return true
@@ -204,12 +283,12 @@ function SyncRuntime.Initialize(owner)
     Raider.Services.RaidJournal.SetReferenceDependencies(database,Raider.Services.RaidAudit.GetSavedReferenceDependencies)
     if not runtime.replica then
         runtime.replica=Raider.Services.RaidReplica.Create({deferReconciliation=true,db=Raider.Database.Ensure(),authorize=LocalAuthority,wake=SyncRuntime.Wake,
+            isSyncEnabled=function() return Raider.Database.GetSetting("raidSyncEnabled")~=false end,
+            setSyncEnabled=function(enabled) return Raider.Database.SetSetting("raidSyncEnabled",enabled) end,
             recorderAvailable=function(name,id,peers)
                 if string.lower(name)==string.lower(UnitName("player") or "") then
                     local active=Raider.Database.GetRaidAttendance()
-                    return active and active.syncRaidId==id and Raider.Services.Raid.IsInRaid()
-                        and Raider.Database.GetSetting("raidLiveTrackingEnabled") and not Raider.raidSessionPaused
-                        and not Raider.raidSessionTransitionPending and not runtime.historicalLoaded
+                    return active and active.syncRaidId==id and runtime.CanRecordRaid(active)
                 end
                 local member=BootyLib.GuildDirectory.Find(name)
                 if not member or member.online==false then return false end
@@ -222,12 +301,18 @@ function SyncRuntime.Initialize(owner)
                 if kind=="loot" then SyncRuntime.QueueLootRefresh(id,names) elseif kind~="recorder" then changed=true end
                 QueueMaintenance(id)
             end,
+            onAuditChanged=function()
+                if Raider.Modules.RaidLog then Raider.Modules.RaidLog.RefreshVisible() end
+            end,
             onSessionDeleted=function(previous,id) runtime.OnSessionDeleted(previous,id) end,
             onAttendance=function(previous,attendance)
                 Raider.Services.Raid.PreserveLootSession(previous,attendance)
                 if attendance.syncEnded then
-                    Raider.raidSessionPaused=true;Raider.raidLiveTracking=false
+                    Raider.raidSessionPaused=true;runtime.PauseRaidRecording()
                     runtime.ShowEndedSessionPrompt(attendance)
+                elseif runtime.HasRosterRetry(attendance) then
+                    rosterRetry=true;rosterAt=rosterAt or Now()+0.25
+                    SyncRuntime.Wake()
                 end
                 if previous.raidName~=attendance.raidName then
                     Raider.Services.AutoLoot.ApplyRaidPreset(attendance.raidName);Raider.OnSettingChanged("lmAutoLootPresets")
@@ -242,12 +327,15 @@ end
 function SyncRuntime.RefreshAuthority()
     if not runtime or not runtime.replica then return false end
     local scope=Scope()
-    if not Raider.active or type(SendAddonMessage)~="function" or Raider.Database.GetSetting("raidSyncEnabled")==false then
-        if runtime.raidSync then runtime.raidSync:Stop("officer-authority-or-messaging-unavailable") end
-        SyncRuntime.Wake();return false
+    local enabled=Raider.Database.GetSetting("raidSyncEnabled")~=false
+    if not Raider.active or type(SendAddonMessage)~="function" or not enabled then
+        if runtime.raidSync then
+            if not enabled then runtime.raidSync:StopByChoice() else runtime.raidSync:Stop("officer-authority-or-messaging-unavailable") end
+        end
+        worldReadyPending=nil;ForgetTransfers();statusChanged=true;SyncRuntime.Wake();return false
     end
     if runtime.raidSync and runtime.raidSync.scope~=scope then
-        runtime.raidSync:Stop("guild-scope-changed");runtime.raidSync=nil;onlineOfficers=nil
+        runtime.raidSync:Stop("guild-scope-changed");runtime.raidSync=nil;onlineOfficers=nil;ForgetTransfers()
     end
     if not scope then SyncRuntime.Wake();return false,"guild-scope-unavailable" end
     if not DirectoryReady() then
@@ -256,19 +344,26 @@ function SyncRuntime.RefreshAuthority()
     end
     if not LocalAuthority() then
         if runtime.raidSync then runtime.raidSync:Stop("officer-authority-or-messaging-unavailable") end
-        SyncRuntime.Wake();return false
+        worldReadyPending=nil;ForgetTransfers();SyncRuntime.Wake();return false
     end
     if not runtime.raidSync then
         runtime.raidSync=Raider.Services.RaidSync.Create({db=Raider.Database.Ensure(),journal=Raider.Services.RaidJournal,
             codec=Raider.Services.RaidSyncCodec,now=Now,actor=function() return UnitName("player") end,scope=Scope,authorize=Authority,
+            rttClock=type(GetTime)=="function" and GetTime or nil,authorizeNotice=NoticeAuthority,
             isDirectoryReady=DirectoryReady,
             isOnline=function(name) local member=BootyLib.GuildDirectory.Find(name);return member and member.online~=false end,
             presenceRevision=BootyLib.GuildDirectory.GetGeneration,
             send=function(prefix,text,channel) return SendAddonMessage(prefix,text,channel) end,
             activeRaidId=function() return runtime.replica.GetJoinedRaidId() end,
+            raidLabel=function(id) return runtime.replica.GetSyncRaidLabel(id) or "with name pending" end,
+            describeTransfer=runtime.replica.DescribeSyncTransfer,
             isRaidEnabled=function(id) return runtime.replica.IsRaidSyncEnabled(id) end,
             getPendingRaidIds=function() return runtime.replica.GetPendingRaidIds() end,
-            onRaidCaughtUp=function(id) runtime.replica.OnRaidCaughtUp(id) end,
+            onRaidCaughtUp=function(id)
+                ForgetTransfers(nil,id,"receive",true)
+                runtime.replica.OnRaidCaughtUp(id)
+            end,
+            onRetiredRaidPendingCleared=runtime.replica.OnRetiredRaidPendingCleared,
             priority=function(id)
                 local current=Raider.Database.GetRaidAttendance();if current and current.syncRaidId==id then return 1 end
                 local record=Raider.Services.RaidJournal.GetRecord(BootyRaiderDB,id,"saved:flags")
@@ -281,20 +376,30 @@ function SyncRuntime.RefreshAuthority()
             stateDependencies=Raider.Services.RaidAudit.GetSavedReferenceDependencies,
             onStateAvailable=function(id,token,source) runtime.replica.OnStateSnapshotApplied(id,source);SyncRuntime.Wake() end,
             onApply=function(operation,reason,source) runtime.replica.OnOperation(operation,reason,false,source) end,
-            onConnected=function(name) runtime.replica.LogSync("Connected to "..name..". Checking raid updates.") end,
+            onConnected=function(name)
+                ForgetTransfers(name)
+                runtime.replica.LogSync("Connected to "..name..".")
+            end,
             onDisconnected=function(name,reason,reported)
+                ForgetTransfers(name)
                 if not reported then runtime.replica.LogSync("Lost connection to "..name.." ("..tostring(reason or "offline")..").") end
             end,
-            onFailure=function(message) runtime.replica.LogSync(message);statusChanged=true;SyncRuntime.Wake() end,
+            onFailure=function(message,reason,name)
+                if reason=="source-timeout" or reason=="transfer-timeout" or reason=="send-failed" then ForgetTransfers(name) end
+                runtime.replica.LogSync(message);statusChanged=true;SyncRuntime.Wake()
+            end,
+            onPeerStopped=function(name)
+                ForgetTransfers(name);runtime.replica.LogSync(name.." turned off raid synchronization.")
+            end,
+            onRaidTransfer=LogTransfer,
             onRaidDelivered=function(name,id,count,lastOperationId)
                 ArmMaintenance()
+                local sentSnapshot=transferStarts[TransferKey(name,id,"send","snapshot")]
+                ForgetTransfers(name,id,"send",true)
+                if sentSnapshot then runtime.replica.LogSync(name.." confirmed "..runtime.replica.DescribeSyncTransfer(id,"snapshot")..".") end
                 local operation=count==1 and lastOperationId and Raider.Services.RaidJournal.GetOperation(BootyRaiderDB,lastOperationId)
-                if operation and operation.kind~="raid.observe" and operation.kind~="raid.seed" and not operation.compacted then
-                    local action=Raider.Modules.RaidLog and Raider.Modules.RaidLog.FormatAction(operation) or operation.kind
-                    runtime.replica.LogSync(name.." confirmed receipt: "..tostring(action))
-                elseif count>1 then
-                    local metadata=Raider.Services.RaidJournal.GetRecord(BootyRaiderDB,id,"raid:metadata")
-                    runtime.replica.LogSync(name.." confirmed raid "..tostring(metadata and metadata.value and metadata.value.id or id).." ("..count.." updates).")
+                if count>0 and (not operation or operation.kind~="raid.observe" and operation.kind~="raid.seed") then
+                    runtime.replica.LogSyncRaidUpdates(id,name,"send",count,operation and not operation.compacted and operation or nil)
                 end
             end,
             onStatus=function(status)
@@ -303,20 +408,26 @@ function SyncRuntime.RefreshAuthority()
     end
     local ok,reason=runtime.raidSync:Start()
     if not ok then SyncRuntime.Wake();return false,reason end
-    runtime.raidSync:RefreshPresence()
+    local transport=runtime.raidSync
+    transport:RefreshPresence()
     local names={};local added=false;local snapshot=BootyLib.GuildDirectory.GetSnapshot()
     for _,member in ipairs(snapshot and snapshot.members or {}) do
         if member.online~=false and member.name~=UnitName("player") and Authority(member.name,scope) then
             names[member.name]=true
-            if not onlineOfficers or not onlineOfficers[member.name] then added=true end
+            if (not onlineOfficers or not onlineOfficers[member.name]) and not transport:HasKnownPeer(member.name) then added=true end
         end
     end
     onlineOfficers=names
-    if ok and added then runtime.raidSync:Discover() end
+    if added then transport:Discover() end
+    if worldReadyPending then
+        worldReadyPending=nil
+        transport:RefreshSchedulingPolicy();transport:RefreshPeerPath()
+    end
     SyncRuntime.Wake();return ok,reason
 end
 function SyncRuntime.Receive(prefix,text,channel,sender)
-    if prefix~=Raider.Services.RaidSync.PREFIX then return end
+    local protocol=Raider.Services.RaidSync
+    if prefix~=protocol.PREFIX and prefix~=protocol.TURBO_PREFIX and prefix~=protocol.NOTICE_PREFIX then return end
     if runtime and runtime.raidSync then
         local accepted=runtime.raidSync:Receive(prefix,text,channel,sender)
         -- Rejected input reports errors through onFailure/onStatus; unrelated input must
@@ -330,9 +441,9 @@ function SyncRuntime.Stop()
         runtime.events:SetScript("OnUpdate",nil)
         if registered then runtime.events:UnregisterEvent("CHAT_MSG_ADDON");runtime.events:UnregisterEvent("PLAYER_REGEN_ENABLED") end
     end
-    onlineOfficers=nil;registered=nil;nextWake=nil;rosterAt=nil;changed=nil;statusChanged=nil;statusRefreshAt=nil;maintenanceArmed=false;lastRosterFailure=nil
+    onlineOfficers=nil;worldReadyPending=nil;worldInstance=nil;registered=nil;nextWake=nil;rosterAt=nil;rosterRetry=nil;changed=nil;statusChanged=nil;statusRefreshAt=nil;maintenanceArmed=false;lastRosterFailure=nil
     lootRefresh={};lootRefreshAt=nil
     maintenanceJob=nil;maintenanceSeed=nil;maintenanceCursor=nil
-    maintenance={};waitingConfirmation={};compactedAt={}
+    maintenance={};waitingConfirmation={};compactedAt={};ForgetTransfers()
     if Raider.Modules.RaidSync then Raider.Modules.RaidSync.Close() end
 end

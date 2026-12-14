@@ -13,6 +13,7 @@ local indexedGuildData
 local indexedGuildGeneration, indexedGuildName, indexedGuildRealm
 local indexedGuildMembers = {}
 local emptyGuildMembers = {}
+local guildRanksPending, guildRankViewRevision = false, 0
 -- Provenance belongs to observed member objects, never persisted rank fields.
 -- Scalar values avoid retaining an attendance graph through Lua 5.0 weak keys.
 local trustedGuildRanks = setmetatable({}, { __mode = "k" })
@@ -348,28 +349,38 @@ function RaidService.HasSoftReserveRights(member, rules)
 end
 
 local contestedSource, contestedNames = nil, {}
-local function CurrentHighlyContestedItems()
-    local items = Raider.Database.GetHighlyContestedItems and Raider.Database.GetHighlyContestedItems() or {}
+local noContestedItems = {}
+function RaidService.GetHighlyContestedItems(attendance)
     local testRaid = Raider.Services.TestRaid
-    if testRaid and testRaid.IsActive and testRaid.IsActive() then items = testRaid.GetHighlyContestedItems(items) end
+    local testing = testRaid and testRaid.IsActive and testRaid.IsActive()
+    attendance = attendance or (testing and testRaid.GetAttendance())
+    local getItems = Raider.Database.GetHighlyContestedItems
+    local items = getItems and getItems(attendance and attendance.raidName) or noContestedItems
+    if testing then items = testRaid.GetHighlyContestedItems(items) end
     return items
 end
 
+local function ContestedNameKey(name)
+    local key = string.gsub(string.lower(name), " %- %a+ prio$", "")
+    if key == "chromatically tempered swords" then return "chromatically tempered sword" end
+    return key
+end
+
 function RaidService.IsHighlyContestedItem(itemReference, items)
-    items = items or CurrentHighlyContestedItems()
+    items = items or RaidService.GetHighlyContestedItems()
     if contestedSource ~= items then
         contestedSource = items
         contestedNames = {}
         local index
         for index = 1, table.getn(items) do
-            contestedNames[string.lower(items[index])] = true
+            contestedNames[ContestedNameKey(items[index])] = true
         end
     end
     local reference = tostring(itemReference or "")
     local name = Match(reference, "|h%[([^%]]+)%]|h")
     if not name and tonumber(reference) and type(GetItemInfo) == "function" then name = GetItemInfo(tonumber(reference)) end
     if not name and not tonumber(reference) then name = reference end
-    return name and contestedNames[string.lower(name)] and true or false
+    return name and contestedNames[ContestedNameKey(name)] and true or false
 end
 
 function RaidService.GetInvalidSoftReserveItemIds(member, rules, contestedItems)
@@ -392,24 +403,31 @@ function RaidService.GetInvalidSoftReserveItemIds(member, rules, contestedItems)
     return invalid
 end
 
+local reserveParticipantFields = {"members", "departedMembers"}
 function RaidService.GetSoftReserveIssues(attendance, rules)
     local issues = { missingNames = {}, invalidNames = {}, unmatchedNames = {} }
-    if not attendance or not attendance.members then return issues end
+    if not attendance then return issues end
     local importInfo = attendance.softReserveImport
-    issues.unmatchedNames = importInfo and importInfo.unmatchedNames or issues.unmatchedNames
+    if importInfo and importInfo.unmatchedReservations then
+        for _, row in ipairs(importInfo.unmatchedReservations) do
+            if table.getn(row.itemIds or {}) > 0 then table.insert(issues.unmatchedNames, row.name) end
+        end
+        table.sort(issues.unmatchedNames)
+    elseif importInfo and importInfo.unmatchedNames then issues.unmatchedNames = importInfo.unmatchedNames end
     rules = rules or Raider.Database.GetLootRules()
-    local index
-    for index = 1, table.getn(attendance.members) do
-        local member = attendance.members[index]
-        if member.name then
-            local rank = GetSoftReserveRank(member)
-            local rule = rules and rules[rank]
-            local canReserve = (rule and rule.sr) or (not rule and defaultSoftReserveRanks[rank])
-            local hasReserve = member.srItemIds and table.getn(member.srItemIds) > 0
-            if canReserve and not hasReserve and not member.srOptOut and importInfo then
-                table.insert(issues.missingNames, member.name)
-            elseif hasReserve and table.getn(RaidService.GetInvalidSoftReserveItemIds(member, rules)) > 0 then
-                table.insert(issues.invalidNames, member.name)
+    local contestedItems = RaidService.GetHighlyContestedItems(attendance)
+    for _, field in ipairs(reserveParticipantFields) do
+        for _, member in ipairs(attendance[field] or {}) do
+            if member.name then
+                local hasReserve = member.srItemIds and table.getn(member.srItemIds) > 0
+                if hasReserve then
+                    if table.getn(RaidService.GetInvalidSoftReserveItemIds(member, rules, contestedItems)) > 0 then
+                        table.insert(issues.invalidNames, member.name)
+                    end
+                elseif importInfo and RaidService.HasSoftReserveRights(member, rules)
+                    and not Raider.Services.RaidRes.HasNoReserve(attendance, member) then
+                    table.insert(issues.missingNames, member.name)
+                end
             end
         end
     end
@@ -450,7 +468,7 @@ function RaidService.GetSoftReserveRollRights(itemLink)
     local rules = Raider.Database.GetLootRules()
     if testing then rules = testRaid.GetLootRules(rules) end
     if not testing then RaidService.RefreshGuildRanks(attendance) end
-    local contested = RaidService.IsHighlyContestedItem(itemLink)
+    local contested = RaidService.IsHighlyContestedItem(itemLink, RaidService.GetHighlyContestedItems(attendance))
     local hasReserve = false
     if attendance and attendance.members then
         local memberIndex
@@ -1197,9 +1215,33 @@ local function GetGuildMemberIndex(guildData)
     return indexedGuildMembers
 end
 
+function RaidService.GetGuildRankViewRevision() return guildRankViewRevision end
+
+function RaidService.GetRosterGuildRank(member)
+    local rank = member.guildRank
+    if rank and rank ~= "" then return rank end
+    if guildRanksPending and member.raidIndex and not member.leftAt and trustedGuildRanks[member] == nil then
+        return "Pending"
+    end
+    return "Guest"
+end
+
+function RaidService.PreserveRosterGuildRank(previous, projected)
+    local rank = trustedGuildRanks[previous]
+    if rank == nil then return end
+    projected.guildRank = rank or ""
+    projected.guildMember = rank ~= false
+    trustedGuildRanks[projected] = rank
+end
+
 local function CurrentGuildMembers()
     local guildData = Raider.Database.GetRosterData()
     local inGuild = type(IsInGuild) ~= "function" or IsInGuild()
+    local pending = not guildData and type(IsInGuild) == "function" and inGuild and inGuild ~= 0 and true or false
+    if pending ~= guildRanksPending then
+        guildRanksPending = pending
+        guildRankViewRevision = guildRankViewRevision + 1
+    end
     if not inGuild or inGuild == 0 then
         if indexedGuildData then
             indexedGuildData, indexedGuildGeneration, indexedGuildName, indexedGuildRealm = nil, nil, nil, nil
@@ -1242,6 +1284,7 @@ function RaidService.RefreshGuildRanks(attendance)
             changed = true
         end
     end
+    if changed then guildRankViewRevision = guildRankViewRevision + 1 end
     return changed
 end
 
@@ -1277,7 +1320,10 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
     end
     local guildMembers, pendingGuild, authoritativeGuild = CurrentGuildMembers()
 
-    local previousLoot, previousReserves, previousReyCoin, previousReyCoinItems, previousSrConsumed, previousGuild, previousJoins = {}, {}, {}, {}, {}, {}, {}
+    -- One borrowed index preserves participant history without copying an SR
+    -- descriptor and seven lookup tables for every complete roster observation.
+    local previousMembers = {}
+    local previousGuild = pendingGuild and {} or nil
     local currentRaidName = GetRealZoneText() or ""
     local previousAttendance = Raider.Database.GetRaidAttendance()
     local activeSession = not freshSession and Raider.Services.RaidRes and Raider.Services.RaidRes.HasSession(previousAttendance)
@@ -1297,13 +1343,8 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
             for previousIndex = 1, table.getn(collection or {}) do
                 local previousMember = collection[previousIndex]
                 local key = string.lower(previousMember.name or "")
-                previousLoot[key] = previousMember.loot or {}
-                previousReserves[key] = { text = previousMember.sr or "", itemIds = previousMember.srItemIds, sourceName = previousMember.srSourceName, exception = previousMember.srException, optOut = previousMember.srOptOut, entitlementAuditFailure = previousMember.entitlementAuditFailure }
-                previousJoins[key] = previousMember.joinedAt or previousAttendance.sessionStartedAt or previousAttendance.scannedAt or scanTimestamp
-                previousReyCoin[key] = previousMember.reyCoinUsedAt
-                previousReyCoinItems[key] = previousMember.reyCoinItemLink
-                previousSrConsumed[key] = previousMember.srConsumedAt
-                if pendingGuild and trustedGuildRanks[previousMember] ~= nil then previousGuild[key] = previousMember end
+                previousMembers[key] = previousMember
+                if previousGuild and trustedGuildRanks[previousMember] ~= nil then previousGuild[key] = previousMember end
             end
         end
     end
@@ -1315,19 +1356,20 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
         if type(name) ~= "string" or name == "" or presentNames[string.lower(name)] then
             return nil, "The physical raid roster is incomplete or has duplicate names. Retry when all members are available."
         end
-        presentNames[string.lower(name)] = true
-        local guildMember = guildMembers[string.lower(name)]
-        local previousGuildMember = previousGuild[string.lower(name)]
+        local key = string.lower(name)
+        presentNames[key] = true
+        local previousMember = previousMembers[key]
+        local guildMember = guildMembers[key]
+        local previousGuildMember = previousGuild and previousGuild[key]
         local trustedRank = previousGuildMember and trustedGuildRanks[previousGuildMember]
         if not guildMember and type(trustedRank) == "string" then
             guildMember = {rank = trustedRank, publicNote = previousGuildMember.publicNote,
                 officerNote = previousGuildMember.officerNote, class = previousGuildMember.class}
         end
-        local previousReserve = previousReserves[string.lower(name)]
         table.insert(members, {
             raidIndex = raidIndex,
             name = name,
-            joinedAt = previousJoins[string.lower(name)] or scanTimestamp,
+            joinedAt = previousMember and (previousMember.joinedAt or previousAttendance.sessionStartedAt or previousAttendance.scannedAt) or scanTimestamp,
             raidRank = tonumber(raidRank) or 0,
             subgroup = subgroup or 0,
             level = level or 0,
@@ -1340,16 +1382,16 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
             publicNote = guildMember and guildMember.publicNote or "",
             officerNote = guildMember and guildMember.officerNote or "",
             guildMember = guildMember and true or false,
-            sr = previousReserve and previousReserve.text or "",
-            srItemIds = previousReserve and previousReserve.itemIds or nil,
-            srSourceName = previousReserve and previousReserve.sourceName or nil,
-            srException = previousReserve and previousReserve.exception or nil,
-            srOptOut = previousReserve and previousReserve.optOut or nil,
-            entitlementAuditFailure = previousReserve and previousReserve.entitlementAuditFailure or nil,
-            srConsumedAt = previousSrConsumed[string.lower(name)],
-            reyCoinUsedAt = previousReyCoin[string.lower(name)],
-            reyCoinItemLink = previousReyCoinItems[string.lower(name)],
-            loot = previousLoot[string.lower(name)] or {},
+            sr = previousMember and previousMember.sr or "",
+            srItemIds = previousMember and previousMember.srItemIds or nil,
+            srSourceName = previousMember and previousMember.srSourceName or nil,
+            srException = previousMember and previousMember.srException or nil,
+            srOptOut = previousMember and previousMember.srOptOut or nil,
+            entitlementAuditFailure = previousMember and previousMember.entitlementAuditFailure or nil,
+            srConsumedAt = previousMember and previousMember.srConsumedAt,
+            reyCoinUsedAt = previousMember and previousMember.reyCoinUsedAt,
+            reyCoinItemLink = previousMember and previousMember.reyCoinItemLink,
+            loot = previousMember and previousMember.loot or {},
         })
     end
     -- The native count may change while its individual slots are being read.
@@ -1371,7 +1413,8 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
                 if key ~= "" and not presentNames[key] and not archivedNames[key] then
                     departedMembers = departedMembers or {}
                     local departed = ArchiveLootMember(member)
-                    departed.joinedAt = previousJoins[key]
+                    local previousMember = previousMembers[key]
+                    departed.joinedAt = previousMember.joinedAt or previousAttendance.sessionStartedAt or previousAttendance.scannedAt or scanTimestamp
                     departed.leftAt = member.leftAt or math.max(scanTimestamp, departed.joinedAt)
                     table.insert(departedMembers, departed)
                     archivedNames[key] = true
@@ -1418,13 +1461,19 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
             if authoritativeGuild then
                 local guildMember = guildMembers[key]
                 trustedGuildRanks[member] = guildMember and (guildMember.rank or "") or false
-            elseif pendingGuild and previousGuild[key] then
+            elseif previousGuild and previousGuild[key] then
                 trustedGuildRanks[member] = trustedGuildRanks[previousGuild[key]]
             end
         end
     end
+    local reserves=Raider.Services.RaidRes
+    local lateReserves,importChanged
+    if preservePrevious and attendance.softReserveImport and reserves and reserves.Reconcile then
+        local _,assigned,changed=reserves.Reconcile(previousAttendance,attendance)
+        lateReserves,importChanged=assigned,changed
+    end
     if preservePrevious and attendance.syncRaidId and Raider.Services.RaidAudit then
-        local ok,reason=Raider.Services.RaidAudit.ObserveRoster(attendance)
+        local ok,reason=Raider.Services.RaidAudit.ObserveRoster(attendance,lateReserves,importChanged,previousAttendance)
         if not ok then return nil,reason end
     end
     return table.getn(members), attendance, previousAttendance, preservePrevious
@@ -1719,7 +1768,7 @@ function RaidService.SendLootRules(rules)
         if hasSR then parts[table.getn(parts) + 1] = hasContested and "SR + HCI" or "SR" end
         if hasReyCoin then parts[table.getn(parts) + 1] = "RC" end
         if hasCSR then parts[table.getn(parts) + 1] = "CSR" end
-        local rights = table.getn(parts) > 0 and table.concat(parts, ", ") or "None"
+        local rights = table.getn(parts) > 0 and table.concat(parts, ", ") or "Standard MS/OS"
         sent, errorMessage = RaidService.SendLootMessage("RankRules", {rank=rankName, rights=rights})
         if not sent then return false, errorMessage end
     end
@@ -1758,7 +1807,7 @@ function RaidService.MoveMemberToGroup(member, targetGroup)
     local counts = RaidService.GetGroupCounts()
     if counts[group] >= 5 and currentGroup ~= group then return false end
     if currentGroup == group then return true end
-    SetRaidSubgroup(memberIndex, group)
+    if SetRaidSubgroup(memberIndex, group) == false then return false end
     member.raidIndex = memberIndex
     member.subgroup = group
     return true
@@ -1768,14 +1817,16 @@ function RaidService.MoveMemberToSlot(member, targetMember, targetGroup)
     if not member then return false end
     local memberIndex, memberGroup = FindCurrentRaidMember(member.name)
     if not memberIndex then return false end
+    local group = math.max(1, math.min(8, tonumber(targetGroup) or 1))
+    -- Slot positions within one subgroup are owned by the display.
+    if memberGroup == group then return true end
     local targetIndex, targetMemberGroup = nil, nil
     if targetMember then targetIndex, targetMemberGroup = FindCurrentRaidMember(targetMember.name) end
     if targetIndex and targetIndex ~= memberIndex and memberGroup ~= targetMemberGroup and type(SwapRaidSubgroup) == "function" then
-        SwapRaidSubgroup(memberIndex, targetIndex)
-        return true
+        return SwapRaidSubgroup(memberIndex, targetIndex) ~= false
     end
     if targetIndex and memberGroup == targetMemberGroup then return true end
-    return RaidService.MoveMemberToGroup(member, targetGroup)
+    return RaidService.MoveMemberToGroup(member, group)
 end
 
 function RaidService.CanConvertPartyToRaid()
@@ -1796,7 +1847,7 @@ function RaidService.GetFilterValues(members)
     local memberIndex
     for memberIndex = 1, table.getn(members) do
         local className = members[memberIndex].class ~= "" and members[memberIndex].class or "Unknown"
-        local rankName = members[memberIndex].guildRank ~= "" and members[memberIndex].guildRank or "Guest"
+        local rankName = RaidService.GetRosterGuildRank(members[memberIndex])
         if not seenClasses[className] then seenClasses[className] = true; classes[table.getn(classes) + 1] = className end
         if not seenRanks[rankName] then seenRanks[rankName] = true; ranks[table.getn(ranks) + 1] = rankName end
     end

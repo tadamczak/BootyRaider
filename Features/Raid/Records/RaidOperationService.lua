@@ -313,6 +313,11 @@ function Operations.CreateReceiver(journal,db,options)
         })
     end
 
+    function receiver.PushStateEntry(job,entry,owned)
+        if owned and job.PushDecoded then return job:PushDecoded(entry) end
+        return job:Push(entry)
+    end
+
     function receiver.Publish(operation,status,source,scope)
         if options.onApply and status~="checkpoint-marker" and status~="history-hydrated" and status~="session-retired" then
             options.onApply(operation,status,source,scope)

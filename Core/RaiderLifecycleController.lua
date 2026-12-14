@@ -7,7 +7,12 @@ local function CleanupMessage(value, fallback)
     return tostring(value or fallback or "BootyRaider cleanup failed.")
 end
 
+function Runtime.ActionMessage(message)
+    if message=="reconciliation-pending" then return "BootyRaider is still preparing the local raid history. Try again shortly." end
+    return message
+end
 function Runtime.Print(message)
+    message=Runtime.ActionMessage(message)
     if Runtime.host and Runtime.host.Print then Runtime.host.Print(message)
     elseif DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("[BootyRaider] " .. tostring(message)) end
 end
@@ -27,6 +32,44 @@ function Runtime.GetAttendance()
 end
 function Runtime.IsInRaid() return Runtime.IsTestRaid() or Raider.Services.Raid.IsInRaid() end
 function Runtime.ActiveRaidService() return Runtime.IsTestRaid() and Raider.Services.TestRaid or Raider.Services.Raid end
+function Runtime.CanRecordRaid(attendance)
+    if not Raider.active or not Runtime.session or not Raider.raidRecordingWanted
+        or not Raider.raidSessionDraft or not Raider.raidScanReady or Raider.pendingRaidSessionId
+        or Raider.raidSessionPaused or Raider.raidSessionTransitionPending or Runtime.historicalLoaded
+        or Runtime.IsTestRaid() or not Raider.Services.Raid.IsInRaid() then return false end
+    attendance=attendance or Raider.Database.GetRaidAttendance()
+    if not Raider.Services.RaidRes.HasSession(attendance) or attendance.syncEnded
+        or not Runtime.session:HasAcceptedPhysicalRaid(attendance) then return false end
+    return true,attendance
+end
+function Runtime.GetRaidRecordingStatus()
+    if not Raider.active or not Runtime.session or Runtime.IsTestRaid() then return nil end
+    local attendance=Raider.Database.GetRaidAttendance()
+    if not Raider.Services.RaidRes.HasSession(attendance) then return nil end
+    if Runtime.historicalLoaded or attendance.syncEnded then return "saved" end
+    if Runtime.CanRecordRaid(attendance) then return "recording" end
+    if Raider.raidSessionTransitionPending or not Raider.Services.Raid.IsInRaid()
+        or not Runtime.session:HasAcceptedPhysicalRaid(attendance) then return "waiting" end
+    return "paused"
+end
+function Runtime.PauseRaidRecording()
+    Runtime.rosterRetryRaidId=nil;Runtime.rosterRetryStartedAt=nil
+    if Runtime.sessionController then Runtime.sessionController:PauseRecording() end
+end
+function Runtime.ResumeWithCurrentGroup()
+    if not Raider.active or not Raider.raidSessionDraft or Raider.pendingRaidSessionId or Runtime.IsTestRaid()
+        or not Raider.Services.Raid.IsInRaid() then return false,"Join a raid and open an active session to start recording." end
+    local attendance=Raider.Database.GetRaidAttendance()
+    if not Raider.Services.RaidRes.HasSession(attendance) or attendance.syncEnded then return false,"This session must be active before recording." end
+    local ok,reason=Runtime.sessionController:RefreshCurrentRaid()
+    if not ok then return false,reason end
+    Runtime.rosterRetryRaidId=nil;Runtime.rosterRetryStartedAt=nil
+    Runtime.pendingRecordingPrompt=nil
+    Runtime.CloseSessionPrompts()
+    Runtime.worldContext.context.active=false
+    Runtime.worldContext.Update()
+    return true
+end
 function Runtime.RefreshViews()
     local _,view
     for _,view in pairs(Runtime.views) do if view.Refresh then view:Refresh() end end
@@ -46,8 +89,14 @@ function Runtime.WantsGuildDirectory()
     end
     return false
 end
+function Runtime.GetPhysicalInstanceState()
+    if type(IsInInstance)~="function" then return false,"",false end
+    local inside,kind=IsInInstance()
+    return inside,kind,true
+end
 function Runtime.RequestHistoryAuthority()
-    if BootyLib.Runtime and BootyLib.Runtime.RefreshDirectory then BootyLib.Runtime.RefreshDirectory(true) end
+    local shared=BootyLib.Core.Runtime
+    if shared and shared.RefreshDirectory then shared.RefreshDirectory(true) end
 end
 function Runtime.OnGuildDirectoryUpdated()
     if not Raider.active then return end
@@ -56,7 +105,24 @@ function Runtime.OnGuildDirectoryUpdated()
     Runtime.RefreshViews()
 end
 function Runtime.CaptureActiveRoster()
-    return Runtime.sessionController:CaptureActiveRoster()
+    local count,reason=Runtime.sessionController:CaptureActiveRoster()
+    if count~=nil then Runtime.rosterRetryRaidId=nil;Runtime.rosterRetryStartedAt=nil
+    elseif reason=="raid-sr-projection-pending" then
+        local attendance=Raider.Database.GetRaidAttendance()
+        Runtime.rosterRetryRaidId=attendance and attendance.syncRaidId
+        Runtime.rosterRetryStartedAt=attendance and attendance.sessionStartedAt
+    end
+    return count,reason
+end
+function Runtime.HasRosterRetry(attendance)
+    if not Runtime.rosterRetryRaidId then return false end
+    attendance=attendance or Raider.Database.GetRaidAttendance()
+    if not attendance or attendance.syncRaidId~=Runtime.rosterRetryRaidId
+        or attendance.sessionStartedAt~=Runtime.rosterRetryStartedAt then
+        Runtime.rosterRetryRaidId=nil;Runtime.rosterRetryStartedAt=nil
+        return false
+    end
+    return Runtime.CanRecordRaid(attendance)
 end
 function Runtime.RequestRaidScan()
     if not Raider.active or not Raider.pendingRaidSessionId then return false end
@@ -76,23 +142,34 @@ function Runtime.SaveSession(options)
     if type(options)=="table" and options.endSession and Runtime.ShowEndedSessionPrompt(Raider.Database.GetRaidAttendance()) then
         return false,"This raid has already ended. Choose Continue Session or Quit."
     end
-    local saved,failure=Runtime.sessionController:Complete(options)
-    if saved then Runtime.CloseSessionPrompts(); Runtime.RefreshViews() end
-    return saved,failure
+    local saved,failure,reconcilingRaid=Runtime.sessionController:Complete(options)
+    if saved then
+        if not Raider.raidSessionDraft then
+            Runtime.joinedActiveRaidId=nil
+            Runtime.PauseRaidRecording()
+        end
+        Runtime.CloseSessionPrompts();Runtime.RefreshViews()
+    end
+    return saved,failure,reconcilingRaid
 end
 function Runtime.QuitSession(leaveOnly)
     local ok,reason=Runtime.sessionController:Quit(leaveOnly)
     if ok==false then return false,reason end
+    Runtime.joinedActiveRaidId=nil
+    Runtime.pendingRecordingPrompt=nil
+    Runtime.PauseRaidRecording()
     Runtime.CloseSessionPrompts()
     Runtime.RefreshViews()
     return true
 end
 function Runtime.OnSessionDeleted(previous,id)
+    Runtime.pendingRecordingPrompt=nil
     Runtime.CloseSessionPrompts()
     local view=Runtime.views.raid
     if view and view.CancelSessionSave then view:CancelSessionSave() end
     local ok,reason=Runtime.sessionController:Quit(true)
-    if ok==false then Runtime.Print(reason) end
+    if ok==false then Runtime.Print(reason) else Runtime.joinedActiveRaidId=nil end
+    Runtime.PauseRaidRecording()
     Runtime.Print("The active raid session was deleted. Saved snapshots are preserved.")
 end
 function Runtime.AcceptLoadedSnapshot()
@@ -107,12 +184,21 @@ function Runtime.AcceptLoadedSnapshot()
     Runtime.worldContext.Update()
     return accepted
 end
+local checkingSavedRaidReload
 function Runtime.IsBusy()
     local loot=Raider.Modules.MasterLootWindow
-    return Raider.raidSessionDraft or Raider.pendingRaidSessionId ~= nil or Runtime.IsTestRaid()
-        or Raider.raidScanReady and not Runtime.historicalLoaded
+    return Raider.pendingRaidSessionId ~= nil or Runtime.IsTestRaid()
         or Raider.Services.Raid.HasPendingReyCoinAward() or Raider.Services.Raid.HasPendingSoftReserveTrade()
-        or loot and loot.IsBusy and loot.IsBusy() or false
+        or loot and loot.IsBusy and loot.IsBusy()
+        or not checkingSavedRaidReload and (Raider.raidSessionDraft or Raider.raidScanReady and not Runtime.historicalLoaded) or false
+end
+
+local function HasRecoverableSavedRaid()
+    local attendance=Raider.Database.GetRaidAttendance()
+    if not attendance or not attendance.snapshotId or not attendance.syncRaidId or not attendance.lastSavedAt or not Runtime.replica then return false end
+    local _,snapshot=Raider.Database.GetSavedRaidState(attendance.snapshotId)
+    if not snapshot or snapshot.syncRaidId~=attendance.syncRaidId or snapshot.savedAt~=attendance.lastSavedAt then return false end
+    return not Runtime.replica.GetStatus(attendance.syncRaidId).needsAttention
 end
 
 local function Reload()
@@ -121,7 +207,14 @@ local function Reload()
         Runtime.Print("Cannot verify active Booty work before reloading.")
         return false
     end
-    local checked, allowed, reason = pcall(shared.CanReload)
+    -- Saving an active raid makes it recoverable. Only its active-session
+    -- condition is exempt while the shared guard checks every product.
+    local previousCheck=checkingSavedRaidReload
+    local checked, allowed, reason = pcall(function()
+        checkingSavedRaidReload=HasRecoverableSavedRaid()
+        return shared.CanReload()
+    end)
+    checkingSavedRaidReload=previousCheck
     if not checked or not allowed then
         Runtime.Print(CleanupMessage(reason or allowed,"Finish active Booty work before reloading."))
         return false
@@ -139,13 +232,13 @@ local function RaidPromptOwner()
 end
 local function RegisterPrompts()
     StaticPopupDialogs["BOOTY_RAIDER_ATTENDANCE_RELOAD"]={
-        bootyProjectTitle="Save Raid",bootyProjectOwner=RaidPromptOwner,text="Raid data is saved in memory. Reload the UI now to write it to disk?",
+        bootyProjectDecorate=Raider.Artwork and Raider.Artwork.AttachWindow,bootyProjectTitle="Save Raid",bootyProjectOwner=RaidPromptOwner,text="Raid data is saved in memory. Reload the UI now to write it to disk?",
         button1="Reload now",button2="Later",OnAccept=Reload,
         OnCancel=function() Runtime.Print("Raid data remains in memory until /reload or normal logout.") end,
         timeout=0,whileDead=1,hideOnEscape=1,
     }
     StaticPopupDialogs["BOOTY_RAIDER_START_RAID_REMINDER"]={
-        bootyProjectTitle="Start Raid",bootyProjectOwner=RaidPromptOwner,
+        bootyProjectDecorate=Raider.Artwork and Raider.Artwork.AttachWindow,bootyProjectTitle="Start Raid",bootyProjectOwner=RaidPromptOwner,
         text="You entered a raid instance without an active BootyRaider session.",button1="Later",button2="New Raid",
         OnAccept=function() Raider.raidStartReminderContext=Raider.raidStartReminderShownContext end,
         OnCancel=function()
@@ -160,9 +253,85 @@ end
 local function HideTransitionPrompt()
     if Runtime.transitionPrompt then Runtime.transitionPrompt:Hide() end
 end
+local function HideRecordingPrompt()
+    if Runtime.recordingPrompt then Runtime.recordingPrompt:Hide() end
+end
+local function RecordingAttendance()
+    if not Raider.active or not Raider.raidSessionDraft or not Raider.raidScanReady
+        or Raider.pendingRaidSessionId or Runtime.IsTestRaid() then return nil end
+    local attendance=Raider.Database.GetRaidAttendance()
+    if Raider.Services.RaidRes.HasSession(attendance) and not attendance.syncEnded then return attendance end
+end
+local function ArmRecordingPrompt()
+    local attendance=RecordingAttendance()
+    Runtime.pendingRecordingPrompt=attendance and {syncRaidId=attendance.syncRaidId,
+        snapshotId=attendance.snapshotId,sessionStartedAt=attendance.sessionStartedAt}
+end
+function Runtime.OfferRecording(contextKey)
+    local attendance=RecordingAttendance()
+    if not attendance or not Raider.Services.Raid.IsInRaid() or Runtime.CanRecordRaid(attendance)
+        or Runtime.ShowEndedSessionPrompt(attendance) then return false end
+    local dialog=Runtime.recordingPrompt
+    if not dialog then
+        dialog=Raider.Modules.RaidSession.CreateRecordingPrompt(RaidPromptOwner)
+        Runtime.recordingPrompt=dialog
+    end
+    Runtime.pendingRecordingPrompt=nil
+    dialog.no:SetText(contextKey and "End & Save" or "Cancel")
+    if contextKey then dialog.close:Show() else dialog.close:Hide() end
+    local function IsCurrent()
+        local current=RecordingAttendance()
+        return Raider.Services.RaidSession.IsSameRecording(attendance,current) and not Runtime.ShowEndedSessionPrompt(current)
+    end
+    local function Resume()
+        if not IsCurrent() then return end
+        local resumed,reason=Runtime.ResumeWithCurrentGroup()
+        if not resumed then Runtime.Print(reason or "The current raid roster is not ready. Try again in a moment.") end
+        Runtime.RefreshViews()
+    end
+    local function EndAndSave()
+        if not IsCurrent() then return end
+        Runtime.OpenView("raid")
+        local view=Runtime.GetView("raid")
+        if view and view.OpenSaveDialog then view:OpenSaveDialog(contextKey,true) end
+    end
+    dialog:Open("Refresh the roster from your current group and start recording this session? Matching members keep their loot and Soft Reserves.",
+        Resume,contextKey and EndAndSave or nil)
+    return true
+end
+local function OfferPendingRecording()
+    local pending=Runtime.pendingRecordingPrompt
+    if not pending or Raider.raidPhysicalRosterReady~=true then return end
+    local attendance=RecordingAttendance()
+    if not attendance or attendance.syncRaidId~=pending.syncRaidId
+        or attendance.sessionStartedAt~=pending.sessionStartedAt or attendance.snapshotId~=pending.snapshotId then
+        Runtime.pendingRecordingPrompt=nil
+        return
+    end
+    Runtime.OfferRecording()
+end
+function Runtime.OnRaidJoined(id)
+    local attendance=RecordingAttendance()
+    if not attendance or attendance.syncRaidId~=id then return end
+    -- Recovered sessions still need confirmation before recording the current
+    -- group. Track the explicit active join separately from that safeguard.
+    Runtime.joinedActiveRaidId=id
+    ArmRecordingPrompt()
+    Runtime.worldContext.Update()
+    local view=Runtime.views.raid
+    if view and view.page:IsVisible() then view:Refresh() end
+end
+function Runtime.ContinueSession(contextKey)
+    Runtime.sessionController:Continue(contextKey)
+    if contextKey=="outside-raid-context" and not Raider.Services.Raid.IsInRaid() then
+        Runtime.PauseRaidRecording()
+        ArmRecordingPrompt()
+    end
+end
 function Runtime.CloseSessionPrompts()
     if Runtime.worldContext then Runtime.worldContext:CancelConfirmation() end
     HideTransitionPrompt()
+    HideRecordingPrompt()
     local view=Runtime.views.raid
     if view and view.HideSessionTransitionPrompt then view:HideSessionTransitionPrompt() end
     if Runtime.endedSessionPrompt then Runtime.endedSessionPrompt:Hide() end
@@ -176,7 +345,8 @@ function Runtime.ShowEndedSessionPrompt(attendance)
     if Runtime.replica.GetRaidInfo(id).lifecycle~="ended" then return false end
     local status=Runtime.replica.GetStatus(id)
     local revision=status.lifecycleRevision
-    Raider.raidSessionPaused=true;Raider.raidLiveTracking=false
+    Runtime.pendingRecordingPrompt=nil
+    Raider.raidSessionPaused=true;Runtime.PauseRaidRecording()
     local dialog=Runtime.endedSessionPrompt
     if dialog and dialog.raidId==id and dialog.endRevision==revision then return true end
     Runtime.CloseSessionPrompts()
@@ -184,6 +354,7 @@ function Runtime.ShowEndedSessionPrompt(attendance)
     if view and view.CancelSessionSave then view:CancelSessionSave() end
     if not dialog then
         dialog=UI.Window.CreateProjectConfirmation("BootyRaiderSessionEnded","Raid ended","Continue Session","raids",{modal=false})
+        if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
         if UI.WindowStack then UI.WindowStack.SetOwner(dialog,RaidPromptOwner) end
         dialog:SetWidth(430);dialog.no:SetText("Quit");dialog.no:SetWidth(96);dialog.yes:SetWidth(132)
         dialog.yes:ClearAllPoints();dialog.yes:SetPoint("BOTTOMRIGHT",dialog,"BOTTOMRIGHT",-8,8)
@@ -235,8 +406,15 @@ local function ShowTransitionPrompt(contextKey)
     if Runtime.ShowEndedSessionPrompt(attendance) then return false end
     if not Raider.raidSessionDraft or not Raider.Services.RaidRes.HasSession(attendance) then Runtime.CloseSessionPrompts(); return false end
     Runtime.sessionController:ConfirmTransition(contextKey)
+    if string.find(contextKey or "","different-raid-context|",1,true)==1 then
+        HideTransitionPrompt()
+        Runtime.PauseRaidRecording()
+        return Runtime.OfferRecording(contextKey)
+    end
+    HideRecordingPrompt()
     if not Runtime.transitionPrompt then
         local dialog=UI.Window.CreateProjectConfirmation("BootyRaiderSessionTransition","Raid session is still active","Continue Session","raids",{modal=false})
+        if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
         if UI.WindowStack then UI.WindowStack.SetOwner(dialog, function()
             local host = Runtime.host
             return host and (host.windows and host.windows.raid or host.window)
@@ -250,19 +428,12 @@ local function ShowTransitionPrompt(contextKey)
         Runtime.transitionPrompt=dialog
     end
     local dialog=Runtime.transitionPrompt
-    local message=string.find(contextKey or "","different-raid-context|",1,true)==1
-        and "You joined a different raid. Continue this session, or save and end it before starting a new one?"
-        or "You left the raid context. Continue this session, or save and end it?"
+    local message="You left the raid context. Continue this session, or save and end it?"
     dialog.contextKey=contextKey
     dialog:Open(message,function()
         if Runtime.ShowEndedSessionPrompt(Raider.Database.GetRaidAttendance()) then return end
         if Raider.Database.GetRaidAttendance()~=attendance or not Raider.raidSessionDraft then Runtime.CloseSessionPrompts(); return end
-        Runtime.sessionController:Continue(contextKey)
-        if string.find(contextKey or "","different-raid-context|",1,true)==1 then
-            Runtime.OpenView("raid")
-            local view=Runtime.GetView("raid")
-            if view and view.OfferCurrentRaidRefresh then view:OfferCurrentRaidRefresh() end
-        end
+        Runtime.ContinueSession(contextKey)
         Runtime.RefreshViews()
     end,function()
         if Runtime.ShowEndedSessionPrompt(Raider.Database.GetRaidAttendance()) then return end
@@ -305,23 +476,18 @@ local function Dispatch()
         local view=Runtime.views.raid
         if view and view.OnGroupChanged then view:OnGroupChanged() end
     elseif event=="CHAT_MSG_LOOT" then
-        if not BootyRaiderDB.raidLiveTrackingEnabled or Raider.raidSessionPaused or Raider.raidSessionTransitionPending
-            or Runtime.IsTestRaid() or not Raider.Services.Raid.IsInRaid() then return end
-        local attendance=Raider.Database.GetRaidAttendance()
-        if Raider.Services.RaidRes.HasSession(attendance) then
-            local recorded,name=Raider.Services.Raid.RecordLoot(arg1)
-            if recorded then Raider.Modules.RaidSyncRuntime.QueueLootRefresh(attendance.syncRaidId,name and {[string.lower(name)]=true}) end
-        end
+        local recording,attendance=Runtime.CanRecordRaid()
+        if not recording then return end
+        local recorded,name=Raider.Services.Raid.RecordLoot(arg1)
+        if recorded then Raider.Modules.RaidSyncRuntime.QueueLootRefresh(attendance.syncRaidId,name and {[string.lower(name)]=true}) end
     else
         Runtime.worldContext.Update()
         local view=Runtime.views.raid
         if event=="RAID_ROSTER_UPDATE" and view and view.OnRosterUpdate then view:OnRosterUpdate() end
         if Raider.Modules.RaidSyncRuntime then
             if event=="RAID_ROSTER_UPDATE" then Raider.Modules.RaidSyncRuntime.OnRosterUpdate()
-            elseif event=="PLAYER_ENTERING_WORLD" then
-                Raider.Modules.RaidSyncRuntime.RefreshAuthority()
-                if Runtime.raidSync then Runtime.raidSync:Discover();Raider.Modules.RaidSyncRuntime.Wake() end
-            end
+            elseif event=="PLAYER_ENTERING_WORLD" then Raider.Modules.RaidSyncRuntime.OnWorldReady()
+            elseif event=="ZONE_CHANGED_NEW_AREA" then Raider.Modules.RaidSyncRuntime.OnWorldReady(true) end
         end
     end
 end
@@ -336,6 +502,7 @@ function Runtime.Initialize(host)
                 Raider.active=true
                 for _,name in ipairs(eventNames) do Runtime.events:RegisterEvent(name) end
                 InstallLootHook()
+                Runtime.worldContext.Update()
                 if Raider.Modules.RaidSyncRuntime then Raider.Modules.RaidSyncRuntime.Initialize(Runtime) end
                 local ready,message=Runtime.nativeRaidTab:Sync()
                 if ready==false and message then return false,message end
@@ -388,19 +555,21 @@ function Runtime.Initialize(host)
         getHistoricalLoaded=function() return Runtime.historicalLoaded end,
         clearSelection=function() if Runtime.views.raid then Runtime.views.raid:ClearSelection() end end,
         showSavedPopup=function() UI.ShowOpaquePopup("BOOTY_RAIDER_ATTENDANCE_RELOAD") end,
-        isLiveTrackingWanted=function() return BootyRaiderDB.raidLiveTrackingEnabled and true or false end,
         canStartNewRaid=function()
             if Raider.raidSessionDraft or Raider.raidScanReady or Runtime.IsTestRaid() then return false,"Finish the current session or scan first." end
+            local allowed,reason=Raider.Modules.RaidSession.CheckActiveRaidLimit(Runtime.replica)
+            if not allowed then return false,reason end
             return Raider.Modules.RaidSyncRuntime.CanJoinRaid()
         end,
         applyRaidPreset=Raider.Services.AutoLoot.ApplyRaidPreset,
     })
     RegisterPrompts()
-    Runtime.sessionController:RestoreActive()
+    Runtime.sessionController:RestoreActive();ArmRecordingPrompt()
     Runtime.worldContext=Raider.Modules.RaidSession.CreateWorldContextController({
         getAttendance=Raider.Database.GetRaidAttendance,getZone=function() return GetRealZoneText() or "" end,
-        getInstanceState=function() if type(IsInInstance)=="function" then return IsInInstance() end return false,"" end,
+        getInstanceState=Runtime.GetPhysicalInstanceState,
         hasSession=Raider.Services.RaidRes.HasSession,isSessionDraft=function() return Raider.raidSessionDraft end,
+        isHistoricalLoaded=function() return Runtime.historicalLoaded end,
         isTestRaid=Runtime.IsTestRaid,isInRaid=Raider.Services.Raid.IsInRaid,
         getReminderContext=function() return Raider.raidStartReminderContext end,
         setReminderContext=function(value) Raider.raidStartReminderContext=value end,
@@ -414,6 +583,7 @@ function Runtime.Initialize(host)
         hideRaidStartReminder=function() UI.HideOpaquePopup("BOOTY_RAIDER_START_RAID_REMINDER") end,
         showSessionTransitionPrompt=ShowTransitionPrompt,hideSessionTransitionPrompt=HideTransitionPrompt,
         handleEndedSession=Runtime.ShowEndedSessionPrompt,
+        onStableRaid=OfferPendingRecording,
     })
     Runtime.nativeRaidTab=Raider.Modules.NativeRaidTab.Create({
         isEnabled=function() return Raider.active and not Runtime.stoppingNativeContent and Raider.Database.GetSetting("useBootyRaidTab") end,
@@ -427,6 +597,7 @@ function Runtime.Initialize(host)
     Raider.CompleteRaidSession=Runtime.SaveSession
     Runtime.initialized=true
     if Raider.Modules.RaidSyncRuntime then Raider.Modules.RaidSyncRuntime.Initialize(Runtime) end
+    if Runtime.pendingRecordingPrompt then Runtime.worldContext.Update() end
     return true
 end
 local function SyncNative()
@@ -498,12 +669,15 @@ function Runtime.Stop()
 end
 local function ApplySettingChanges(keys)
     if not Runtime.initialized or not Raider.active then return end
-    if (keys.profile or keys.hideMinimapIcon) and Runtime.host and Runtime.host.standalone and Runtime.host.ApplySettings then Runtime.host.ApplySettings() end
-    local native,tracking,autoLoot,csr,statistics=false,false,false,false,false
+    if (keys.profile or keys.hideMinimapIcon or keys.raidHeaderBackground)
+        and Runtime.host and Runtime.host.standalone and Runtime.host.ApplySettings then Runtime.host.ApplySettings() end
+    if Raider.Artwork and (keys.profile or keys.raidWindowBackground or keys.raidWindowHeaderBackground) then
+        Raider.Artwork.RefreshWindows()
+    end
+    local native,autoLoot,csr,statistics=false,false,false,false
     for key in pairs(keys) do
         if (key=="profile" or key=="raidSyncEnabled") and Raider.Modules.RaidSyncRuntime then Raider.Modules.RaidSyncRuntime.RefreshAuthority() end
         if key=="profile" or key=="useBootyRaidTab" or key=="useBootyRaidLogo" or string.find(key,"^nativeRaid") then native=true end
-        if key=="profile" or key=="raidLiveTrackingEnabled" then tracking=true end
         if key=="profile" or string.find(key,"^lmAutoLoot") then autoLoot=true end
         if key=="profile" or string.find(key,"^csr") then csr=true end
         if key=="profile" or string.find(key,"^raidStats") then statistics=true end
@@ -511,12 +685,14 @@ local function ApplySettingChanges(keys)
     if native then Runtime.nativeRaidTab:Sync() end
     if autoLoot then Raider.Modules.MasterLootWindow.ApplyAutoLootSetting() end
     local view=Runtime.views.raid
-    if view then
-        if tracking and view.SyncTrackingSetting then view:SyncTrackingSetting(true) end
-        view:Refresh()
-    end
+    if view then view:Refresh() end
     if csr and Runtime.views.csr then Runtime.views.csr:Refresh() end
     if statistics and Runtime.views.raidStatistics then Runtime.views.raidStatistics:Refresh() end
+    if keys.raidMainBackground then
+        local csrView, statisticsView = Runtime.views.csr, Runtime.views.raidStatistics
+        if not csr and csrView and csrView.RefreshBackground then csrView.RefreshBackground() end
+        if not statistics and statisticsView and statisticsView.RefreshBackground then statisticsView.RefreshBackground() end
+    end
 end
 function Runtime.BeginSettingsBatch()
     Runtime.settingsBatchDepth=(Runtime.settingsBatchDepth or 0)+1

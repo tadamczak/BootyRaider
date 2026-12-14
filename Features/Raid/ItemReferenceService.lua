@@ -4,6 +4,16 @@ BootyRaider.Services.ItemReference = Reference
 function Reference.NormalizeName(value) return BootyRaider.Services.CSR.NormalizeName(value) end
 function Reference.Id(value) return BootyRaider.Services.CSR.Id(value) end
 
+function Reference.LinkItemId(value)
+    if type(value) ~= "string" then return end
+    local _, _, id = string.find(value, "^|Hitem:(%d+)[:%d%-]*|h%[[^|%]%c]+%]|h$")
+    if not id then
+        _, _, id = string.find(value, "^|c%x%x%x%x%x%x%x%x|Hitem:(%d+)[:%d%-]*|h%[[^|%]%c]+%]|h|r$")
+    end
+    id = tonumber(id)
+    if id and id > 0 and id <= 2147483647 then return id end
+end
+
 function Reference.Name(value)
     if type(value) == "string" then
         local _, _, name = string.find(value, "|h%[([^%]]+)%]|h")

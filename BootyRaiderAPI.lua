@@ -1,19 +1,24 @@
 local Raider = BootyRaider
 local Runtime = Raider.Runtime
 local Raid = Raider.Modules.Raid
+local tabGap = 4
 local standaloneViews={{id="raid",label="Raid",icon="raids",width=78},
     {id="raidStatistics",label="Raid Stats",icon="raid_stats",width=104},
-    {id="csr",label="CSR",icon="csr",width=72}}
+    {id="csr",label="CSR",icon="csr",width=72},
+    {id="raiderAbout",label="About",icon="about",width=64}}
 local function CreateView(parent,host,id,create)
     if not host or not host.standalone then return create(parent) end
     local UI=Raider.UI.ComponentsAPI
     local frame=UI.CreateContainer(nil,parent);frame:SetAllPoints(parent)
     local body=UI.CreateContainer(nil,frame);body:SetPoint("TOPLEFT",frame,"TOPLEFT",0,-30)
     body:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",0,0)
+    body.bootyHideSectionHeaderByDefault=true
+    body.bootyNavigationButtonGap=tabGap
     body.bootyWidthOwner=parent;body.bootyWidthInset=0;body.bootyHeightOwner=parent;body.bootyHeightInset=30
-    local toolbar=UI.CreateToolbarSurface(frame,false,true)
+    local toolbar=UI.CreateToolbarSurface(frame,false,true,host.BindHeaderArtwork~=nil)
     toolbar.bootyBorderOutsetLeft=0;toolbar.bootyBorderOutsetRight=0;UI.SetSurfaceHorizontalBorders(toolbar,false,true)
     toolbar:SetPoint("TOPLEFT",frame,"TOPLEFT",0,0);toolbar:SetPoint("TOPRIGHT",frame,"TOPRIGHT",0,0);toolbar:SetHeight(28)
+    if host.BindHeaderArtwork then host.BindHeaderArtwork(toolbar) end
     body.bootyContentTopInset=body.bootyHeightInset-toolbar:GetHeight()
     local function SizeBody()
         local width,height=UI.GetFrameSpan(parent)
@@ -27,9 +32,10 @@ local function CreateView(parent,host,id,create)
     for _,entry in ipairs(standaloneViews) do
         local target=entry.id
         local button=UI.CreateButton(toolbar,nil,entry.label,entry.width,22)
-        button:SetPoint("TOPLEFT",toolbar,"TOPLEFT",left,-2);left=left+entry.width+4
+        button:SetPoint("TOPLEFT",toolbar,"TOPLEFT",left,-2);left=left+entry.width+tabGap
         button.bootyClassicKeepNormalSurface=true;button.bootyHoverTextColor={1,0.82,0.28}
         UI.SetClassicButtonIcon(button,entry.icon,13,7,0);UI.AttachGoldHoverBorder(button,0.35,0.35,0.35,1)
+        UI.SizeClassicButton(button,entry.width,22,1)
         UI.SetClassicButtonSelected(button,target==id)
         button:SetScript("OnClick",function()
             if target==id then return end
@@ -50,7 +56,7 @@ local function CreateView(parent,host,id,create)
         if not historyToolbar then return end
         -- With its heading hidden, the history toolbar meets the tab strip.
         -- Keep the tabs' existing project edge instead of drawing both rails.
-        local top=not (BootyRaiderDB.raidHideSectionHeader and historyToolbar:IsShown())
+        local top=not (Raider.Settings.HideSectionHeader(BootyRaiderDB,"raidHideSectionHeader",true) and historyToolbar:IsShown())
         if historyToolbar.bootyBorderTop~=top then UI.SetSurfaceHorizontalBorders(historyToolbar,top,true) end
     end
     local function ResizeView(self) SizeBody();if resize then resize(self) end;JoinNavigationEdge() end
@@ -82,7 +88,8 @@ end
 local function CreateStatistics(parent,host)
     Runtime.Initialize(host)
     local view=CreateView(parent,host,"raidStatistics",function(body)
-        local controller=Raider.Modules.RaidStatistics.Create(body,Raider.Database.GetRaidStatistics,Raider.Database.DeleteRaidStatistic,Raider.Database.UpdateRaidStatistic)
+        local controller=Raider.Modules.RaidStatistics.Create(body,Raider.Database.GetRaidStatistics,
+            Raider.Database.DeleteRaidStatistic,Raider.Database.UpdateRaidStatistic,Raid.CreateArtwork)
         controller.frame=controller.page;return controller
     end)
     Runtime.views.raidStatistics=view
@@ -96,22 +103,46 @@ local function CreateCSR(parent,host)
                 Runtime.OpenView("raidStatistics")
                 local statistics=Runtime.GetView("raidStatistics")
                 if statistics and statistics.SelectRaid then statistics:SelectRaid(id) end
-            end,{canManageHistory=Raider.Services.RankPolicy.CanManageHistory,setSourceArchived=Raider.Database.SetCSRSourceArchived})
+            end,{canManageHistory=Raider.Services.RankPolicy.CanManageHistory,setSourceArchived=Raider.Database.SetCSRSourceArchived,
+                createArtwork=Raid.CreateArtwork})
         controller.frame=controller.page;return controller
     end)
     Runtime.views.csr=view
     return Raid.RequestHistoryOnShow(view)
 end
+local function CreateAbout(parent,host)
+    return CreateView(parent,host,"raiderAbout",function(body)
+        local release = GetAddOnMetadata and GetAddOnMetadata("BootyRaider","X-Release-Version")
+        return Raider.UI.ComponentsAPI.CreateProductAboutPanel(body,{
+            name="BootyRaider", version=Raider.version, releaseVersion=release,
+            author="BootyRaider © 2026 Bootybaker. All rights reserved.", showHeading=false,
+            backgroundArtwork={
+                path="Interface\\AddOns\\BootyRaider\\Textures\\AboutBackground.tga",
+                aspect=16/9, uvBottom=576/1024, tint=0.55,
+            },
+        })
+    end)
+end
+local rollSyntax="/br roll <item link> [players] [Tmog OS MS RC SR]"
+local rollPlayers="Players: space-separated names; omit for everyone. Types: choose one or more; omit for OS/MS/RC and eligible Tmog."
+local rollTypes="Tmog: appearance; OS: off-spec; MS: main-spec; RC: Reycoin; SR: Soft Reserve. Requires raid leader, assistant or Loot Master."
+local navigationCommands={
+    {"/br raid","Open Raid."},
+    {"/br stats","Open Raid Stats."},
+    {"/br csr","Open CSR."},
+    {"/br config","Open Settings."},
+}
+Raider.CommandGuide={{"/br or /bootyraider","Show available commands. Both prefixes work with every command below."}}
+for _,entry in ipairs(navigationCommands) do table.insert(Raider.CommandGuide,entry) end
+table.insert(Raider.CommandGuide,{"/br roll","Show custom roll syntax and options."})
+table.insert(Raider.CommandGuide,{rollSyntax,"Start a custom roll. "..rollPlayers.." "..rollTypes})
 local function RollHelp()
-    Runtime.Print("/br roll <item link> [players] [Tmog OS MS RC SR] - start a custom roll.")
-    Runtime.Print("Players: space-separated names; omit for everyone. Types: choose one or more; omit for OS/MS/RC and eligible Tmog.")
-    Runtime.Print("Tmog: appearance; OS: off-spec; MS: main-spec; RC: Reycoin; SR: Soft Reserve. Requires raid leader, assistant or Loot Master.")
+    Runtime.Print(rollSyntax.." - start a custom roll.")
+    Runtime.Print(rollPlayers)
+    Runtime.Print(rollTypes)
 end
 local function CommandHelp()
-    Runtime.Print("/br raid - Open Raid.")
-    Runtime.Print("/br stats - Open Raid Stats.")
-    Runtime.Print("/br csr - Open CSR.")
-    Runtime.Print("/br config - Open Settings.")
+    for _,entry in ipairs(navigationCommands) do Runtime.Print(entry[1].." - "..entry[2]) end
     RollHelp()
 end
 function Raider.HandleCommand(text)
@@ -145,14 +176,11 @@ local function QuickMenu(host)
     local view=RaidView()
     local quick=view and view.quickActions
     local state=quick and quick:GetState() or {}
-    local leader,loot,snapshots={},{},{}
+    local loot,snapshots={},{}
     if quick then
-        for _,kind in ipairs({"leader","loot"}) do
-            local target=kind=="leader" and leader or loot
-            for _,tool in ipairs(quick:GetTools(kind)) do
-                local id=tool.id
-                table.insert(target,Entry(tool.text,tool.icon,function() return Run(id) end,tool.enabled))
-            end
+        for _,tool in ipairs(quick:GetTools("loot")) do
+            local id=tool.id
+            table.insert(loot,Entry(tool.text,tool.icon,function() return Run(id) end,tool.enabled))
         end
         for _,snapshot in ipairs(quick:GetRecentSnapshots(5)) do
             local id=snapshot.id
@@ -161,7 +189,8 @@ local function QuickMenu(host)
     end
     local raid={
         Entry(state.active and "Open Raid" or "New raid","start",function() return Run("primary") end,state.active or state.canStart),
-        Entry("RL Tools","raid_tools",nil,state.canTools,leader),Entry("ML Tools","loot_tools",nil,state.canTools,loot),
+        Entry("Raid Log","rules",function() return Run("raid-log") end,state.canTools and not state.test or false),
+        Entry("ML Tools","loot_tools",nil,state.canTools,loot),
         Entry("Test Raid","groups",function() return Run("test") end,state.canTest),
         Entry("Load Raid","archive",nil,state.canLoad and table.getn(snapshots)>0,snapshots),
         Entry("Save Raid","save",function() return Run("save") end,state.canSave),
@@ -180,7 +209,7 @@ function Raider.GetProfilingTargets()
     local D = BootyLib.Diagnostics
     local descriptor = D.CreateProfilingDescriptor(Raider.version,
         "Raid events, roster/loot, incremental synchronization, journal/projection, CSR, SR import and Raid refresh. Selected Lua entry points; not total addon or rendering time.")
-    D.AddProfilingScript(descriptor, Runtime.events, "OnEvent", "Raid events", true)
+    D.AddProfilingScript(descriptor, Runtime.events, "OnEvent", "Raid events", true, 0, 0)
     D.AddProfilingFunction(descriptor, Raider.Services.Raid, "CaptureRoster", "Capture roster")
     D.AddProfilingFunction(descriptor, Raider.Services.Raid, "RecordLoot", "Record loot")
     D.AddProfilingFunction(descriptor, Raider.Services.RaidStatistics, "BuildSummary", "Raid statistics summary")
@@ -189,7 +218,7 @@ function Raider.GetProfilingTargets()
     D.AddProfilingFunction(descriptor, Raider.Services.RaidJournal, "Commit", "Journal local change")
     D.AddProfilingFunction(descriptor, Raider.Services.RaidJournal, "Apply", "Journal received change")
     D.AddProfilingFunction(descriptor, Raider.Services.RaidJournal, "Compact", "Journal checkpoint")
-    D.AddProfilingFunction(descriptor, Raider.Modules.RaidSyncRuntime, "Tick", "Sync scheduled work")
+    D.AddProfilingFunction(descriptor, Raider.Modules.RaidSyncRuntime, "Tick", "Sync scheduled work", false, 0, 0)
     D.AddProfilingFunction(descriptor, Runtime.replica, "Flush", "Raid projection")
     D.AddProfilingFunction(descriptor, Raider.Services.RaidRes, "Import", "SR import")
     D.AddProfilingFunction(descriptor, Raider.Services.RaidRes, "BuildSnapshot", "SR snapshot")
@@ -211,7 +240,11 @@ local function HostReady(host)
     local ready,reason=Runtime.Initialize(host)
     if ready==false then return ready,reason end
     if not Runtime.defaultProfileCaptured then
-        BootyLib.Core.SettingsProfiles.Create({Raider.descriptor},{id="raider",scoped=true})
+        local profiles=BootyLib.Core.SettingsProfiles.Create({Raider.descriptor},{id="raider",scoped=true})
+        if Raider.Database.freshSettings then
+            local loaded,failure=profiles.Load(Raider.DefaultProfile.name)
+            if not loaded then return false,failure end
+        end
         Runtime.defaultProfileCaptured=true
     end
     if not Runtime.loginGreetingShown then
@@ -220,14 +253,28 @@ local function HostReady(host)
     end
     return true
 end
+local standaloneHeaderArtwork = {
+    path = "Interface\\AddOns\\BootyLib\\Textures\\RaidHeaderBackground.tga", aspect = 6272 / 386, tint = 0.28,
+}
+standaloneHeaderArtwork.resolve = function()
+    local value = Raider.Database.GetSetting("raidHeaderBackground")
+    return Raider.Artwork.Header(value)
+end
 local descriptor={id="raider",name="BootyRaider",label="Raid",namespace=Raider,version=Raider.version,apiVersion=1,OnHostReady=HostReady,
-    ownsCommands=true,protectedProfileName="BootyRaider Default",
+    ownsCommands=true,protectedProfileName="BootyRaider Default",shippedDefaultProfile=Raider.DefaultProfile,
+    compactSettingsHeader=true,settingsTitle="Settings",
+    GetSettingsArtwork=Raider.Artwork.Settings,
     Initialize=Runtime.Initialize,Start=Runtime.Initialize,Stop=Runtime.Stop,IsBusy=Runtime.IsBusy,GetSettings=Raider.Settings.Get,
     OnActivationFailed=Runtime.OnActivationFailed,
     GetDatabase=Raider.Database.Ensure,GetProfilingTargets=Raider.GetProfilingTargets,GetDatabaseStatistics=Raider.GetDatabaseStatistics,GetQuickMenu=QuickMenu,ResetSettings=Raider.Settings.Reset,OnSettingChanged=Raider.OnSettingChanged,Command=Raider.HandleCommand,
     BeginSettingsBatch=Runtime.BeginSettingsBatch,EndSettingsBatch=Runtime.EndSettingsBatch,OnSettingsProfileApplied=Runtime.OnSettingsProfileApplied,
     GetGuildDirectoryDemand=Runtime.WantsGuildDirectory,
     OnGuildDirectoryUpdated=Runtime.OnGuildDirectoryUpdated,
+    standaloneViewTitle="BootyRaider",
+    standaloneViewIcon="raids",
+    standaloneMinHeight=450,
+    standaloneHeaderArtwork=standaloneHeaderArtwork,
+    standaloneViews={{id="raiderAbout",label="About",icon="about",create=CreateAbout}},
     views={{id="raid",label="Raid",icon="raids",create=CreateRaid},
         {id="raidStatistics",label="Raid Stats",icon="raid_stats",create=CreateStatistics},
         {id="csr",label="CSR",icon="csr",create=CreateCSR}},

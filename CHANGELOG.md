@@ -1,5 +1,387 @@
 # Changelog
 
+## 2.1.0 — 2026-12-14
+
+- Add raid and dialog backgrounds, Settings profile import and protected factory settings.
+- Improve officer synchronization progress, retry and recovery. Add negotiated Turbo controls and keep preserved snapshots in the sync catalogue.
+- Review custom Soft Reserve changes after imports and keep departed participants in validation and restored raid history.
+- Improve raid comparison and Raid Log details, broaden Master Loot retry options and restore immediate deletion of eligible raids.
+
+## 2.1.0-dev.57 — 2026-12-14
+
+- Keep completed raids marked Ended in Raid synchronization after removing their reopened sessions.
+
+## 2.1.0-dev.56 — 2026-12-14
+
+- Check Raid sync in Start New Raid and simplify the controls for private sessions.
+- List preserved snapshots in Raid synchronization after their active sessions are removed.
+- Let officers clear comparison decisions and keep detail values visible when resizing.
+
+## 2.1.0-dev.55 — 2026-12-14
+
+- Ship matching Default and protected BootyRaider Default profiles.
+- Delete ordinary saved raids immediately while local history is being prepared.
+- Keep active-session deletion available during a roster refresh for current officers.
+
+## 2.1.0-dev.54 — 2026-12-14
+
+- Fit the raid comparison table to the window and center its pagination.
+- Show comparison details in compact tables with inline item links and formatted dates.
+- Use hover-only Sync rows and transparent detail table headings.
+
+## 2.1.0-dev.53 — 2026-12-14
+
+- Give names more room in the integrated Raid tab.
+- Use enabled synchronization when a saved profile omits the setting.
+- Align auto-loot preset actions beneath the exclusion and inclusion fields.
+
+## 2.1.0-dev.52 — 2026-12-13
+
+- Keep manually confirmed Soft Reserves out of the pending review until the next import.
+- Restore maximize and close on the minimized Pending SR warning.
+- Use the dropdown text size for Loot Master Config labels and highlight message variables in gold.
+
+## 2.1.0-dev.51 — 2026-12-13
+
+- Keep Loot Master Mode rows inside the window throughout resizing.
+- Separate character sync and private raid opt-in, and keep the Raid Log recording control beside its status.
+
+## 2.1.0-dev.50 — 2026-12-13
+
+- Add a pending custom Soft Reserve review warning and enable the import review action when changes are waiting.
+- Add checkboxes, Select All, class colors, item links and responsive paging to custom Soft Reserve review.
+- Restore the Loot Master Config option label size.
+
+## 2.1.0-dev.49 — 2026-12-13
+
+- Fix Raid Log details opening and show pending decisions only for unresolved conflicts.
+- Match Raid Log and Raid Info row colors to other tables and fit comparison labels to their contents.
+- Show the participant count alone in Active Raids when the raid type has no known capacity.
+
+## 2.1.0-dev.48 — 2026-12-13
+
+- Align Loot Master preset fields and shorten their actions.
+- List addon commands in Settings and show supported variables above message fields.
+
+## 2.1.0-dev.47 — 2026-12-13
+
+- Check and repair Soft Reserves for offline and departed raid participants.
+- Use the Settings title size across auxiliary windows and retain measured scrolling in CSR and Raid Stats.
+
+## 2.1.0-dev.46 — 2026-12-13
+
+- Accept Shift-click item links in the compact Soft Reserves editor.
+- Show explicit No Soft Reserve in the roster and exclude it from the striped Missing SR list.
+- Update the raid-specific Highly Contested Items presets and share Standard MS/OS for ranks without extra rights.
+
+## 2.1.0-dev.45 — 2026-12-13
+
+- Align Share SR Link, Highly Contested Items and Loot Master Config with the compact project dialogs.
+- Keep the Loot Master Mode header divider fixed and pace roster layout during resizing.
+- Use a single scrollable Active Raids list and cap new sessions at ten; hide Convert to Raid in Test Raid.
+- Apply Window background and Window header background to Raider Settings.
+
+## 2.1.0-dev.44 — 2026-12-13
+
+- Use full-size artwork with Default's crop and edge shading for Dark rough backgrounds.
+
+## 2.1.0-dev.43 — 2026-12-13
+
+- Fix Dark rough body rendering, keep active raid artwork after reload and match the Raid Stats menu background to Settings.
+- Close the Master Loot recipient picker on outside clicks, allow awarding a different item during a roll and release rejected delivery attempts.
+- Replace the raw local raid-history reconciliation message with a description.
+
+## 2.1.0-dev.42 — 2026-12-13
+
+- Streamline Loot Rules and Raid Log, and retry confirmed Raid Stats removals after synchronization.
+- Limit item interactions to linked names and align the RollFor export border.
+
+## 2.1.0-dev.41 — 2026-12-13
+
+- Add separate backgrounds for dialogs and tool windows, and keep Dark rough at title-bar scale.
+
+## 2.1.0-dev.40 — 2026-12-13
+
+- Offer the BootySuite Header texture in both background pickers.
+
+## 2.1.0-dev.39 — 2026-12-13
+
+- Match raid list hover and fades to the Settings menu tint, keep header and main artwork edges shaded on resize, and place Share to the right of Cancel.
+
+## 2.1.0-dev.38 — 2026-12-13
+
+- Rename the General sync toggle to Enable data synchronization and add the supplied artwork to standalone About.
+
+## 2.1.0-dev.37 — 2026-12-13
+
+- Match the cloud shapes and crop of both sky presets, and number the remaining Sons of Mukla choices from 1 to 3.
+- Restore the instance artwork when rejoining active Molten Core or Blackwing Lair.
+- Toggle the Share SR, Reycoin List, Share Rules and New Roll windows from their buttons.
+
+## 2.1.0-dev.36 — 2026-12-13
+
+- Extend raid list hover through the matching right-hand fade.
+- Share the selected main background with Raid Stats and CSR and use Dragon for active Blackwing Lair and Ragnaros for active Molten Core.
+- Match both sky presets' framing, bring out Battlefield Sky's colors, and balance the graphite side fades.
+
+## 2.1.0-dev.35 — 2026-12-13
+
+- Choose Default, Battlefield Sky, Relief Sky or Black for the standalone header.
+- Add Black to the main Raid background choices and retire Sons of Mukla 01 and 08.
+
+## 2.1.0-dev.34 — 2026-12-13
+
+- Keep Raid artwork below the raid lists toolbar and roster filters.
+- Brighten Default and Battlefield, fade all four edges of Ragnaros, and remove Sons of Mukla 04, 05, 07 and 09.
+
+## 2.1.0-dev.33 — 2026-12-13
+
+- Choose the Raid background in General, with plain graphite, nine Sons of Mukla reliefs, Battlefield, Dragon and Ragnaros.
+
+## 2.1.0-dev.32 — 2026-12-12
+
+- Match Saved Raids row shading to Active Raids, move Sync status to the lower left and shorten the raid action buttons.
+
+## 2.1.0-dev.31 — 2026-12-12
+
+- Restore the standard title and crossed swords over the standalone sky banner and extend the fade after Active Raids actions.
+
+## 2.1.0-dev.30 — 2026-12-12
+
+- Keep the standalone header wordmark at its original brightness, show the Bootybaker copyright in About and extend the fade behind Active Raids actions.
+
+## 2.1.0-dev.29 — 2026-12-12
+
+- Add the centered standalone header artwork and keep the crossed swords across tabs.
+- Keep Raid rows inside the minimum window and align the Active and Saved Raids toolbar.
+- Remove the extra About heading and align its tab icon and caption.
+
+## 2.1.0-dev.28 — 2026-12-12
+
+- Add About in standalone and refine the Raid, CSR and Active Raids layouts.
+- Switch between Raid and Loot Master Mode and keep the collapsed header in place.
+- Move Raid Log before Save Raid and hide its entries while recording is paused.
+
+## 2.1.0-dev.27 — 2026-12-12
+
+- Compact standalone Settings and show BootyRaider consistently across tabs.
+- Dock the recording warning and move the Raid Log to Session with a recording toggle.
+- Give loot actions a dedicated toolbar with a Config menu.
+
+## 2.1.0-dev.26 — 2026-12-12
+
+- Cover the full roster area below the filters with the battlefield background in List and Groups.
+
+## 2.1.0-dev.25 — 2026-12-12
+
+- Keep the battlefield artwork inside the Raid pane during resize and deepen its top fade.
+- End the artwork at the filters when the roster is shown and remove the extra backdrop in Groups.
+
+## 2.1.0-dev.24 — 2026-12-12
+
+- Trim the bottom of the Raid background and fade its top edge to black.
+
+## 2.1.0-dev.23 — 2026-12-11
+
+- Add a dark battlefield background behind the main Raid content.
+
+## 2.1.0-dev.22 — 2026-12-11
+
+- Use compact scrollbars while returning available space to raid lists, histories, dialogs and loot tools.
+
+## 2.1.0-dev.21 — 2026-12-11
+
+- Move the Raid, Raid Stats, CSR and integrated Raid settings pages out of their Layout branches.
+- Put auto-loot configuration and Loot Master View opacity on one Loot Master Mode page.
+
+## 2.1.0-dev.20 — 2026-12-11
+
+- Rename the native Raid tab settings branch to Integrated UI.
+
+## 2.1.0-dev.19 — 2026-12-11
+
+- Reduce temporary allocations when sending and receiving raid snapshots. Interrupted transfers continue to recover on reconnect.
+
+## 2.1.0-dev.18 — 2026-12-11
+
+- Reduce temporary allocations after combat by reusing synchronization coverage checks and keeping idle transport asleep during local history maintenance.
+- Skip building confirmation inventory until an eligible officer has acknowledged data for that raid.
+
+## 2.1.0-dev.17 — 2026-12-11
+
+- Reduce temporary memory allocations during raid roster observations, especially for unchanged members in large raids.
+- Preserve roster history, guild-rank provenance and synchronization conflict handling.
+
+## 2.1.0-dev.16 — 2026-12-10
+
+- Declare verified profiling call signatures for safe BootyProfiler timing and heap attribution; gameplay behavior is unchanged.
+
+## 2.1.0-dev.15 — 2026-12-08
+
+- Display interactive item links in the Reycoin list and align its footer margins.
+- Match Master Loot to the Loot Master Mode window and align their resize indicators.
+
+## 2.1.0-dev.14 — 2026-12-08
+
+- Keep dragged Group tiles under the cursor and align View on wrapped filter rows.
+- Put Raid Sync ahead of Save Raid and show the pause icon when recording.
+- Add Give Item to LM after an empty loot roll and support Shift-click links in the Reycoin list.
+- Align Soft Reserve import messages and use a smaller Reycoin status.
+
+## 2.1.0-dev.13 — 2026-12-08
+
+- Match the native Group slot columns and keep View beside Search on narrow windows.
+- Move Session beside Raid Info and add icons to the Raid action menus.
+- Compact player details with no recorded loot and limit Sync item tooltips to item names.
+
+## 2.1.0-dev.12 — 2026-12-08
+
+- Use compact native-sized Groups and repair dragging players between slots.
+- Give View one consistent project border and clear the default Soft Reserves notice.
+- Show item tooltips over item names and position them clear of the cursor.
+
+## 2.1.0-dev.11 — 2026-12-08
+
+- Rearrange the Soft Reserves editor and rename its item action to Add Item.
+- Record Raid Log by default and use the shared item comparison tooltip in Loot Master Mode.
+- Let Sync tables use the available window height and move the officer count beside the tabs.
+
+## 2.1.0-dev.10 — 2026-12-08
+
+- Keep roster filters available in Groups and fit the default group grid below the filter bar.
+- Extend the Tools bar to the same side rails as the filters.
+- Align the New Raid labels and slightly reduce the title font.
+
+## 2.1.0-dev.9 — 2026-12-08
+
+- Close View and other Raid tools menus when leaving the Raid screen.
+
+## 2.1.0-dev.8 — 2026-12-08
+
+- Align Active Raids and Saved Raids and restore the normal Sync button appearance on the Raid screen.
+- Match Sync separator spacing and rename the officer tooltip to Connection status.
+- Compact the New Raid dialog. Put View beside the roster filters and Session beside Loot Master Tools.
+
+## 2.1.0-dev.7 — 2026-12-08
+
+- Give Sync status more column space and add icon arrows to page navigation.
+- Use a muted progress edge, equal vertical spacing, and a compact footer with a gold officer count.
+- Show Waiting for officers when synchronization needs a connection.
+
+## 2.1.0-dev.6 — 2026-12-08
+
+- Use separate Active Raids and Saved Raids tabs.
+- Keep Retry Sync visible with a disabled state and align the Sync action icons.
+
+## 2.1.0-dev.5 — 2026-12-08
+
+- Add a Saved Raids tab beside New Raid and align the status with the Sync button.
+- Move Retry sync to the progress row and center page navigation beneath both Sync tables.
+
+## 2.1.0-dev.4 — 2026-12-08
+
+- Show raid transfer speed and place the officer status with live average RTT in the Sync footer.
+- Explain stalled transfers and notify connected officers when someone turns Sync off.
+- Let a late officer consent complete an outstanding Turbo agreement.
+
+## 2.1.0-dev.3 — 2026-12-08
+
+- Require both officers to opt in to Turbo and keep active agreements when a Normal officer joins.
+
+## 2.1.0-dev.2 — 2026-12-08
+
+- Compact the Sync header and disable the Turbo picker when no eligible pair is connected.
+
+## 2.1.0-dev.1 — 2026-12-08
+
+- Add an emergency global Sync switch to the synchronization window.
+- Add temporary Turbo 1.5× and 2× limits negotiated between two officers.
+
+## 2.0.2-dev.17 — 2026-12-07
+
+- Update the Officer RTT tooltip as synchronization adds measurements.
+
+## 2.0.2-dev.16 — 2026-12-07
+
+- Show per-officer round-trip times in the Sync window using existing transfer acknowledgements.
+
+## 2.0.2-dev.15 — 2026-12-07
+
+- Let eligible saved raid transfers finish while another session is open. Give the joined raid priority when its snapshot is needed.
+
+## 2.0.2-dev.14 — 2026-12-06
+
+- Keep the raid synchronization panel stable while progress and log entries update, including between snapshot pages.
+- Prevent a Lua iteration error when synchronization replaces the saved history being scanned.
+
+## 2.0.2-dev.13 — 2026-12-06
+
+- Name the raid in the sync bar and measure its whole snapshot when the queue total is unavailable.
+- Identify bootstrap transfers as raid snapshots, including for ended raids.
+- Discard late fragments from an already cancelled per-raid transfer.
+
+## 2.0.2-dev.12 — 2026-12-06
+
+- Finish a confirmed raid save once pending reconciliation settles after a group disbands.
+- Fill the sync bar from the current snapshot or batch while the full raid count is being discovered.
+
+## 2.0.2-dev.11 — 2026-12-06
+
+- Keep synchronization progress visible while raid history is transferred, with a measured percentage and clear history status in the Sync log.
+
+## 2.0.2-dev.10 — 2026-12-06
+
+- Resume interrupted synchronization when an officer returns after a reload or an instance transition.
+
+## 2.0.2-dev.9 — 2026-12-06
+
+- Show the transfer phase and raid count separately on a taller sync progress bar.
+- Match transfer progress and log context on both officers when the scope is known.
+
+## 2.0.2-dev.8 — 2026-12-06
+
+- Keep one overall synchronization indicator visible between packets and raids.
+- Clarify the Raid status tab and remove duplicate officer tooltip headings.
+- Describe requests for raid data before the name has arrived.
+
+## 2.0.2-dev.7 — 2026-12-06
+
+- Show progress by raid and keep incompatible officers separate from transfer status.
+- Group synchronization updates and use readable raid names throughout the log.
+- Recover stalled transfers when a cumulative acknowledgement is lost.
+- Keep an independently saved snapshot visible when an active-session deletion arrives.
+
+## 2.0.2-dev.6 — 2026-12-06
+
+- Recover interrupted raid sessions without leaving them stuck in preparation.
+- Keep requests responsive when the other officer has paused background transfers or is still preparing the reply.
+- Show why an officer's transfer is paused and use a raid name when available.
+
+## 2.0.2-dev.5 — 2026-12-06
+
+- Add minimize and dismiss controls to the recording warning and align Start Recording to the right.
+
+## 2.0.2-dev.4 — 2026-12-06
+
+- Keep the raid roster visible when guild ranks become available after forming the raid.
+- Offer to resume recording when an active session is recovered or rejoined.
+- Show a recording status and action when a raid session needs attention.
+- Allow Reload now after saving an active raid and preserve guards for pending loot.
+
+## 2.0.2-dev.3 — 2026-12-06
+
+- Show recording status per raid and confirm before attaching the current group to a saved raid.
+- Assign an imported Soft Reserve when the matching player joins later.
+
+## 2.0.2-dev.2 — 2026-12-06
+
+- Choose between missing raid changes and a snapshot using estimated transfer cost.
+
+## 2.0.2-dev.1 — 2026-12-06
+
+- Show real officer and transfer progress, including waits and retries.
+- Log identified raid transfers and confirmations, and send small history entries together.
+
 ## 2.0.1 — 2026-12-06
 
 - Use the BootyLib 0.2.0 component API for raid windows and artwork.
@@ -37,14 +419,6 @@
 ## 2.0.1-dev.1 — 2026-12-05
 
 - Share raid panels, dialogs, menu rows and loot window controls with BootyLib.
-
-## 2.0.0 — 2026-12-04
-
-- Prioritize live raid sync and compact settled history after seven days while preserving saved raids, loot, SR and CSR.
-- Save during live recording and recover sessions and snapshots after reload.
-- Apply item-specific rights and explicit exceptions to named SR roll invitations and rerolls.
-- Configure CSR rank points and expiry. Import SR and see cached item icons on stock clients.
-- Update all syncing officers together and back up your SavedVariables before upgrading.
 
 ## 2.0.0-dev.4 — 2026-12-04
 

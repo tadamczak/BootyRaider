@@ -107,7 +107,7 @@ function C.AuditStatus(state,raid,id,key)
     if not raid then return "accepted" end
     local index=auditIndexes[raid]
     if not index then
-        if deferred[state] and C.RequestAudit then C.RequestAudit(state,raid);return "pending" end
+        if deferred[state] and C.RequestAudit then C.RequestAudit(state,raid);return "checking" end
         index=AuditIndex(state,raid);auditIndexes[raid]=index
     end
     if index.pending[id] then return "pending" end
@@ -700,11 +700,20 @@ function C.GetSessionDeleted(state,raidOrId)
     local raid=type(raidOrId)=="table" and raidOrId or state.raids[raidOrId]
     return raid and deletedRaids[raid]
 end
-function C.HasPending(state)
+function C.HasPending(state,raidId)
     local own=deferred[state];if not own then return false end
-    if next(own.raids) or next(own.audits) then return true end
-    for _,id in ipairs(own.contextOrder) do if own.contexts[id] and not own.contexts[id].done then return true end end
-    for _,signature in ipairs(own.commonOrder) do if own.common[signature] and not own.common[signature].done then return true end end
+    local raid=raidId and state.raids[raidId]
+    if raidId then
+        if raid and (own.raids[raid] or own.audits[raid]) then return true end
+    elseif next(own.raids) or next(own.audits) then return true end
+    for _,id in ipairs(own.contextOrder) do
+        local item=own.contexts[id]
+        if item and not item.done and (not raidId or item.raidId==raidId) then return true end
+    end
+    for _,signature in ipairs(own.commonOrder) do
+        local item=own.common[signature]
+        if item and not item.done and (not raidId or item.raidId==raidId) then return true end
+    end
     return false
 end
 function C.RequestAudit(state,raid)
@@ -715,7 +724,7 @@ end
 function C.StepPending(state,budget,preferredRaidId)
     local own=deferred[state];if not own then return 0 end
     budget=math.max(1,math.min(128,math.floor(tonumber(budget) or 32)))
-    local work=0
+    local work,auditChanged=0,false
     while work<budget do
         local used=false
         local preferred=preferredRaidId and state.raids[preferredRaidId]
@@ -749,7 +758,10 @@ function C.StepPending(state,budget,preferredRaidId)
                 if item.revision~=(raid.stateRevision or 0) or item.count~=table.getn(raid.operationIds or {}) then own.audits[raid]=nil;C.RequestAudit(state,raid)
                 else
                     local done,value=item.job:Step()
-                    if done then auditIndexes[raid]=value;raid.logStatusRevision=(raid.logStatusRevision or 0)+1;own.audits[raid]=nil end
+                    if done then
+                        auditIndexes[raid]=value;raid.logStatusRevision=(raid.logStatusRevision or 0)+1;own.audits[raid]=nil
+                        auditChanged=true
+                    end
                 end
                 used=true
             end
@@ -765,7 +777,7 @@ function C.StepPending(state,budget,preferredRaidId)
         table.remove(own.contextOrder,1);own.contexts[id]=nil
     end
     local completed=own.completed;own.completed={}
-    return work,completed
+    return work,completed,auditChanged
 end
 function C.Ensure(state)
     if initialized[state] then return end
@@ -959,13 +971,19 @@ local ImmediateMissingContext=C.MissingContext
 function C.MissingContext(state,raid,operation)
     local own=deferred[state]
     if not own or not raid or not raid.stateBootstrap then return ImmediateMissingContext(state,raid,operation) end
-    local ending=false
+    local ending,concurrent=false,false
     local changes={}
     for _,change in ipairs(operation.changes or {}) do
         changes[change.key]=change
         if change.key=="raid:lifecycle" and (change.deleted or change.value~="active") or string.find(change.key,"^raid:session%-deleted:") then ending=true end
+        local heads=raid.heads and raid.heads[change.key]
+        local head=heads and next(heads)
+        if head and (head~=change.base or next(heads,head)) then concurrent=true end
     end
     if LiveRaid(state,raid) and not ending then return {} end
+    -- A current linear change needs no ancestry walk. Active-session
+    -- deletion still checks all forked fields before preserving history.
+    if not concurrent and (not ending or multiCounts[raid]==0) then return {} end
     local version=tostring(raid.stateRevision or 0)..":"..tostring(state.bootstrapAnchorRevision or 0)..":"..table.getn(raid.operationIds or {})
     local known=own.contexts[operation.id]
     if known and known.version==version then return known.done and known.value or {pendingReconcile=true} end

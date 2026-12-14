@@ -62,7 +62,10 @@ function Session.HandleWorldContext(options, context, confirmed)
     -- Saved attendance can outlive the physical group. Initial absence after
     -- login is a baseline, not evidence that the player just left a raid.
     if inRaid then context.observedRaid = true end
-    if not contextKey and inRaid and (not instanceType or instanceType == "") then return end
+    if not contextKey and inRaid and (not instanceType or instanceType == "") then
+        if options.onStableRaid then options.onStableRaid() end
+        return
+    end
     if contextKey then
         -- A saved roster can belong to another physical group in the same zone.
         -- Preserve it until the user makes the existing session choice.
@@ -78,6 +81,7 @@ function Session.HandleWorldContext(options, context, confirmed)
         context.promptedContext = nil
         options.setContinuedContext(nil)
         options.hideSessionTransitionPrompt()
+        if inRaid and options.onStableRaid then options.onStableRaid() end
         return
     end
     if options.setTransitionPending then options.setTransitionPending(contextKey) end
@@ -143,41 +147,35 @@ function Session.CreateLifecycle(options, hideWarnings)
     end
 
     function lifecycle:FlushRosterUpdate()
-        local inRaid = options.isInRaid()
-        local tracking = options.getTrackingEnabled() and inRaid and options.isPresentationActive()
-        options.setLiveTracking(tracking and true or false)
-        if not tracking then return end
-        if not options.isPresentationActive() then return end
-        if options.getScanReady() and not options.isHistoricalLoaded() then
-            Raider.Diagnostics.Count("raidRosterBatches")
-            options.saveRaidRoster()
-            options.setScanReady(true)
-        end
-        if options.isPresentationActive() then options.refresh() end
+        if not options.isPresentationActive() or not options.canRecordRaid() then return end
+        Raider.Diagnostics.Count("raidRosterBatches")
+        options.saveRaidRoster()
+        options.refresh()
     end
 
-    function lifecycle:SyncTrackingSetting(skipRefresh)
-        local tracking = options.isPresentationActive() and options.isInRaid() and options.getScanReady() and options.getTrackingEnabled()
-        options.setLiveTracking(tracking and true or false)
-        options.page.refreshControls.refreshButton:SetInactive(BootyRaiderDB.raidLiveTrackingEnabled)
-        if tracking then options.saveRaidRoster() end
-        if not skipRefresh and options.isPresentationActive() then options.refresh() end
+    function lifecycle:SyncTrackingSetting(skipRefresh, skipCapture)
+        if not options.isPresentationActive() then return end
+        self.trackingStatus=options.getRecordingStatus()
+        if not skipCapture and options.canRecordRaid() then options.saveRaidRoster() end
+        if not skipRefresh then options.refresh() end
     end
 
     function lifecycle:Hide()
         options.page.groupMovePending = nil
-        local ghost=options.page.dragGhost
-        if ghost and (ghost:IsShown() or ghost:GetScript("OnUpdate")) then
-            Raider.dragRaidIndex=nil;Raider.raidDropSlot=nil;Raider.raidDragStarted=nil
-            ghost:SetScript("OnUpdate",nil);ghost:Hide()
-        end
+        Raider.Modules.RaidRoster.Groups.CancelDrag(options.page)
         hideWarnings(options.page)
         local detached = options.isDetachedActive and options.isDetachedActive()
-        if not detached then options.setLiveTracking(false); self:CancelRosterUpdate() end
+        if not detached then self:CancelRosterUpdate() end
         if options.page.filterController then options.page.filterController:Hide() end
+        options.page.activeToolMenu = nil
+        if options.page.toolDropdowns then
+            for _, panel in pairs(options.page.toolDropdowns) do panel:Hide() end
+        end
         if options.page.memberMenu then options.page.memberMenu:Hide() end
         if options.page.memberMenuDismiss then options.page.memberMenuDismiss:Hide() end
         if not detached and options.page.softReserveImportDialog then options.page.softReserveImportDialog:Hide() end
+        if not detached and options.page.shareSrDialog then options.page.shareSrDialog:Hide() end
+        if not detached and options.page.shareRulesDialog then options.page.shareRulesDialog:Hide() end
         if options.page.raidTypePanel then options.page.raidTypePanel:Hide() end
         if options.page.lmConfigSolo then options.page.lmConfigPanel:Hide();options.page.lmConfigOpen=false end
         if options.page.srEditor then options.page.srEditor:Hide() end
@@ -189,9 +187,10 @@ function Session.CreateLifecycle(options, hideWarnings)
     end
 
     function lifecycle:Show()
+        local alreadyVisible=options.page:IsVisible()
         options.page:Show()
         self:OnWorldContextChanged()
-        self:SyncTrackingSetting()
+        self:SyncTrackingSetting(false,alreadyVisible)
     end
 
     function lifecycle:Refresh()
@@ -203,23 +202,18 @@ function Session.CreateLifecycle(options, hideWarnings)
     end
 
     function lifecycle:OnRosterUpdate()
-        if options.page.groupMovePending then
-            options.page.groupMovePending = nil
-            if not options.getTrackingEnabled() and options.isPresentationActive() then options.refresh() end
-        end
-        local inRaid = options.isInRaid()
-        local tracking = options.getTrackingEnabled() and inRaid and options.isPresentationActive()
-        options.setLiveTracking(tracking and true or false)
-        if not inRaid then
+        local pending=options.page.groupMovePending
+        options.page.groupMovePending=nil
+        local visible=options.isPresentationActive()
+        if not visible or not options.canRecordRaid() then
             self:CancelRosterUpdate()
-            options.setLiveTracking(false)
-            if options.isPresentationActive() then options.refresh() end
+            if visible then
+                local status=options.getRecordingStatus()
+                if pending or status~=self.trackingStatus then self.trackingStatus=status;options.refresh() end
+            end
             return
         end
-        if not tracking or not options.isPresentationActive() then
-            self:CancelRosterUpdate()
-            return
-        end
+        self.trackingStatus=options.getRecordingStatus()
         -- RAID_ROSTER_UPDATE often arrives in bursts. Restarting this short
         -- timer coalesces the burst into one roster scan and one UI refresh.
         self.rosterDebounce.remaining = 0.25

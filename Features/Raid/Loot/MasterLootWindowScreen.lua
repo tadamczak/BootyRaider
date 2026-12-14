@@ -35,18 +35,17 @@ panel:SetMinResize(360, 180); panel:SetMaxResize(600, 600)
 panel:RegisterForDrag("LeftButton")
 panel:SetScript("OnDragStart", function() this:StartMoving() end)
 panel:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
-UI.Window.ApplyPanelSurface(panel, 0.96, true)
-local panelBorder = Raider.UI.ComponentsAPI.CreateContainer(nil, panel)
-panelBorder:SetAllPoints(panel); panelBorder:EnableMouse(false)
-panelBorder:SetFrameLevel(panel:GetFrameLevel() + 80)
-UI.Window.ApplyProjectBorder(panelBorder)
+UI.Window.ApplyProjectSurface(panel)
+UI.RegisterSkinCallback(function() UI.Window.ApplyProjectSurface(panel) end)
+if Raider.Artwork then Raider.Artwork.AttachWindow(panel, 28) end
 
-local title = Raider.UI.ComponentsAPI.CreateLabel(panel, nil, "OVERLAY", "GameFontNormalSmall")
-title:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, -12); title:SetText("Master Loot")
-title:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
-Raider.UI.ComponentsAPI.SetHeadingIcon(title, "lootmaster")
+local title = UI.CreateHeading(panel, "Master Loot", 3, "gold", "lootmaster")
+panel.title = title
+UI.Window.SetCompactTitleFont(title)
+title:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
+title:SetJustifyV("MIDDLE"); title:SetHeight(18)
 local close = Raider.UI.ComponentsAPI.CreateWindowButton(panel, nil, "close")
-close:SetPoint("RIGHT", panel, "TOPRIGHT", -8, -17)
+close:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -6)
 close:SetScript("OnClick", function()
     if panel.manualSession then panel:Hide()
     else CloseLoot() end
@@ -85,44 +84,42 @@ rollTimeLabel:SetText("Roll time")
 
 local scrollFrame = Raider.UI.ComponentsAPI.CreateScrollFrame(nil, panel)
 scrollFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -32)
-scrollFrame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 8)
+scrollFrame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -13, 8)
 local scrollContent = Raider.UI.ComponentsAPI.CreateContainer(nil, scrollFrame)
 scrollContent:SetWidth(349); scrollContent:SetHeight(200)
 scrollContent:SetPoint("TOPLEFT", scrollFrame, "TOPLEFT", 0, 0)
 scrollFrame:SetScrollChild(scrollContent)
 local scrollBar = Raider.UI.ComponentsAPI.CreateSliderFrame(nil, panel)
 scrollBar:SetOrientation("VERTICAL")
-scrollBar:SetWidth(12)
-scrollBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -9, -36)
-scrollBar:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -9, 9)
 scrollBar:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+UI.RegisterSkinnedScrollBar(scrollBar)
 scrollBar:SetMinMaxValues(0, 0)
 scrollBar:SetValue(0)
 scrollBar:SetScript("OnValueChanged", function() scrollFrame:SetVerticalScroll(this:GetValue()) end)
 scrollBar:Hide()
 local contentHeight = 0
-local scrollExpanded = false
+local scrollExpanded
 local footerReserve = 8
 local appliedFooterReserve = 45
 local function UpdateScrollRange()
     local viewportHeight = panel:GetHeight() - 32 - footerReserve
     local maximum = math.max(0, contentHeight - viewportHeight)
     local expanded = maximum <= 0
+    local rightInset = 13 + (expanded and 0 or UI.ScrollGutter)
     if expanded ~= scrollExpanded or footerReserve ~= appliedFooterReserve then
         scrollExpanded = expanded
         appliedFooterReserve = footerReserve
         scrollFrame:ClearAllPoints()
         scrollFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -32)
-        scrollFrame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", expanded and -13 or -28, footerReserve)
+        scrollFrame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -rightInset, footerReserve)
         scrollBar:ClearAllPoints()
-        scrollBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -9, -36)
-        scrollBar:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -9, footerReserve + 1)
+        UI.SetScrollBarPoint(scrollBar, "TOPRIGHT", panel, "TOPRIGHT", -13, -36)
+        UI.SetScrollBarPoint(scrollBar, "BOTTOMRIGHT", panel, "BOTTOMRIGHT", -13, footerReserve + 1)
     end
-    scrollContent:SetWidth(panel:GetWidth() - (expanded and 19 or 34))
+    scrollContent:SetWidth(panel:GetWidth() - 6 - rightInset)
     scrollContent:SetHeight(math.max(contentHeight, viewportHeight))
-    scrollBar:SetMinMaxValues(0, maximum)
-    if scrollBar:GetValue() > maximum then scrollBar:SetValue(maximum) end
-    if maximum > 0 then scrollBar:Show() else scrollBar:Hide() end
+    if scrollFrame.UpdateScrollChildRect then scrollFrame:UpdateScrollChildRect() end
+    UI.ApplyScrollRange(scrollFrame, scrollBar, maximum)
 end
 scrollFrame:EnableMouseWheel(true)
 scrollFrame:SetScript("OnMouseWheel", function()
@@ -415,19 +412,25 @@ local function ColoredHistoryLine(line)
 end
 local function ShowItemTooltip(owner, slot, link)
     if not link then return end
-    Raider.UI.ComponentsAPI.AnchorTooltip(owner)
+    local itemId = Raider.Services.ItemReference.Id(link)
+    local anchor = UI.AnchorTooltip
+    if slot or itemId then anchor = UI.AnchorItemTooltip or anchor end
+    anchor(owner)
     local shown = false
     if slot and GameTooltip.SetLootItem then
         shown = pcall(GameTooltip.SetLootItem, GameTooltip, slot)
     end
-    if not shown and not Raider.Services.ItemReference.Id(link) then
+    if not shown and not itemId then
         GameTooltip:SetText(link); shown = true
     end
     if not shown and GameTooltip.SetHyperlink then
         local payload = Match(link, "|H([^|]+)|h") or link
         shown = pcall(GameTooltip.SetHyperlink, GameTooltip, payload)
     end
-    if shown then GameTooltip:Show() else GameTooltip:Hide() end
+    if shown then
+        GameTooltip:Show()
+        if (slot or itemId) and UI.PositionItemTooltip then UI.PositionItemTooltip() end
+    else GameTooltip:Hide() end
 end
 local RefreshResults
 local FinishRoll
@@ -465,6 +468,24 @@ local function FindCandidate(name)
     for index = 1, 40 do
         if GetMasterLootCandidate(index) == name then return index end
     end
+end
+
+local function RecipientIsOffline(name)
+    if not name or name == UnitName("player") then return false end
+    for index = 1, GetNumRaidMembers() or 0 do
+        local member, _, group, _, _, _, _, online = GetRaidRosterInfo(index)
+        if member == name then return group and (not online or online == 0) end
+    end
+    return false
+end
+
+local function RollUsesSlot(roll, slot, link)
+    return roll and not roll.manual and roll.source == currentLootSession and roll.link == link
+        and (roll.slot == slot or MasterLootWindow.NeedsLootSlotRebind(roll, currentLootSession, roll.slot and GetLootSlotLink(roll.slot)))
+end
+
+local function SlotIsRolling(slot, link)
+    return link and (RollUsesSlot(activeRoll, slot, link) or RollUsesSlot(raidRollPending, slot, link))
 end
 
 local shiftAtLootOpen = false
@@ -515,7 +536,7 @@ local function AutoLootNext()
     local candidate = FindCandidate(UnitName("player"))
     local slot
     for slot = 1, GetNumLootItems() or 0 do
-        if LootSlotIsItem(slot) and not autoLootFailedSlots[slot] then
+        if LootSlotIsItem(slot) and not autoLootFailedSlots[slot] and not SlotIsRolling(slot, GetLootSlotLink(slot)) then
             local route = AutoLootRoute(slot, candidate)
             if route then
                 autoLootPendingSlot = slot
@@ -534,15 +555,15 @@ local function CanGive(roll, name)
     if roll.awarded then return nil,nil,"This item was already given." end
     if pendingAward then return nil,nil,"Waiting for loot delivery to " .. tostring(pendingAward.winner) .. "; please wait a few seconds." end
     if autoLootPendingSlot then return nil,nil,"Automatic loot is still pending; please wait a few seconds." end
-    if roll.results then
-        if activeRoll or raidRollPending or lastRollBySource[currentLootSession]~=roll then return nil,nil,"This roll was replaced by a newer round." end
-    elseif activeRoll or raidRollPending then return nil,nil,"Wait for the current roll to finish." end
+    if roll.results and (activeRoll or raidRollPending or lastRollBySource[currentLootSession]~=roll) then
+        return nil,nil,"This roll was replaced by a newer round."
+    end
     if roll.manual then return nil, nil, "A linked item roll cannot be awarded through Master Loot." end
     if roll.tieGroups and Raider.Services.LootRollRequest.HasBlockingTie(roll,roll.tieGroups) then return nil,nil,"Resolve the tied roll before giving loot." end
     if roll.source and roll.source ~= currentLootSession then return nil, nil, "Return to the original loot source to give this item." end
     local slot
     if roll.slot and LootSlotIsItem(roll.slot) and GetLootSlotLink(roll.slot) == roll.link then slot = roll.slot end
-    if not slot then
+    if not slot and not roll.exactSlot then
         local index
         local lootCount = GetNumLootItems() or 0
         for index = 1, lootCount do
@@ -550,9 +571,19 @@ local function CanGive(roll, name)
         end
     end
     if not slot then return nil, nil, "The item is no longer in this loot window." end
+    if SlotIsRolling(slot, roll.link) then return nil, nil, "Wait for the roll on this item to finish." end
+    if RecipientIsOffline(name) then return nil, nil, "The player is offline." end
     local candidate = FindCandidate(name)
     if not candidate then return nil, nil, "The player is not eligible or is out of range." end
     return candidate, slot
+end
+
+local function NoRollLootMaster(roll)
+    if not roll or not roll.slot or roll.manual or roll.raidRoll or roll.awarded
+        or activeRoll or raidRollPending or lastRollBySource[currentLootSession] ~= roll
+        or not roll.results or table.getn(roll.results) ~= 0
+        or not RaidService.IsPlayerLootMaster() then return end
+    return UnitName("player")
 end
 
 function MasterLootWindow.ResolveTies(roll)
@@ -630,6 +661,7 @@ local function ConfirmGive(roll, name)
     end
     if not giveConfirmation then
         giveConfirmation = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderGiveLoot", "Give Master Loot", "Give loot", "lootmaster", {modal = false})
+        if Raider.Artwork then Raider.Artwork.AttachWindow(giveConfirmation) end
         Raider.UI.ComponentsAPI.RegisterEscapeDialog(giveConfirmation)
         if Stack then Stack.SetOwner(giveConfirmation, panel) end
     end
@@ -646,6 +678,7 @@ candidateMenu:SetWidth(220); candidateMenu:SetHeight(360)
 candidateMenu:EnableMouse(true); candidateMenu:Hide()
 local candidateDismiss = Raider.UI.ComponentsAPI.CreateControl(nil, UIParent)
 candidateDismiss:SetAllPoints(UIParent)
+candidateDismiss:EnableMouse(true)
 candidateDismiss:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 candidateDismiss:SetScript("OnClick", function() candidateMenu:Hide() end)
 candidateDismiss:Hide()
@@ -654,7 +687,10 @@ candidateMenu:SetMovable(true); candidateMenu:RegisterForDrag("LeftButton")
 candidateMenu:SetScript("OnDragStart", function() this:StartMoving() end)
 candidateMenu:SetScript("OnDragStop", function() this:StopMovingOrSizing(); this.userMoved = true end)
 UI.Window.ApplyPanelSurface(candidateMenu, 0.98)
-if Stack then Stack.Register(candidateMenu, {owner = panel, kind = "popup", dismiss = candidateDismiss}) end
+if Stack then
+    Stack.Register(candidateMenu, {owner = panel, kind = "popup"})
+    Stack.Attach(candidateDismiss, candidateMenu, -1)
+end
 local candidateButtons = {}
 local eligibleCandidates = {}
 local groupCounts = {}
@@ -668,7 +704,9 @@ restorePicker:SetMovable(true); restorePicker:RegisterForDrag("LeftButton")
 restorePicker:SetScript("OnDragStart", function() this:StartMoving() end)
 restorePicker:SetScript("OnDragStop", function() this:StopMovingOrSizing(); this.userMoved = true end)
 UI.Window.ApplyPanelSurface(restorePicker, 0.98)
+if Raider.Artwork then Raider.Artwork.AttachWindow(restorePicker, 32) end
 local restoreTitle = Raider.UI.ComponentsAPI.CreateLabel(restorePicker, nil, "OVERLAY", "GameFontNormalSmall")
+UI.Window.SetCompactTitleFont(restoreTitle)
 restoreTitle:SetPoint("TOPLEFT", restorePicker, "TOPLEFT", 12, -12)
 restoreTitle:SetText("Choose a prior roll only if this is the same corpse")
 local restoreClose = Raider.UI.ComponentsAPI.CreateWindowButton(restorePicker, nil, "close")
@@ -696,6 +734,16 @@ local function FindMatchingLootSlot(link)
     for slot = 1, lootCount do
         if LootSlotIsItem(slot) and GetLootSlotLink(slot) == link then return slot end
     end
+end
+
+local function ShowNoRollAward(row, roll)
+    local name = NoRollLootMaster(roll)
+    if not name or not FindMatchingLootSlot(roll.link) then return end
+    local button = row.noRollAward
+    button.roll = roll
+    UI.SetButtonEnabled(button, FindCandidate(name) ~= nil)
+    button:Show()
+    row.text:SetPoint("RIGHT", button, "LEFT", -6, 0)
 end
 
 local function FindHistoryForItem(source, slot, link)
@@ -818,12 +866,17 @@ for groupIndex = 1, 8 do
 end
 
 local function OpenCandidateMenu(slot, link)
-    if activeRoll or raidRollPending then return end
     retention.EnsureSource()
     if not slot or not link or not RaidService.IsPlayerLootMaster() then return end
     if not LootSlotIsItem(slot) or GetLootSlotLink(slot) ~= link then return end
+    if SlotIsRolling(slot, link) then
+        if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("Raider: Wait for the roll on this item to finish.") end
+        return
+    end
     local _, historyKey = FindHistoryForItem(currentLootSession, slot, link)
-    candidateMenu.lootRef = { slot = slot, link = link, source = currentLootSession, historyKey = historyKey,
+    local running = activeRoll or raidRollPending
+    if running and historyKey == running.historyKey then historyKey = nil end
+    candidateMenu.lootRef = { slot = slot, link = link, source = currentLootSession, historyKey = historyKey, exactSlot = true,
         lootSessionToken = RaidService.GetLootSessionToken() }
     local index
     for index in pairs(eligibleCandidates) do eligibleCandidates[index] = nil end
@@ -847,12 +900,13 @@ local function OpenCandidateMenu(slot, link)
             local classColor = RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile or string.upper(class or "")]
             if classColor then button.label:SetTextColor(classColor.r, classColor.g, classColor.b)
             else button.label:SetTextColor(1, 1, 1) end
-            if eligibleCandidates[name] then
+            local offline = name ~= UnitName("player") and (not online or online == 0)
+            if eligibleCandidates[name] and not offline then
                 button.unavailableReason = nil
                 button.label:SetText(groupCounts[subgroup] .. ". " .. name)
                 button:Enable(); button:SetAlpha(1)
             else
-                button.unavailableReason = online and "Not on the eligible list: out of range or otherwise ineligible." or "Player is offline."
+                button.unavailableReason = offline and "Player is offline." or "Not on the eligible list: out of range or otherwise ineligible."
                 button.label:SetText(groupCounts[subgroup] .. ". " .. name)
                 button.label:SetTextColor(0.48, 0.48, 0.48)
                 button:Disable(); button:SetAlpha(1)
@@ -891,8 +945,8 @@ local function OpenCandidateMenu(slot, link)
         candidateMenu:ClearAllPoints()
         candidateMenu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
     end
-    candidateDismiss:Show()
     candidateMenu:Show()
+    candidateDismiss:Show()
 end
 
 RefreshResults = function()
@@ -993,6 +1047,7 @@ RefreshResults = function()
     for index = 1, MAX_LIVE_ROWS do
         local row = liveRows[index]
         row.rerollRange = nil; if row.rerollButton then row.rerollButton:Hide() end
+        if row.noRollAward then row.noRollAward.roll = nil; row.noRollAward:Hide() end
         local result = liveResults and liveResults[firstLiveResult + index - 1]
         if result then
             -- This renderer already uses Lua 5.0's full allowance of upvalues.
@@ -1047,6 +1102,7 @@ RefreshResults = function()
             row.text:ClearAllPoints(); row.text:SetPoint("LEFT", row, "LEFT", 5, 0); row.text:SetPoint("RIGHT", row, "RIGHT", -85, 0)
             row.text:SetText(liveRoll.raidRollResult or (raidRollPending == liveRoll and "Raid roll in progress..." or (activeRoll == liveRoll and "Waiting for rolls..." or "No rolls")))
             row.text:SetTextColor(activeRoll == liveRoll and 1 or 0.48, activeRoll == liveRoll and 1 or 0.48, activeRoll == liveRoll and 1 or 0.48)
+            row:ShowNoRollAward(liveRoll)
             row.giveButton:Hide(); row:Show()
         else row.playerName = nil; row.roll = nil; row.result = nil; row.itemHit:Hide(); row.valueText:Hide(); row:Hide() end
     end
@@ -1255,7 +1311,9 @@ tracker:RegisterForDrag("LeftButton")
 tracker:SetScript("OnDragStart", function() this:StartMoving() end)
 tracker:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
 UI.Window.ApplyPanelSurface(tracker, 0.96)
+if Raider.Artwork then Raider.Artwork.AttachWindow(tracker, 32) end
 local trackerTitle = Raider.UI.ComponentsAPI.CreateLabel(tracker, nil, "OVERLAY", "GameFontNormalSmall")
+UI.Window.SetCompactTitleFont(trackerTitle)
 trackerTitle:SetPoint("TOPLEFT", tracker, "TOPLEFT", 12, -12); trackerTitle:SetWidth(240); trackerTitle:SetJustifyH("LEFT")
 trackerTitle:SetText("Ongoing rolls"); trackerTitle:SetTextColor(1, 0.82, 0.28)
 local trackerItemIcon = Raider.UI.ComponentsAPI.CreateTexture(tracker, nil, "ARTWORK")
@@ -1280,7 +1338,7 @@ trackerItem:SetScript("OnClick", function()
         if ChatFrameEditBox then ChatFrameEditBox:SetFocus(); ChatFrameEditBox:Insert(roll.link) end
     elseif arg1 == "LeftButton" and IsControlKeyDown() then
         if DressUpItemLink then DressUpItemLink(roll.link) end
-    else ShowItemTooltip(this, nil, roll.link) end
+    end
 end)
 local trackerStatus = Raider.UI.ComponentsAPI.CreateLabel(tracker, nil, "OVERLAY", "GameFontHighlightSmall")
 trackerStatus:SetPoint("TOPLEFT", tracker, "TOPLEFT", 12, -59); trackerStatus:SetWidth(276); trackerStatus:SetJustifyH("LEFT")
@@ -1638,7 +1696,7 @@ end
 local function RowClick(clickedRow)
     local row = clickedRow or this
     if not row.link then return end
-    if arg1 == "RightButton" then if row.slot and not activeRoll and not raidRollPending then OpenCandidateMenu(row.slot, row.link) end; return end
+    if arg1 == "RightButton" then if row.slot then OpenCandidateMenu(row.slot, row.link) end; return end
     local history, key
     if row.historyKey then history = completedRolls[row.historyKey]; key = row.historyKey
     else history, key = FindHistoryForItem(currentLootSession, row.slot, row.link) end
@@ -1811,6 +1869,17 @@ for index = 1, MAX_LIVE_ROWS do
     row.rerollButton:SetPoint("RIGHT",row,"RIGHT",-5,-1)
     row.rerollButton:SetScript("OnClick",function() local owner=this:GetParent();MasterLootWindow.Reroll(owner.roll,owner.rerollRange) end)
     row.rerollButton:Hide()
+    if index == 1 then
+        row.ShowNoRollAward = ShowNoRollAward
+        row.noRollAward = UI.CreateButton(row, nil, "Give Item to LM", 108, 16)
+        row.noRollAward:SetPoint("RIGHT", row, "RIGHT", -5, -1)
+        row.noRollAward:SetScript("OnClick", function()
+            local roll = this.roll
+            local name = this:IsEnabled() and NoRollLootMaster(roll)
+            if name then AwardToPlayer(roll, name) end
+        end)
+        row.noRollAward:Hide()
+    end
     row:Hide(); liveRows[index] = row
 end
 
@@ -1867,7 +1936,9 @@ historyDialog:SetMovable(true); historyDialog:RegisterForDrag("LeftButton")
 historyDialog:SetScript("OnDragStart", function() this:StartMoving() end)
 historyDialog:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
 UI.Window.ApplyPanelSurface(historyDialog, 0.98)
+if Raider.Artwork then Raider.Artwork.AttachWindow(historyDialog, 32) end
 local historyDialogTitle = Raider.UI.ComponentsAPI.CreateLabel(historyDialog, nil, "OVERLAY", "GameFontNormalSmall")
+UI.Window.SetCompactTitleFont(historyDialogTitle)
 historyDialogTitle:SetPoint("TOPLEFT", historyDialog, "TOPLEFT", 14, -12)
 historyDialogTitle:SetWidth(355); historyDialogTitle:SetJustifyH("LEFT")
 local historyDialogItem = Raider.UI.ComponentsAPI.CreateControl(nil, historyDialog)
@@ -1875,6 +1946,7 @@ historyDialogItem:SetHeight(18); historyDialogItem:SetWidth(1)
 historyDialogItem:SetFrameLevel(historyDialog:GetFrameLevel() + 1)
 historyDialogItem:SetPoint("LEFT", historyDialogTitle, "RIGHT", 0, 0)
 historyDialogItem.text = Raider.UI.ComponentsAPI.CreateLabel(historyDialogItem, nil, "OVERLAY", "GameFontNormalSmall")
+UI.Window.SetCompactTitleFont(historyDialogItem.text)
 historyDialogItem.text:SetAllPoints(historyDialogItem); historyDialogItem.text:SetJustifyH("LEFT")
 historyDialogItem:SetScript("OnEnter", function() Raider.UI.ComponentsAPI.ShowItemTooltip(this) end)
 historyDialogItem:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2119,6 +2191,48 @@ autoLootTimeout:SetScript("OnUpdate", function()
     AutoLootNext()
 end)
 
+local function HandleRollChat(message)
+    if raidRollPending then
+        local name, value, low, high = Match(message or "", "^(.+) rolls? a? ?(%d+) %((%d+)%-(%d+)%)%.?$")
+        if name == "You" then name = UnitName("player") end
+        if name == UnitName("player") and tonumber(low) == 1 and tonumber(high) == raidRollPending.count then
+            ResolveRaidRoll(tonumber(value))
+        end
+    elseif activeRoll or (lastRollBySource[currentLootSession] and not lastRollBySource[currentLootSession].awarded) then
+        local name, value, low, high = Match(message or "", "^(.+) rolls? a? ?(%d+) %((%d+)%-(%d+)%)%.?$")
+        if name == "You" then name = UnitName("player") end
+        value = tonumber(value)
+        local range = tonumber(high)
+        local roll = activeRoll or lastRollBySource[currentLootSession]
+        if name and value and tonumber(low) == 1 and range and eligible[name] then
+            local reyCoinUsed, reyCoinItem = false, nil
+            if range == 101 then reyCoinUsed, reyCoinItem = RaidService.HasUsedReyCoin(name) end
+            local result, invalidReason = RaidService.ProcessLootRoll(roll, name, value, range, reyCoinUsed, reyCoinItem)
+            if result and invalidReason then
+                if string.find(invalidReason, "^wrong roll") then
+                    AnnounceMessage("WrongRoll", {player=name, item=roll.link, reason=string.gsub(invalidReason, "^wrong roll, ", "")})
+                else AnnounceMessage("CannotRoll", {player=name, item=roll.link, reason=invalidReason}) end
+            end
+            if result then
+                if not activeRoll then
+                    RaidService.FinalizeLootRoll(roll)
+                    MasterLootWindow.ResolveTies(roll)
+                    local history = completedRolls[roll.historyKey]
+                    if history and roll.summaryIndex then
+                        history.latestWinner = roll.winner
+                        history.lines[roll.summaryIndex] = "Round " .. history.rounds .. ": " ..
+                            (roll.winner and (roll.winner .. " (" .. roll.highest .. "/" .. (roll.winnerResult and roll.winnerResult.range or 100) .. ")") or "No valid rolls")
+                        if Raider.Services.LootRollRequest.HasBlockingTie(roll,roll.tieGroups) then history.lines[roll.summaryIndex]="Round "..history.rounds..": Tie - reroll required" end
+                        table.insert(history.lines, "    " .. result.name .. " - " .. result.value .. "/" .. (result.range or 100) .. (result.valid == false and " - Invalid (" .. result.invalidReason .. ")" or ""))
+                    end
+                end
+                if panel:IsShown() then RefreshResults() end
+                RefreshTracker()
+            end
+        end
+    end
+end
+
 events:SetScript("OnEvent", function()
     if event == "LOOT_CLOSED" then
         shiftAtLootOpen = false
@@ -2161,9 +2275,15 @@ events:SetScript("OnEvent", function()
             AutoLootNext()
         end
     elseif event == "UI_ERROR_MESSAGE" and pendingAward then
-        -- An unrelated UI error is not proof of award failure. Keep the short
-        -- acknowledgement deadline and include the client's diagnostic if it expires.
-        pendingAward.error = tostring(arg1 or "The client reported a loot error.")
+        local message = arg1
+        if type(message) == "string" and message ~= "" and
+            (message == ERR_LOOT_PLAYER_NOT_FOUND or message == ERR_LOOT_TOO_FAR or message == ERR_LOOT_NO_UI
+            or message == ERR_LOOT_ROLL_PENDING or message == ERR_LOOT_MASTER_INV_FULL
+            or message == ERR_LOOT_MASTER_UNIQUE_ITEM or message == ERR_LOOT_MASTER_OTHER) then
+            FailPendingAward(message)
+        else
+            pendingAward.error = tostring(message or "The client reported a loot error.")
+        end
     elseif event == "UI_ERROR_MESSAGE" and autoLootPendingSlot then
         autoLootTimeout:Hide()
         autoLootFailedSlots[autoLootPendingSlot] = true
@@ -2171,45 +2291,13 @@ events:SetScript("OnEvent", function()
         Refresh()
         AutoLootNext()
     elseif event == "RAID_ROSTER_UPDATE" and panel:IsShown() then
+        if pendingAward and pendingAward.source == currentLootSession and GetLootSlotLink(pendingAward.slot) == pendingAward.link
+            and RecipientIsOffline(pendingAward.winner) then
+            FailPendingAward("The player went offline.")
+        end
         UpdateClassColors(); Refresh()
-    elseif event == "CHAT_MSG_SYSTEM" and raidRollPending then
-        local name, value, low, high = Match(arg1 or "", "^(.+) rolls? a? ?(%d+) %((%d+)%-(%d+)%)%.?$")
-        if name == "You" then name = UnitName("player") end
-        if name == UnitName("player") and tonumber(low) == 1 and tonumber(high) == raidRollPending.count then
-            ResolveRaidRoll(tonumber(value))
-        end
-    elseif event == "CHAT_MSG_SYSTEM" and (activeRoll or (lastRollBySource[currentLootSession] and not lastRollBySource[currentLootSession].awarded)) then
-        local name, value, low, high = Match(arg1 or "", "^(.+) rolls? a? ?(%d+) %((%d+)%-(%d+)%)%.?$")
-        if name == "You" then name = UnitName("player") end
-        value = tonumber(value)
-        local range = tonumber(high)
-        local roll = activeRoll or lastRollBySource[currentLootSession]
-        if name and value and tonumber(low) == 1 and range and eligible[name] then
-            local reyCoinUsed, reyCoinItem = false, nil
-            if range == 101 then reyCoinUsed, reyCoinItem = RaidService.HasUsedReyCoin(name) end
-            local result, invalidReason = RaidService.ProcessLootRoll(roll, name, value, range, reyCoinUsed, reyCoinItem)
-            if result and invalidReason then
-                if string.find(invalidReason, "^wrong roll") then
-                    AnnounceMessage("WrongRoll", {player=name, item=roll.link, reason=string.gsub(invalidReason, "^wrong roll, ", "")})
-                else AnnounceMessage("CannotRoll", {player=name, item=roll.link, reason=invalidReason}) end
-            end
-            if result then
-                if not activeRoll then
-                    RaidService.FinalizeLootRoll(roll)
-                    MasterLootWindow.ResolveTies(roll)
-                    local history = completedRolls[roll.historyKey]
-                    if history and roll.summaryIndex then
-                        history.latestWinner = roll.winner
-                        history.lines[roll.summaryIndex] = "Round " .. history.rounds .. ": " ..
-                            (roll.winner and (roll.winner .. " (" .. roll.highest .. "/" .. (roll.winnerResult and roll.winnerResult.range or 100) .. ")") or "No valid rolls")
-                        if Raider.Services.LootRollRequest.HasBlockingTie(roll,roll.tieGroups) then history.lines[roll.summaryIndex]="Round "..history.rounds..": Tie - reroll required" end
-                        table.insert(history.lines, "    " .. result.name .. " - " .. result.value .. "/" .. (result.range or 100) .. (result.valid == false and " - Invalid (" .. result.invalidReason .. ")" or ""))
-                    end
-                end
-                if panel:IsShown() then RefreshResults() end
-                RefreshTracker()
-            end
-        end
+    elseif event == "CHAT_MSG_SYSTEM" then
+        HandleRollChat(arg1)
     end
 end)
 
@@ -2255,6 +2343,11 @@ function Window.Open() return OpenLazy("Open") end
 function Window.StartManualRoll(request) return OpenLazy("StartManualRoll",request) end
 function Window.OpenLinkedItemRoll(text) return OpenLazy("OpenLinkedItemRoll",text) end
 function Window.OpenNewRollDialog() return OpenLazy("OpenNewRollDialog") end
+function Window.ToggleNewRollDialog()
+    local dialog = Window.newRollDialog
+    if dialog and dialog:IsShown() then dialog:Hide(); return true end
+    return Window.OpenNewRollDialog()
+end
 function Window.ShowHistory(link,lines,itemId,itemName)
     Window.Initialize();return Window.ShowHistory(link,lines,itemId,itemName)
 end

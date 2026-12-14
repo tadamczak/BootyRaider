@@ -5,6 +5,7 @@ Raider.Modules = Raider.Modules or {}
 local RaidStatistics = {}
 Raider.Modules.RaidStatistics = RaidStatistics
 local FILTER_SETTINGS={"raidStatsShowRaidFilter","raidStatsShowSearchFilter","raidStatsShowFromFilter","raidStatsShowToFilter","raidStatsShowSelectAll"}
+local sectionHeaderHeight = 38
 local function ContentTopInset(host)
     if host.bootyContentTopInset then return host.bootyContentTopInset end
     local owner=host.bootyContentPanel
@@ -73,18 +74,20 @@ local function OnItemsClick()
     dialog:Open(kind .. " - " .. tostring(player.name or "Player"), items,this.itemKind)
 end
 
-local function OnDirectItemEnter()
-    if this.itemId then Raider.UI.ComponentsAPI.ShowItemTooltip(this)
-    elseif this.itemName then UI.AnchorTooltip(this);GameTooltip:SetText(this.itemName);GameTooltip:Show() end
+local function ShowDirectItem(owner, target)
+    if owner.itemId then UI.ShowItemTooltip(owner, target)
+    elseif owner.itemName then UI.AnchorTooltip(target);GameTooltip:SetText(owner.itemName);GameTooltip:Show() end
 end
 
-function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
+function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, createArtwork)
     local page=UI.CreateResponsiveCanvas(host,"BootyRaiderRaidStatisticsPage")
+    local updateArtwork = createArtwork and createArtwork(page)
     local isHostVisible = host.IsVisible or host.IsShown
     local controller = { page = page, getEntries = getEntries, deleteEntry = deleteEntry, updateEntry = updateEntry, selectedHistoryIds = {}, raidButtons = {}, rows = {}, filteredEntries = {}, selectedRaids = {}, visibleHistoryIds = {}, availableHistoryIds = {}, modelDirty = true, summaryDirty = true, emptySummary = { players = {} } }
     page.statisticsController = controller
     host.statisticsController = controller
     controller.itemDialog = Raider.UI.ComponentsAPI.CreateItemListDialog("BootyRaiderRaidStatisticsItems",{
+        suppressRowHover=function(kind) return kind=="loot" end,
         getSize=function(kind)
             local sizes=Raider.Database.Ensure().raidStatsItemWindowSizes
             local size=type(sizes)=="table" and sizes[kind]
@@ -100,6 +103,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         end,
     })
     controller.title = Raider.UI.ComponentsAPI.CreateHeading(page, "", 1, "gold", "raid_stats"); controller.title:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -10); controller.title:SetText("Raid Statistics")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(controller.itemDialog, 38, nil, true) end
     local raidNames = Raider.Services.RaidStatistics.GetRaidNames(); local raidNameIndex
     for raidNameIndex = 1, table.getn(raidNames) do controller.selectedRaids[raidNames[raidNameIndex]] = true end
     controller.filterPanel = Raider.UI.ComponentsAPI.CreateContainer(nil, page); controller.filterPanel:SetPoint("TOPLEFT", page, "TOPLEFT", 2, -40); controller.filterPanel:SetPoint("TOPRIGHT", page, "TOPRIGHT", -8, -40); controller.filterPanel:SetHeight(66)
@@ -112,7 +116,15 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
     controller.raidFilter:SetScript("OnClick", function() if controller.raidPanel:IsVisible() then controller.raidPanel:Hide() else controller.datePicker:Hide();controller.raidPanel:Show() end end)
     UI.FilterPanel.Refresh(controller.raidPanel,raidNames,controller.selectedRaids,function() controller:Refresh() end,true,true)
     controller.raidChecks=controller.raidPanel.options
-    controller.listTitle = Raider.UI.ComponentsAPI.CreateLabel(page, nil, "OVERLAY", "GameFontNormal"); controller.listTitle:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -120); controller.listTitle:SetText("Raids")
+    local historyLabels = page
+    local redrawHistoryWall
+    if UI.CreateStoneWall then
+        controller.historyWall, redrawHistoryWall = UI.CreateStoneWall(page)
+        historyLabels = UI.CreateContainer(nil,page)
+        historyLabels:SetAllPoints(page)
+        historyLabels:SetFrameLevel(page:GetFrameLevel()+1)
+    end
+    controller.listTitle = Raider.UI.ComponentsAPI.CreateLabel(historyLabels, nil, "OVERLAY", "GameFontNormal"); controller.listTitle:SetPoint("TOPLEFT", page, "TOPLEFT", 6, -120); controller.listTitle:SetText("Raids")
     Raider.UI.ComponentsAPI.SetHeadingIcon(controller.listTitle,"archive")
     controller.historyToggle = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 18, 18)
     Raider.UI.ComponentsAPI.SetClassicButtonCompact(controller.historyToggle, true); Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controller.historyToggle, 0.35, 0.35, 0.35, 1)
@@ -121,7 +133,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
     controller.historyToggle:SetScript("OnClick", function() controller.historyCollapsed = not controller.historyCollapsed; controller:Render() end)
     controller.historyHeaders = {}
     for index, text in ipairs({"Raid ID", "Raid Type", "Time"}) do
-        controller.historyHeaders[index] = Raider.UI.ComponentsAPI.CreateColumnLabel(page, text, "gold")
+        controller.historyHeaders[index] = Raider.UI.ComponentsAPI.CreateColumnLabel(historyLabels, text, "gold")
         controller.historyHeaders[index]:SetJustifyH("LEFT")
     end
     controller.fromLabel = Raider.UI.ComponentsAPI.CreateLabel(controller.filterPanel, nil, "OVERLAY", "GameFontHighlightSmall"); controller.fromLabel:SetPoint("TOPLEFT", controller.filterPanel, "TOPLEFT", 10, -38); controller.fromLabel:SetText("From")
@@ -193,20 +205,19 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         if UI.WindowStack then UI.WindowStack.Register(dialog, {owner = page}) end
         return dialog
     end
-    controller.removeDialog = CreateModal("BootyRaiderRemoveRaidStatisticDialog", "Remove raid from history?", 145)
-    controller.removeDialog.message = Raider.UI.ComponentsAPI.CreateLabel(controller.removeDialog, nil, "OVERLAY", "GameFontHighlight")
-    controller.removeDialog.message:SetPoint("TOPLEFT", controller.removeDialog, "TOPLEFT", 18, -50); controller.removeDialog.message:SetWidth(324); controller.removeDialog.message:SetJustifyH("LEFT")
-    controller.removeDialog.cancel = Raider.UI.ComponentsAPI.CreateButton(controller.removeDialog, nil, "Cancel", 86, 24); controller.removeDialog.cancel:SetPoint("BOTTOMLEFT", controller.removeDialog, "BOTTOMLEFT", 72, 18)
-    controller.removeDialog.remove = Raider.UI.ComponentsAPI.CreateButton(controller.removeDialog, nil, "Remove", 86, 24); controller.removeDialog.remove:SetPoint("BOTTOMRIGHT", controller.removeDialog, "BOTTOMRIGHT", -72, 18)
-    controller.removeDialog.cancel:SetScript("OnClick", function() controller.removeDialog:Hide() end)
-    controller.removeDialog.remove:SetScript("OnClick", function()
-        if not CanManageHistory() then controller.removeDialog:Hide(); controller:Refresh(); return end
-        local raidId = controller.removeDialog.raidId
-        controller.removeDialog:Hide()
-        if raidId and controller.deleteEntry and controller.deleteEntry(raidId) then
-            controller.selectedHistoryIds[raidId] = nil
-            controller:Refresh()
+    local removeDialog = UI.Window.CreateProjectConfirmation("BootyRaiderRemoveRaidStatisticDialog", "Remove raid from history?", "Remove", "trash")
+    controller.removeDialog = removeDialog
+    if Raider.Artwork then Raider.Artwork.AttachWindow(removeDialog) end
+    if UI.WindowStack then UI.WindowStack.SetOwner(removeDialog, page) end
+    local pendingRemove
+    local hideRemoveDialog=removeDialog:GetScript("OnHide")
+    removeDialog:SetScript("OnHide",function()
+        if hideRemoveDialog then hideRemoveDialog() end
+        if pendingRemove then
+            local request=pendingRemove
+            pendingRemove=nil;request.cancel()
         end
+        UI.SetButtonEnabled(removeDialog.yes,true)
     end)
     controller.editDialog = CreateModal("BootyRaiderEditRaidStatisticDialog", "Save raid changes", 275)
     local function CreateEditCheckbox(label, y)
@@ -278,15 +289,51 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         controller.editMode=true;controller.editError:Hide();controller:Render()
     end
     local function OnRemoveRaid()
-        if not CanManageHistory() then return end
-        controller.removeDialog.raidId = this.raidId
-        controller.removeDialog.message:SetText("Remove raid " .. tostring(this.raidId or "") .. " from Raid Statistics and CSR history?")
-        local messageHeight=math.max(32,UI.MeasureTextHeight(controller.removeDialog.message,controller.removeDialog:GetWidth()-16))
-        controller.removeDialog.message:SetHeight(messageHeight);controller.removeDialog:SetHeight(messageHeight+78)
-        controller.removeDialog:Show()
+        local raidId = this.raidId
+        if not raidId or not controller.deleteEntry or not CanManageHistory() then return end
+        local expectedSyncRaidId = controller.singleRaid and controller.singleRaid.syncRaidId
+        local function OpenConfirmation(message,action)
+            removeDialog:Open(message,action)
+            if UI.WindowStack then UI.WindowStack.Raise(removeDialog,page) end
+        end
+        local function Remove()
+            if not CanManageHistory() then removeDialog:Hide();controller:Refresh();return end
+            local ok, reason, reconcilingRaid = controller.deleteEntry(raidId,expectedSyncRaidId)
+            if not ok then
+                if reason=="reconciliation-pending" then
+                    local replica=Raider.Runtime and Raider.Runtime.replica
+                    if reconcilingRaid and replica and replica.AfterReconciliation then
+                        expectedSyncRaidId=reconcilingRaid
+                        local request={}
+                        request.cancel=replica.AfterReconciliation(reconcilingRaid,function()
+                            if pendingRemove~=request then return end
+                            pendingRemove=nil
+                            UI.SetButtonEnabled(removeDialog.yes,true)
+                            if removeDialog:IsVisible() then Remove() end
+                        end)
+                        if request.cancel then
+                            pendingRemove=request
+                            OpenConfirmation("Finishing local raid history before removing " .. raidId .. ".")
+                            UI.SetButtonEnabled(removeDialog.yes,false)
+                            return
+                        end
+                    end
+                    reason="Raid data is still being prepared. Try again shortly."
+                elseif reason=="conflict-requires-resolution" then
+                    reason="Resolve the synchronization conflict for this raid before removing it."
+                end
+                OpenConfirmation(reason or "This saved raid could not be removed.",Remove)
+                return
+            end
+            removeDialog:Hide()
+            controller.selectedHistoryIds[raidId] = nil
+            controller:Refresh()
+        end
+        OpenConfirmation("Remove raid " .. raidId .. " from Raid Statistics and CSR history?",Remove)
     end
     controller.headerEdit:SetScript("OnClick", OnEditRaid); controller.headerRemove:SetScript("OnClick", OnRemoveRaid)
     local function EditFailure(message)
+        if Raider.Runtime and Raider.Runtime.ActionMessage then message=Raider.Runtime.ActionMessage(message) end
         controller.editError:SetText(message);controller.editError:Show();controller:Render()
     end
     controller.editCancel:SetScript("OnClick",function() ClearEditDraft(controller);controller.editError:Hide();controller:Render() end)
@@ -309,8 +356,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
                 printMessage=function() end,
             })
             controller.lootRulesDialog.title:SetText("Loot Rules - saved raid")
-            controller.lootRulesDialog.save:SetText("Apply")
-            UI.AttachTooltip(controller.lootRulesDialog.save,"Apply to draft","Apply these rules to the edited raid. Save raid changes to keep them.")
+            UI.AttachTooltip(controller.lootRulesDialog.save,"Save loot rules","Save these rules to the edited raid. Use Save raid changes to keep them.")
         end
         controller.lootRulesDialog:Open()
     end)
@@ -344,7 +390,8 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         controller.editError:Hide();controller.editDialog.raidId=controller.editingRaidId;controller.editDialog.attendance:SetChecked(controller.editingEntry.attendanceEnabled~=false and 1 or nil);controller.editDialog.csr:SetChecked(controller.editingEntry.csrEnabled~=false and 1 or nil)
         controller.editDialog:SetRaidType(controller.editingEntry.raidName);controller.editDialog.message:SetText("Save changes to this raid, its attendance, Soft Reserves and loot rules?");LayoutEditDialog();controller.editDialog:Show()
     end)
-    UI.Window.StyleProjectDialog(controller.removeDialog); UI.Window.StyleProjectDialog(controller.editDialog)
+    UI.Window.StyleProjectDialog(controller.editDialog)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(controller.editDialog) end
     controller.playerHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "Player", 264, -150, 120, nil, false)
     controller.attendanceHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "Attendance", 386, -150, 66, nil, false)
     controller.srHeader = Raider.UI.ComponentsAPI.Table.CreateHeader(page, nil, "SR", 454, -150, 50, nil, false)
@@ -363,7 +410,14 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         row.srDirect = Raider.UI.ComponentsAPI.CreateControl(nil, row); row.srDirect:SetPoint("LEFT", row, "LEFT", 190, 0); row.srDirect:SetPoint("RIGHT", row, "RIGHT", -42, 0); row.srDirect:SetHeight(22)
         row.srDirect.iconRegion = Raider.UI.ComponentsAPI.CreateTexture(row.srDirect, nil, "ARTWORK"); row.srDirect.iconRegion:SetPoint("LEFT", row.srDirect, "LEFT", 0, 0); row.srDirect.iconRegion:SetWidth(19); row.srDirect.iconRegion:SetHeight(19)
         row.srDirect.label = Raider.UI.ComponentsAPI.CreateLabel(row.srDirect, nil, "OVERLAY", "GameFontHighlightSmall"); row.srDirect.label:SetPoint("LEFT", row.srDirect.iconRegion, "RIGHT", 5, 0); row.srDirect.label:SetPoint("RIGHT", row.srDirect, "RIGHT", 0, 0); row.srDirect.label:SetJustifyH("LEFT")
-        row.srDirect:SetScript("OnEnter", OnDirectItemEnter); row.srDirect:SetScript("OnLeave", function() GameTooltip:Hide() end); row.srDirect:SetScript("OnClick", function() Raider.UI.ComponentsAPI.HandleItemClick(this) end); row.srDirect:Hide()
+        if UI.CreateItemNameTarget then
+            row.srDirect.itemNameTarget = UI.CreateItemNameTarget(row.srDirect, row.srDirect.label, ShowDirectItem, UI.HandleItemClick)
+        else
+            row.srDirect:SetScript("OnEnter", function() ShowDirectItem(this, this) end)
+            row.srDirect:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            row.srDirect:SetScript("OnClick", function() UI.HandleItemClick(this) end)
+        end
+        row.srDirect:Hide()
         row.srMissing = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.srMissing:SetPoint("LEFT", row, "LEFT", 190, 0); row.srMissing:SetText("-"); row.srMissing:Hide()
         row.loot = Raider.UI.ComponentsAPI.CreateIconButton(row, nil, "Interface\\Icons\\INV_Misc_Bag_10", 20, 2); row.loot:SetPoint("RIGHT", row, "RIGHT", -8, 0); row.loot.ownerRow = row; row.loot.itemKind = "loot"; row.loot.statisticsController = controller; row.loot:SetScript("OnClick", OnItemsClick)
         row.nameEdit=UI.CreateFramedEditBox(row,nil,110);row.nameEdit.ownerRow=row;row.nameEdit:SetScript("OnTextChanged",function() UpdateEditMember(this.ownerRow) end);row.nameEdit:Hide()
@@ -400,15 +454,15 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
     UI.AttachTooltip(controller.selectAll,"Select all","Select or deselect every raid currently shown by these filters.")
     controller.filterControls={controller.raidFilter,controller.searchGroup,controller.fromGroup,controller.toGroup,controller.selectAllGroup}
     controller.flow={}
-    for _,dialog in ipairs({controller.removeDialog,controller.editDialog}) do
+    do
+        local dialog=controller.editDialog
         dialog:SetWidth(320)
         if not dialog.close then dialog.close=UI.CreateWindowButton(dialog,nil,"close");dialog.close:SetPoint("TOPRIGHT",dialog,"TOPRIGHT",-6,-6);dialog.close:SetScript("OnClick",function() this:GetParent():Hide() end) end
-        local action=dialog.remove or dialog.save
+        local action=dialog.save
         UI.StyleActionButton(action);UI.StyleActionButton(dialog.cancel)
         action:ClearAllPoints();action:SetPoint("BOTTOMRIGHT",dialog,"BOTTOMRIGHT",-8,8)
         dialog.cancel:ClearAllPoints();dialog.cancel:SetPoint("RIGHT",action,"LEFT",-8,0)
     end
-    controller.removeDialog.message:ClearAllPoints();controller.removeDialog.message:SetPoint("TOPLEFT",controller.removeDialog,"TOPLEFT",8,-36);controller.removeDialog.message:SetWidth(304);controller.removeDialog.message:SetJustifyH("CENTER")
     controller.editDialog.message:ClearAllPoints();controller.editDialog.message:SetPoint("TOPLEFT",controller.editDialog,"TOPLEFT",8,-36);controller.editDialog.message:SetWidth(304)
     controller.editDialog.attendance:ClearAllPoints();controller.editDialog.attendance:SetPoint("TOPLEFT",controller.editDialog,"TOPLEFT",8,-84)
     controller.editDialog.csr:ClearAllPoints();controller.editDialog.csr:SetPoint("TOPLEFT",controller.editDialog,"TOPLEFT",8,-114)
@@ -426,18 +480,27 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
     controller.datePicker.OnDateSelected=function()
         controller.raidScroll.offset=0;controller.scroll.offset=0;controller:Refresh()
     end
-    controller.emptyHistory=UI.CreateLabel(page,nil,"OVERLAY","GameFontDisableSmall");controller.emptyHistory:SetText("No matching saved raids.")
+    controller.emptyHistory=UI.CreateLabel(historyLabels,nil,"OVERLAY","GameFontDisableSmall");controller.emptyHistory:SetText("No matching saved raids.")
     controller.emptyPlayers=UI.CreateLabel(page,nil,"OVERLAY","GameFontDisableSmall");controller.emptyPlayers:SetText("No matching players.")
     UI.AttachLabelTooltip(page,controller.filterStatus,"Selected raids",function() return controller.filterStatus:GetText() end)
     controller.headers={controller.playerHeader,controller.attendanceHeader,controller.srHeader,controller.lootHeader}
     controller.editHeaders={controller.playerHeader,controller.attendanceHeader,controller.srHeader}
     controller.visibleHeaders={}
+    local function RefreshBackground()
+        if not updateArtwork then return end
+        if controller.filterPanel:IsShown() then
+            updateArtwork(nil, controller.filterPanel)
+        else
+            updateArtwork(nil, nil, controller.title:IsShown() and sectionHeaderHeight or 0)
+        end
+    end
     local function LayoutContent(width,height,self)
         local available=math.max(80,width-16)
         local settings=BootyRaiderDB or {}
         local hideHeader=settings.raidStatsHideSectionHeader
+        if hideHeader==nil then hideHeader=host.bootyHideSectionHeaderByDefault end
         local hiddenTopInset=hideHeader and ContentTopInset(host) or 0
-        local filterTop=hideHeader and -hiddenTopInset or 38
+        local filterTop=hideHeader and -hiddenTopInset or sectionHeaderHeight
         self.title:ClearAllPoints();self.title:SetPoint("TOPLEFT",page,"TOPLEFT",8,-8);UI.FitButtonLabel(self.title,available)
         if hideHeader then self.title:Hide() else self.title:Show() end
         for index=table.getn(self.flow),1,-1 do table.remove(self.flow,index) end
@@ -462,7 +525,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         for _,key in ipairs({"from","to"}) do
             self[key.."Date"]:SetWidth(math.max(24,self[key.."Group"]:GetWidth()-(key=="from" and 54 or 38)))
         end
-        local top=hasFilters and (filterTop+filterBottom+8) or (hideHeader and 8-hiddenTopInset or 38)
+        local top=hasFilters and (filterTop+filterBottom+8) or (hideHeader and 8-hiddenTopInset or sectionHeaderHeight)
         local stacked=available<650
         local historyShare=(34+(settings.raidStatsListShowId~=false and 38 or 0)+(settings.raidStatsListShowTime~=false and 28 or 0))/100
         local historyWidth=(stacked and available or math.min(270,available*0.34))*historyShare
@@ -472,6 +535,15 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         self.historyToggle:SetWidth(18);self.historyToggle:SetHeight(18);self.historyToggle:ClearAllPoints();self.historyToggle:SetPoint("TOPLEFT",page,"TOPLEFT",8+historyWidth-18,-top);UI.SetChevronButtonIcon(self.historyToggle,self.historyCollapsed and "right" or "left",11)
         self.historyRect=self.historyRect or {}
         self.historyRect.x=8;self.historyRect.y=top+44;self.historyRect.width=historyWidth;self.historyRect.height=historyHeight
+        local wall=self.historyWall
+        if wall then
+            if self.historyCollapsed then wall:Hide()
+            else
+                wall:ClearAllPoints();wall:SetPoint("TOPLEFT",page,"TOPLEFT",4,-top+4)
+                wall:SetWidth(historyWidth+8);wall:SetHeight(historyHeight+52)
+                redrawHistoryWall();wall:Show()
+            end
+        end
         local playerX=self.historyCollapsed and 34 or (stacked and 8 or 8+historyWidth+12)
         local playerTop=self.historyCollapsed and top or (stacked and top+44+historyHeight+8 or top)
         local playerWidth=self.historyCollapsed and math.max(1,available-26) or (stacked and available or available-historyWidth-12)
@@ -503,7 +575,10 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         self.playerRect.x=playerX;self.playerRect.y=rowsTop+22;self.playerRect.width=playerWidth;self.playerRect.height=math.max(48,height-rowsTop-30)
         return self.playerRect.y+self.playerRect.height+8
     end
-    function controller:Layout() UI.LayoutResponsiveCanvas(page,LayoutContent,self) end
+    function controller:Layout()
+        UI.LayoutResponsiveCanvas(page,LayoutContent,self)
+        RefreshBackground()
+    end
     function controller:LayoutColumns(width)
         local settings=BootyRaiderDB or {}
         local single=self.singleRaid~=nil
@@ -688,6 +763,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
                 elseif singleRaid and self.directItemLabel and player.srItems and player.srItems[1] and (player.srItems[1].itemId or player.srItems[1].name) and not player.srItems[1].missing then
                     local item = player.srItems[1]; row.sr:Hide(); row.srDirect.itemId = item.itemId; row.srDirect.itemName = item.name
                     row.srDirect.label:SetText((item.itemId and Raider.UI.ComponentsAPI.GetItemLabel(item.itemId) or item.name) .. (table.getn(player.srItems) > 1 and (" +" .. (table.getn(player.srItems) - 1)) or "")); row.srDirect:Show()
+                    if row.srDirect.itemNameTarget then row.srDirect.itemNameTarget:Fit(item, math.max(1,row.srDirect:GetWidth()-24)) end
                     local texture = item.itemId and BootyLib.Core.Compatibility.ItemIcon(item.itemId) or nil; UI.SetTextureSource(row.srDirect.iconRegion, texture or "Interface\\Icons\\INV_Misc_QuestionMark")
                 elseif singleRaid then row.srDirect.itemId = nil; row.srDirect:Hide(); row.sr:Hide(); row.srMissing:Show()
                 else row.srDirect.itemId = nil; row.srDirect:Hide(); row.sr:SetInactive(table.getn(player.srItems or {}) == 0); row.sr:Show() end
@@ -730,6 +806,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry)
         Hide = function(self) controller.raidPanel:Hide(); controller.raidDismiss:Hide(); controller.dateDismiss:Hide(); controller.itemDialog:Hide(); controller.datePicker:Hide(); controller.editDialog:Hide(); controller.removeDialog:Hide(); if controller.lootRulesDialog then controller.lootRulesDialog:Close() end;page:Hide();host:Hide() end,
         Show = function(self) host:Show();page:Show(); controller:Refresh() end,
         Refresh = function(self) controller:Refresh() end,
+        RefreshBackground = RefreshBackground,
         OnResize = function(self) controller.datePicker:Hide(); controller.raidPanel:Hide(); controller:Render() end,
         SelectRaid = function(self, raidId) ClearEditDraft(controller);for selectedId in pairs(controller.selectedHistoryIds) do controller.selectedHistoryIds[selectedId]=nil end; if raidId then controller.selectedHistoryIds[raidId]=true end; controller.raidScroll.offset = 0; controller.scroll.offset = 0; controller:Refresh() end,
     }

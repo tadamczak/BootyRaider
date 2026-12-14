@@ -15,15 +15,23 @@ local function IsTest()
     return Raider.Services.TestRaid and Raider.Services.TestRaid.IsActive()
 end
 function Audit.IsLogRecording(id,db)
+    if type(id)~="string" or id=="" then return false end
     db=db or Raider.Database.Ensure()
-    return type(db.raidLogRecording)=="table" and db.raidLogRecording[id]==true or false
+    local preferences=db.raidLogRecording
+    return type(preferences)~="table" or preferences[id]~=false
 end
-function Audit.StartLogRecording(id)
+local function SetLogRecording(id, enabled)
     if type(id)~="string" or id=="" or string.len(id)>300 then return false,"Select a raid session first." end
     local db=Store()
-    db.raidLogRecording=db.raidLogRecording or {}
-    db.raidLogRecording[id]=true
+    if type(db.raidLogRecording)~="table" then db.raidLogRecording={} end
+    db.raidLogRecording[id]=enabled
     return true
+end
+function Audit.StartLogRecording(id)
+    return SetLogRecording(id, true)
+end
+function Audit.StopLogRecording(id)
+    return SetLogRecording(id, false)
 end
 function Audit.EnsureIdentity(record)
     if not record then return nil end
@@ -107,16 +115,70 @@ function Audit.MemberValue(member)
         guildMember=member.guildMember,level=member.level,subgroup=member.subgroup,raidRank=member.raidRank,online=member.online,zone=member.zone,
         joinedAt=member.joinedAt,leftAt=member.leftAt}
 end
-function Audit.ObserveRoster(attendance)
+local memberFields={name=true,class=true,classFile=true,guildRank=true,guildMember=true,level=true,
+    subgroup=true,raidRank=true,online=true,zone=true,joinedAt=true,leftAt=true}
+local function SameObservedMember(member,current)
+    if not current or current.deleted~=nil or current.conflicted or current.pendingReconcile or current.pendingCheckpoint
+        or type(current.value)~="table" then return false end
+    local value=current.value
+    for key in pairs(memberFields) do
+        local observed=member[key]
+        if key=="class" or key=="classFile" or key=="guildRank" then observed=observed or "" end
+        if value[key]~=observed then return false end
+    end
+    for key in pairs(value) do if not memberFields[key] then return false end end
+    return true
+end
+function Audit.ObserveRoster(attendance,lateReserves,importChanged,previousAttendance)
     if not attendance or not attendance.syncRaidId or IsTest() then return true end
+    local db=Store()
+    local raid=db.raidJournal.raids[attendance.syncRaidId]
+    local conflicts=Raider.Services.RaidConflict
+    -- Compare with committed causal state, not the previous local snapshot:
+    -- remote changes, conflicts and unfinished reconciliation must still commit
+    -- through the normal validation path. Only proven no-op payloads are omitted.
+    local settled=raid and not raid.tombstone and not (conflicts and conflicts.IsReconciling(db.raidJournal,raid))
     local changes,included={},{}
     for collectionIndex=1,2 do
         local collection=collectionIndex==1 and attendance.members or attendance.departedMembers
         for _,member in ipairs(collection or {}) do
             local key=string.lower(member.name)
             if not included[key] then
-                table.insert(changes,{key="member:"..key,value=Audit.MemberValue(member)});included[key]=true
+                local recordKey="member:"..key
+                if not settled or not SameObservedMember(member,raid.records[recordKey]) then
+                    table.insert(changes,{key=recordKey,value=Audit.MemberValue(member)})
+                end
+                included[key]=true
             end
+        end
+    end
+    if lateReserves or importChanged then
+        local records=raid and raid.records
+        local source=records and records["import:sr"]
+        -- A peer can commit a newer import before the local attendance is
+        -- projected. Assign only against the source we actually matched.
+        if source and (source.conflicted or source.pendingReconcile or source.pendingCheckpoint or source.deleted
+            or not Raider.Services.RaidJournal.Equal(source.value,Audit.ImportValue(previousAttendance.softReserveImport))) then
+            return false,"raid-sr-projection-pending"
+        end
+        if lateReserves then
+            for _,member in ipairs(lateReserves) do
+                local key="sr:"..string.lower(member.name)
+                local current=records and records[key]
+                local value=current and current.value
+                local assigned=Audit.SRValue(member,attendance)
+                if current and (current.conflicted or current.pendingReconcile or current.pendingCheckpoint
+                    or value and (value.optOut or value.custom and value.custom.items or table.getn(value.items or {})>0
+                        or (value.exception==true)~=assigned.exception
+                        or not Raider.Services.RaidJournal.Equal(value.custom and value.custom.exception,
+                            assigned.custom and assigned.custom.exception))) then
+                    return false,"raid-sr-projection-pending"
+                end
+                table.insert(changes,{key=key,value=assigned})
+            end
+        end
+        if importChanged then
+            table.insert(changes,{key="import:sr",value=Audit.ImportValue(attendance.softReserveImport)})
         end
     end
     local actor=type(UnitName)=="function" and UnitName("player") or "Unknown"

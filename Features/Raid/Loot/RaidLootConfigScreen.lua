@@ -1,6 +1,36 @@
 local Raider = BootyRaider
 local Loot = Raider.Modules.RaidLoot
-local Match = Raider.Core and Raider.Core.Compatibility and Raider.Core.Compatibility.Match or string.match
+local UI = Raider.UI.ComponentsAPI
+
+local function ClassColoredName(name, member)
+    if not name or name == "" then return "Unknown" end
+    local class = member and string.upper(member.classFile or member.class or "")
+    local color = class and ((RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]) or Raider.UI.ComponentsAPI.Theme.classColors[class])
+    if not color then return name end
+    return string.format("|cff%02x%02x%02x%s|r", math.floor(color.r * 255 + 0.5),
+        math.floor(color.g * 255 + 0.5), math.floor(color.b * 255 + 0.5), name)
+end
+
+local function SetReyCoinRowText(row, player, text, fallback)
+    if type(text) ~= "string" or text == "" then text = fallback end
+    local itemId, itemName, color
+    if UI.GetItemLinkParts then
+        local payload
+        itemId, payload, itemName, color = UI.GetItemLinkParts(text)
+    elseif text then
+        local _, _, name = string.find(text, "%[([^%]]+)%]")
+        text = name or text
+    end
+    row.itemId, row.itemName, row.itemLink = itemId, itemName, itemId and text or nil
+    if itemId then
+        row.caption:SetText(player .. " -")
+        row.itemCaption:SetText(color and ("|c" .. color .. "[" .. itemName .. "]|r") or UI.GetItemLabel(itemId, itemName))
+        row.itemCaption:Show()
+    else
+        row.caption:SetText(text and (player .. " - " .. text) or player)
+        row.itemCaption:Hide()
+    end
+end
 
 local function AttachReyCoinAdd(view, refresh)
     local function Submit()
@@ -24,19 +54,16 @@ function Loot.CreateSidePanels(page, view)
     view.lmConfigPanel:SetWidth(340)
     view.lmConfigPanel:SetPoint("TOPLEFT", page, "TOPRIGHT", 0, 0)
     view.lmConfigPanel:SetPoint("BOTTOMLEFT", page, "BOTTOMRIGHT", 0, 0)
-    Raider.UI.ComponentsAPI.Window.ApplyPanelSurface(view.lmConfigPanel, 0.96)
     view.lmConfigPanel:SetFrameLevel(page:GetFrameLevel() + 12)
     view.lmConfigPanel:Hide()
     view.lmConfigTitle = Raider.UI.ComponentsAPI.CreateLabel(view.lmConfigPanel, nil, "OVERLAY", "GameFontNormalSmall")
-    view.lmConfigTitle:SetPoint("TOPLEFT", view.lmConfigPanel, "TOPLEFT", 8, -8)
     view.lmConfigTitle:SetText("Loot Master Config")
     view.lmConfigClose = Raider.UI.ComponentsAPI.CreateWindowButton(view.lmConfigPanel, nil, "close")
-    view.lmConfigClose:SetPoint("TOPRIGHT", view.lmConfigPanel, "TOPRIGHT", -6, -6)
+    view.lmConfigPanel.title, view.lmConfigPanel.close = view.lmConfigTitle, view.lmConfigClose
+    UI.Window.StyleProjectDialog(view.lmConfigPanel, "settings", true)
+    if Raider.Artwork then Raider.Artwork.AttachWindow(view.lmConfigPanel) end
     view.lmConfigClose:SetScript("OnClick", function() page.lmConfigOpen = false; view.lmConfigPanel:Hide() end)
     page.lmConfigClose = view.lmConfigClose
-    view.lmConfigTitle:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
-    Raider.UI.ComponentsAPI.SetHeadingIcon(view.lmConfigTitle,"settings")
-    view.lmConfigTitle:SetPoint("TOPRIGHT",view.lmConfigPanel,"TOPRIGHT",-34,-8)
     Loot.CreateAutoLootControls(page, view)
     view.lmConfigToggle = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 18, 18)
     Raider.UI.ComponentsAPI.SetClassicButtonCompact(view.lmConfigToggle, true)
@@ -65,18 +92,28 @@ function Loot.CreateSidePanels(page, view)
     view.reyCoinPanel:EnableMouse(true)
     view.reyCoinPanel:Hide()
     page.reyCoinPanel = view.reyCoinPanel
+    if Raider.Artwork then Raider.Artwork.AttachWindow(view.reyCoinPanel, 28) end
     view.reyCoinTitle = Raider.UI.ComponentsAPI.CreateLabel(view.reyCoinPanel, nil, "OVERLAY", "GameFontNormalSmall")
+    UI.Window.SetCompactTitleFont(view.reyCoinTitle)
     view.reyCoinTitle:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 8, -8)
     view.reyCoinTitle:SetText("Reycoin list")
     view.reyCoinTitle:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
     Raider.UI.ComponentsAPI.SetHeadingIcon(view.reyCoinTitle,"list")
     view.reyCoinTitle:SetPoint("TOPRIGHT",view.reyCoinPanel,"TOPRIGHT",-34,-8)
+    local listInset, listTop = 6, 29
+    -- Keep the 12px corner resize grip clear of the footer controls.
+    local footerInset, inputHeight, inputGap, addWidth = 12, 22, 4, 40
+    local feedbackBottom, feedbackHeight = footerInset + inputHeight + 3, 16
+    local listBottom = feedbackBottom + feedbackHeight + 2
     view.reyCoinScroll = Raider.UI.ComponentsAPI.CreateScrollFrame(nil, view.reyCoinPanel)
-    view.reyCoinScroll:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 6, -29)
-    view.reyCoinScroll:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -6, 61)
+    view.reyCoinScroll:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", listInset, -listTop)
+    view.reyCoinScroll:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -listInset, listBottom)
     view.reyCoinCanvas = Raider.UI.ComponentsAPI.CreateContainer(nil, view.reyCoinScroll)
     view.reyCoinCanvas:SetWidth(130); view.reyCoinCanvas:SetHeight(1)
     view.reyCoinScroll:SetScrollChild(view.reyCoinCanvas)
+    local measure = UI.CreateLabel(view.reyCoinPanel, nil, "OVERLAY", "GameFontHighlightSmall")
+    measure:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 0, 0)
+    measure:SetWidth(0); measure:SetAlpha(0)
     local function MeasureReyCoin(width)
         view.reyCoinCanvas:SetWidth(width)
         return math.max(1, (view.reyCoinCount or 0) * 25)
@@ -84,8 +121,12 @@ function Loot.CreateSidePanels(page, view)
     local function RenderReyCoinRows()
         if view.reyCoinRendering then return end
         view.reyCoinRendering = true
-        local width, height = Raider.UI.ComponentsAPI.GetFrameSpan(view.reyCoinPanel)
-        width, height = math.max(1, width - 12), math.max(1, height - 90)
+        local panelWidth, panelHeight = UI.GetFrameSpan(view.reyCoinPanel)
+        local width, height = math.max(1, panelWidth - 2 * listInset), math.max(1, panelHeight - listTop - listBottom)
+        local inputWidth = math.max(40, (panelWidth - 2 * footerInset - 2 * inputGap - addWidth) / 2)
+        if view.reyCoinItem and view.reyCoinInput:GetWidth() ~= inputWidth then
+            view.reyCoinInput:SetWidth(inputWidth); view.reyCoinItem:SetWidth(inputWidth)
+        end
         view.reyCoinScroll:SetWidth(width); view.reyCoinScroll:SetHeight(height)
         local _, contentHeight = Raider.UI.ComponentsAPI.ResolveScrollLayout(width, height, 0, MeasureReyCoin)
         view.reyCoinCanvas:SetHeight(contentHeight)
@@ -100,7 +141,29 @@ function Loot.CreateSidePanels(page, view)
             row:ClearAllPoints(); row:SetPoint("TOPLEFT", view.reyCoinScroll, "TOPLEFT", 0, -top); row:SetWidth(width)
             -- Native 1.12 scroll children can draw elevated rows outside their
             -- viewport. Only complete, explicitly positioned rows are shown.
-            if index <= (view.reyCoinCount or 0) and top >= 0 and top + 24 <= height then row:Show() else row:Hide() end
+            if index <= (view.reyCoinCount or 0) and top >= 0 and top + 24 <= height then
+                local labelWidth = math.max(1, width - 20)
+                if row.itemId then
+                    local text = row.caption:GetText()
+                    local font, size, flags = row.caption:GetFont()
+                    if row.measuredCaption ~= text or row.measuredFont ~= font or row.measuredSize ~= size or row.measuredFlags ~= flags then
+                        row.measuredCaption, row.measuredFont, row.measuredSize, row.measuredFlags = text, font, size, flags
+                        measure:SetFont(font, size, flags); measure:SetText(text)
+                        row.captionWidth = math.ceil(measure:GetStringWidth()) + 2
+                    end
+                    local playerWidth = math.min(row.captionWidth, math.max(1, labelWidth - 64))
+                    local itemWidth = math.max(1, labelWidth - playerWidth - 4)
+                    row.caption:SetWidth(playerWidth); row.itemCaption:SetWidth(itemWidth)
+                    if row.itemTarget then row.itemTarget:Fit(row.itemLink, itemWidth) end
+                else
+                    row.caption:SetWidth(labelWidth)
+                    if row.itemTarget then row.itemTarget:Fit(nil) end
+                end
+                row:Show()
+            else
+                if row.itemTarget then row.itemTarget:Fit(nil) end
+                row:Hide()
+            end
         end
         view.reyCoinRendering = nil
     end
@@ -115,11 +178,16 @@ function Loot.CreateSidePanels(page, view)
     page.reyCoinScroll = view.reyCoinScroll
     page.reyCoinCanvas = view.reyCoinCanvas
     page.reyCoinRows = view.reyCoinRows
+    local membersByName = {}
     local function RefreshReyCoinList()
         local attendance = Raider.Services.Raid.GetReyCoinAttendance()
         local members = attendance and attendance.members
-        local count = 0
         local transfers = Raider.Services.Raid.GetPendingReyCoinTransfers()
+        if attendance and transfers[1] then
+            for _, member in ipairs(attendance.departedMembers or {}) do membersByName[string.lower(member.name or "")] = member end
+            for _, member in ipairs(members or {}) do membersByName[string.lower(member.name or "")] = member end
+        end
+        local count = 0
         local transferIndex
         for transferIndex = 1, table.getn(transfers) do
             local transfer = transfers[transferIndex]
@@ -127,11 +195,13 @@ function Loot.CreateSidePanels(page, view)
                 count = count + 1
                 local row = view.reyCoinRows[count]
                 row.pendingTransfer = transfer; row.playerName = nil
-                row.label:SetText((transfer.winner or "Unknown") .. (transfer.state == "awaiting_trade" and " - awaiting trade" or " - awaiting item"))
+                local winner = ClassColoredName(transfer.winner, membersByName[string.lower(transfer.winner or "")])
+                SetReyCoinRowText(row, winner .. (transfer.state == "awaiting_trade" and " - awaiting trade" or " - awaiting item"), transfer.link)
                 row.remove.text:SetText("X")
                 row:Show()
             end
         end
+        for key in pairs(membersByName) do membersByName[key] = nil end
         local memberIndex
         for memberIndex = 1, table.getn(members or {}) do
             local member = members[memberIndex]
@@ -140,7 +210,7 @@ function Loot.CreateSidePanels(page, view)
                 count = count + 1
                 local row = view.reyCoinRows[count]
                 row.pendingTransfer = nil; row.playerName = member.name
-                row.label:SetText((member.name or "Unknown") .. " - " .. (member.reyCoinItemLink and (Match(member.reyCoinItemLink, "%[([^%]]+)%]") or member.reyCoinItemLink) or "Manual"))
+                SetReyCoinRowText(row, ClassColoredName(member.name, member), member.reyCoinItemLink, "Manual")
                 row.remove.text:SetText("X")
                 row:Show()
             end
@@ -159,9 +229,14 @@ function Loot.CreateSidePanels(page, view)
         row.shade = Raider.UI.ComponentsAPI.CreateTexture(row, nil, "BACKGROUND"); row.shade:SetAllPoints(row)
         Raider.UI.ComponentsAPI.SetTextureFill(row.shade, 1,1,1, math.mod(index,2)==0 and 0.09 or 0)
         row:SetHeight(24); row:SetPoint("TOPLEFT", view.reyCoinScroll, "TOPLEFT", 0, -(index - 1) * 25)
-        row.label = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
-        row.label:SetPoint("LEFT", row, "LEFT", 2, 0); row.label:SetPoint("RIGHT", row, "RIGHT", -18, 0)
-        row.label:SetJustifyH("LEFT")
+        row.caption = UI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+        row.caption:SetPoint("LEFT", row, "LEFT", 2, 0); row.caption:SetJustifyH("LEFT")
+        row.itemCaption = UI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall")
+        row.itemCaption:SetPoint("LEFT", row.caption, "RIGHT", 4, 0); row.itemCaption:SetJustifyH("LEFT")
+        if row.caption.SetWordWrap then row.caption:SetWordWrap(false); row.itemCaption:SetWordWrap(false) end
+        if UI.CreateItemNameTarget then
+            row.itemTarget = UI.CreateItemNameTarget(row, row.itemCaption, UI.ShowItemTooltip, UI.HandleItemClick)
+        end
         row.remove = Raider.UI.ComponentsAPI.CreateControl(nil, row)
         row.remove:SetWidth(16); row.remove:SetHeight(16); row.remove:SetPoint("RIGHT", row, "RIGHT", 0, 0)
         row.remove.text = Raider.UI.ComponentsAPI.CreateLabel(row.remove, nil, "OVERLAY", "GameFontNormalSmall")
@@ -185,32 +260,30 @@ function Loot.CreateSidePanels(page, view)
         row:Hide(); view.reyCoinRows[index] = row
     end
     view.reyCoinInput = Raider.UI.ComponentsAPI.CreateFramedEditBox(view.reyCoinPanel, nil, 68)
-    view.reyCoinInput:SetHeight(22); view.reyCoinInput:ClearAllPoints(); view.reyCoinInput:SetPoint("BOTTOMLEFT", view.reyCoinPanel, "BOTTOMLEFT", 8, 18); view.reyCoinInput:SetAutoFocus(false)
+    view.reyCoinInput:SetHeight(inputHeight); view.reyCoinInput:SetPoint("BOTTOMLEFT", view.reyCoinPanel, "BOTTOMLEFT", footerInset, footerInset); view.reyCoinInput:SetAutoFocus(false)
     view.reyCoinInput:SetScript("OnEscapePressed", function() this:ClearFocus() end); view.reyCoinInput:SetScript("OnEnterPressed", function() this:ClearFocus() end)
     view.reyCoinItem = Raider.UI.ComponentsAPI.CreateFramedEditBox(view.reyCoinPanel, nil, 68)
-    view.reyCoinItem:SetHeight(22); view.reyCoinItem:SetAutoFocus(false)
-    view.reyCoinItem:SetPoint("LEFT", view.reyCoinInput, "RIGHT", 4, 0)
+    view.reyCoinItem:SetHeight(inputHeight); view.reyCoinItem:SetAutoFocus(false)
+    view.reyCoinItem:SetPoint("LEFT", view.reyCoinInput, "RIGHT", inputGap, 0)
     view.reyCoinItem:SetScript("OnEscapePressed", function() this:ClearFocus() end)
     Raider.UI.ComponentsAPI.AttachPlaceholder(view.reyCoinInput, "Player name")
     Raider.UI.ComponentsAPI.AttachPlaceholder(view.reyCoinItem, "Item")
+    if Raider.UI.ComponentsAPI.AttachItemLinkInput then
+        Raider.UI.ComponentsAPI.AttachItemLinkInput(view.reyCoinPanel, view.reyCoinItem,
+            function(link) return Raider.Services.LootRollRequest.Normalize({link=link}) end)
+    end
     page.reyCoinItem = view.reyCoinItem
-    view.reyCoinAdd = Raider.UI.ComponentsAPI.CreateButton(view.reyCoinPanel, nil, "Add", 40, 22)
+    view.reyCoinAdd = Raider.UI.ComponentsAPI.CreateButton(view.reyCoinPanel, nil, "Add", addWidth, inputHeight)
     page.reyCoinInput = view.reyCoinInput; page.reyCoinAdd = view.reyCoinAdd
-    view.reyCoinAdd:SetPoint("LEFT", view.reyCoinItem, "RIGHT", 4, 0)
+    view.reyCoinAdd:SetPoint("LEFT", view.reyCoinItem, "RIGHT", inputGap, 0)
     view.reyCoinInput:SetFrameLevel(view.reyCoinPanel:GetFrameLevel() + 3); view.reyCoinAdd:SetFrameLevel(view.reyCoinPanel:GetFrameLevel() + 3)
-    view.reyCoinFeedback = Raider.UI.ComponentsAPI.CreateComponentLabel(view.reyCoinPanel, "", "gold")
-    view.reyCoinFeedback:SetPoint("BOTTOMLEFT", view.reyCoinPanel, "BOTTOMLEFT", 8, 43)
-    view.reyCoinFeedback:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -8, 43)
-    view.reyCoinFeedback:SetHeight(16); view.reyCoinFeedback:SetJustifyH("LEFT")
-    view.reyCoinScroll:ClearAllPoints()
-    view.reyCoinScroll:SetPoint("TOPLEFT", view.reyCoinPanel, "TOPLEFT", 6, -29)
-    view.reyCoinScroll:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -6, 61)
+    view.reyCoinFeedback = Raider.UI.ComponentsAPI.CreateLabel(view.reyCoinPanel, nil, "OVERLAY", "GameFontHighlightSmall")
+    view.reyCoinFeedback:SetTextColor(unpack(Raider.UI.ComponentsAPI.Theme.colors.goldText))
+    view.reyCoinFeedback:SetPoint("BOTTOMLEFT", view.reyCoinPanel, "BOTTOMLEFT", footerInset, feedbackBottom)
+    view.reyCoinFeedback:SetPoint("BOTTOMRIGHT", view.reyCoinPanel, "BOTTOMRIGHT", -footerInset, feedbackBottom)
+    view.reyCoinFeedback:SetHeight(feedbackHeight); view.reyCoinFeedback:SetJustifyH("LEFT")
     AttachReyCoinAdd(view, RefreshReyCoinList)
-    view.reyCoinPanel:SetScript("OnSizeChanged", function()
-        local width = math.max(40, (view.reyCoinPanel:GetWidth() - 64) / 2)
-        view.reyCoinInput:SetWidth(width); view.reyCoinItem:SetWidth(width)
-        RenderReyCoinRows()
-    end)
+    view.reyCoinPanel:SetScript("OnSizeChanged", RenderReyCoinRows)
     view.reyCoinToggle = Raider.UI.ComponentsAPI.CreateButton(page, nil, "", 18, 18)
     Raider.UI.ComponentsAPI.SetClassicButtonCompact(view.reyCoinToggle, true)
     page.reyCoinToggle = view.reyCoinToggle
@@ -232,6 +305,7 @@ end
 
 function Loot.RegisterResetLootDialog(options)
     Loot.resetLootDialog = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BootyRaiderResetLootDialog", "Reset Loot", "Reset Loot", "reset")
+    if Raider.Artwork then Raider.Artwork.AttachWindow(Loot.resetLootDialog) end
     StaticPopupDialogs["BOOTY_RAIDER_RESET_LOOT"] = {
         text = "Reset all recorded raid loot?", button1 = "Reset loot", button2 = "Cancel",
         OnAccept = function()
@@ -329,7 +403,7 @@ function Loot.CreateAutoLootControls(page, view)
     view.lmAutoLootInclusions = inclusions
     view.lmAutoLootExceptions = exceptions
     view.lmExceptionsTooltip = tooltipHit
-    local font, size, flags = view.lmConfigTitle:GetFont()
+    local font, size, flags = mode.label:GetFont()
     modeLabel:SetFont(font, size, flags); label:SetFont(font, size, flags); exceptionsLabel:SetFont(font, size, flags)
     inclusionsLabel:SetFont(font, size, flags)
     view.lmConfigLabels = { modeLabel, label, exceptionsLabel, inclusionsLabel }
