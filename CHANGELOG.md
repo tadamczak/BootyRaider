@@ -1,34 +1,10 @@
 # Changelog
 
-## 2.2.0-dev.3 — 2026-12-17
+## 2.2.0 — 2026-12-17
 
-- Place CSR actions with icons in a right-aligned row above the filters.
-
-## 2.2.0-dev.2 — 2026-12-17
-
-- Default CSR to 90 days and 10 Silverback points. Other ranks start at 0.
-- Disable unavailable raid member actions.
-- Sort Raid Stats newest first and show active sync while archive sync is paused.
-
-## 2.2.0-dev.1 — 2026-12-17
-
-- Explain unavailable New Raid actions on hover.
-- Move CSR Rules to the CSR tab and add a CSR Log with details.
-- Prioritize synchronization of CSR changes independently of the open raid.
-
-## 2.1.1-dev.3 — 2026-12-17
-
-- Synchronize only the deletion markers for unsaved removed sessions and clear obsolete transfers for their old rosters.
-- Describe retired sessions as deletion markers in the sync log.
-
-## 2.1.1-dev.2 — 2026-12-17
-
-- Apply local raid-type auto-loot presets when joining an active session.
-- Remove confirmed deletions from Active Raids while the remaining history syncs.
-
-## 2.1.1-dev.1 — 2026-12-17
-
-- Let the current group's shared raid finish syncing and appear in Active Raids while unrelated history is paused.
+- Add shared CSR Rules and CSR Log. Sync CSR during raids. Defaults are 90 days and 10 points for Silverback, with 0 for other ranks.
+- Prioritize the group's active raid and show live sync in the footer. Share deletions without resending obsolete unsaved rosters.
+- Apply local auto-loot presets when joining, sort Raid Stats newest first, and explain or disable unavailable raid actions.
 
 ## 2.1.0 — 2026-12-14
 
