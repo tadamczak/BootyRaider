@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.2-dev.3 — 2026-12-18
+
+- Keep removed manual SR out of the unassigned import list.
+- Clarify active raid sync and show transfer speed only during transfers.
+
 ## 2.2.2-dev.2 — 2026-12-17
 
 - Keep offline reservers eligible and exclude them from SR wins.

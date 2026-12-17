@@ -2166,6 +2166,7 @@ function Replica.Create(options)
         local syncStatus
         if transport.hasError or transport.lastError and not transport.interrupted then syncStatus="Sync error! Send log"
         elseif transport.paused then syncStatus="Sync paused"
+        elseif transport.raidGroupPaused and (catchingUp or (transport.pending or 0)>0) then syncStatus="Sync paused"
         elseif transport.availableCount==0 and (transport.connectingCount or 0)>0 then syncStatus="Connecting…"
         elseif transport.availableCount==0 and transport.enabled and not transport.interrupted then syncStatus="Waiting for officers"
         elseif syncActivityLabels[transport.phase] then syncStatus=syncActivityLabels[transport.phase]
@@ -2177,6 +2178,7 @@ function Replica.Create(options)
         if not id and transport.overall then
             local overallState=transport.overall.state
             if overallState=="up-to-date" then syncStatus=state.receivedSinceLoad and "New data received. Please reload!" or "Up to date"
+            elseif overallState=="paused" and transport.overall.pauseReason=="raid-group" then syncStatus="Active raid sync enabled"
             else syncStatus=overallSyncLabels[overallState] or syncStatus end
         end
         if syncStatus=="Sync interrupted" and transport.reasonLabel then syncStatus=transport.reasonLabel end

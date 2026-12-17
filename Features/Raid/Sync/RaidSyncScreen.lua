@@ -106,7 +106,7 @@ local function Field(text)
 end
 local pauseLabels={
     combat="Resumes after combat",
-    ["raid-group"]="Resumes after leaving the raid group",
+    ["raid-group"]="Sync for other raids resumes after leaving the raid group.",
     ["higher-priority"]="Another raid has priority",
     ["remote-policy"]="Waiting for the other officer to resume",
     ["directory-not-ready"]="Waiting for the guild roster",
@@ -187,19 +187,20 @@ end
 local overallLabels={checking="Checking for changes",syncing="Synchronizing raids",paused="Synchronization paused",
     waiting="Waiting for officers",interrupted="Sync interrupted",["up-to-date"]="Up to date",
     disabled="Synchronization off",error="Sync error"}
-local transferLabels={preparing="Preparing data",sending="Sending",receiving="Receiving",
-    exchanging="Sending and receiving",applying="Applying updates"}
+local transferLabels={preparing="Preparing data",sending="Sending",receiving="Receiving",applying="Applying updates"}
 local progressTones={syncing="active",paused="paused",interrupted="error",error="error",["up-to-date"]="complete"}
 local activeTransferPhases={sending=true,receiving=true,applying=true,retrying=true}
 local overallKinds={current="Raid snapshots and updates",history="Raid history",mixed="Raid data and history"}
-local overallDirections={receive="Receiving",send="Sending",both="Sending and receiving"}
 local raidStatusDescription="Check which raids are shared, review conflicts, or compare with the open raid. Sync runs automatically."
+local function IsGroupSyncLimited(progress)
+    return progress.state=="paused" and progress.pauseReason=="raid-group"
+end
 local function HasMeasurement(done,total)
     return type(done)=="number" and done>=0 and type(total)=="number" and total>0 and done<=total
 end
 local function ProgressRaid(status)
     local progress=status.overall or emptyProgress
-    if progress.state~="syncing" and progress.state~="paused" then return end
+    if IsGroupSyncLimited(progress) or progress.state~="syncing" and progress.state~="paused" then return end
     local transfer=progress.transfer
     local id,name,kind,weight,multiple
     if transfer and transfer.raidId then id,name,kind,weight=transfer.raidId,transfer.raidName,transfer.kind,3 end
@@ -218,6 +219,7 @@ local function ProgressRaid(status)
 end
 local function ReadProgressMeasurement(status)
     local progress=status.overall or emptyProgress
+    if IsGroupSyncLimited(progress) then return end
     local done,total=progress.done,progress.total
     local measured=HasMeasurement(done,total)
     if progress.state=="up-to-date" then
@@ -234,6 +236,8 @@ local function PositiveRate(value)
     return type(value)=="number" and value>0 and value-value==0 and value or nil
 end
 local function ReadThroughput(status)
+    local progress=status.overall or emptyProgress
+    if progress.state~="syncing" or (progress.phase~="sending" and progress.phase~="receiving" and progress.phase~="exchanging") then return end
     local throughput=status.throughput or emptyProgress
     return PositiveRate(throughput.sent),PositiveRate(throughput.received)
 end
@@ -244,7 +248,8 @@ local function FormatRate(rate)
 end
 local function SetProgressBar(bar,status,name,kind,sent,received)
     local progress=status.overall or emptyProgress
-    local caption=progress.state=="syncing" and transferLabels[progress.phase] or overallLabels[progress.state]
+    local limited=IsGroupSyncLimited(progress)
+    local caption=limited and "Active raid sync enabled" or progress.state=="syncing" and transferLabels[progress.phase] or overallLabels[progress.state]
         or StableSyncStatus(status) or overallLabels.waiting
     local done,total,unit=ReadProgressMeasurement(status)
     local counter
@@ -258,7 +263,7 @@ local function SetProgressBar(bar,status,name,kind,sent,received)
     if sent or received then caption=FormatRate((sent or 0)+(received or 0)).." · "..caption end
     local value,maximum=done or 0,total or 1
     if UI.ProgressBar.SetStatus then
-        UI.ProgressBar.SetStatus(bar,caption,counter,value,maximum,progressTones[progress.state] or "neutral")
+        UI.ProgressBar.SetStatus(bar,caption,counter,value,maximum,limited and "neutral" or progressTones[progress.state] or "neutral")
     else
         bar:SetMinMaxValues(0,maximum);bar:SetValue(value)
         bar.text:SetText(counter and (caption.." · "..counter) or caption)
@@ -415,7 +420,7 @@ local function StatusChanged(self,status)
     local oldSent,oldReceived=ReadThroughput(previous)
     local progressChanged=diagnosticsChanged or sent~=oldSent or received~=oldReceived
         or progress.state~=oldProgress.state or progress.phase~=oldProgress.phase or progress.done~=oldProgress.done or progress.total~=oldProgress.total
-        or progress.kind~=oldProgress.kind or progress.direction~=oldProgress.direction or progress.pauseReason~=oldProgress.pauseReason
+        or progress.kind~=oldProgress.kind or progress.pauseReason~=oldProgress.pauseReason
         or done~=oldDone or total~=oldTotal or unit~=oldUnit or name~=oldName or kind~=oldKind
         or not progress.state and StableSyncStatus(status)~=StableSyncStatus(previous)
     local statuses={}
@@ -434,15 +439,12 @@ local function RefreshProgress(self,status)
     local name,kind=ProgressRaid(status)
     local scope=kind=="snapshot" and "Raid snapshot" or kind=="history" and "Raid history"
         or kind=="updates" and "Raid updates" or overallKinds[progress.kind]
-    local direction=overallDirections[progress.direction]
     local lines={}
-    if scope then table.insert(lines,direction and direction.." · "..scope or scope) end
+    if scope and not IsGroupSyncLimited(progress) then table.insert(lines,scope) end
     if name then table.insert(lines,name) end
     local pause=pauseLabels[progress.pauseReason]
     if pause then table.insert(lines,pause) end
     local sent,received=ReadThroughput(status)
-    if sent then table.insert(lines,"Sending payload · "..FormatRate(sent)) end
-    if received then table.insert(lines,"Receiving payload · "..FormatRate(received)) end
     for _,peer in ipairs(status.peers or emptyProgress) do
         if OfficerHasIssue(peer) then
             local reason=OfficerPhase(peer)

@@ -411,7 +411,9 @@ function RaidService.GetSoftReserveIssues(attendance, rules)
     local importInfo = attendance.softReserveImport
     if importInfo and importInfo.unmatchedReservations then
         for _, row in ipairs(importInfo.unmatchedReservations) do
-            if table.getn(row.itemIds or {}) > 0 then table.insert(issues.unmatchedNames, row.name) end
+            if table.getn(row.itemIds or {}) > 0 and Raider.Services.RaidRes.IsUnassignedImportRow(importInfo, row) then
+                table.insert(issues.unmatchedNames, row.name)
+            end
         end
         table.sort(issues.unmatchedNames)
     elseif importInfo and importInfo.unmatchedNames then issues.unmatchedNames = importInfo.unmatchedNames end

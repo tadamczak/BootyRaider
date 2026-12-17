@@ -269,6 +269,17 @@ local function NormalizeName(value)
     return value
 end
 
+local function HasLocalReserveMetadata(importInfo)
+    if importInfo.rollForExport and importInfo.rollForExport ~= "" then return false end
+    local origin = importInfo.origin
+    return origin == "booty" or origin == "manual" or origin == "officer-sync"
+end
+
+function RaidResService.IsUnassignedImportRow(importInfo, reservation)
+    -- Older builds placed released manual items in the same list as imports.
+    return reservation.manualOnly ~= true or not HasLocalReserveMetadata(importInfo)
+end
+
 local function EnsureSnapshotImport(attendance)
     local importInfo = attendance.softReserveImport
     if not importInfo then
@@ -598,7 +609,11 @@ function RaidResService.ApplyAssignments(attendance, assignments)
             membersByName[NormalizeName(member.name)] = member
         end
     end
-    for index = 1, table.getn(reservations) do reservationsByName[NormalizeName(reservations[index].name)] = reservations[index] end
+    for _, reservation in ipairs(reservations) do
+        if RaidResService.IsUnassignedImportRow(importInfo, reservation) then
+            reservationsByName[NormalizeName(reservation.name)] = reservation
+        end
+    end
 
     -- false is an explicit no-reserve choice, never an item or an import name.
     for memberName,choice in pairs(assignments) do
@@ -653,33 +668,33 @@ function RaidResService.RemoveMemberReservation(attendance, memberName)
     local importInfo = attendance and attendance.softReserveImport
     if type(members) ~= "table" or not importInfo then return false end
     local member=RaidResService.FindParticipant(attendance,memberName)
-    local index
     if not member or not member.srItemIds or table.getn(member.srItemIds) == 0 then return false end
-    local releasedItemIds = {}
-    for index = 1, table.getn(member.srItemIds) do releasedItemIds[index] = member.srItemIds[index] end
+    local releasedItemIds = member.srItemIds
     local releasedName = member.srSourceName or member.name
     member.sr = ""; member.srItemIds = nil; member.srSourceName = nil
     RecordChange(attendance, member, "items")
-    local unmatchedReservations = importInfo.unmatchedReservations or {}
-    local unmatchedNames = importInfo.unmatchedNames or {}
-    local reservationExists = false
-    for index = 1, table.getn(unmatchedReservations) do
-        if NormalizeName(unmatchedReservations[index].name) == NormalizeName(releasedName) then
-            unmatchedReservations[index].manualOnly = true
-            reservationExists = true
-            break
+    if not HasLocalReserveMetadata(importInfo) then
+        local unmatchedReservations = importInfo.unmatchedReservations or {}
+        local unmatchedNames = importInfo.unmatchedNames or {}
+        local reservationExists = false
+        local releasedKey = NormalizeName(releasedName)
+        for _, reservation in ipairs(unmatchedReservations) do
+            if NormalizeName(reservation.name) == releasedKey then
+                reservation.manualOnly = true
+                reservationExists = true
+                break
+            end
         end
+        if not reservationExists then
+            -- A released import remains available for an explicit reassignment.
+            table.insert(unmatchedReservations, { name = releasedName, itemIds = CopyIds(releasedItemIds), manualOnly = true })
+            table.insert(unmatchedNames, releasedName)
+            table.sort(unmatchedReservations, function(a, b) return string.lower(a.name or "") < string.lower(b.name or "") end)
+            table.sort(unmatchedNames)
+        end
+        importInfo.unmatchedReservations = unmatchedReservations
+        importInfo.unmatchedNames = unmatchedNames
     end
-    if not reservationExists then
-        -- Explicit removal is durable assignment intent, not a new import that
-        -- may be automatically assigned on the next roster refresh.
-        table.insert(unmatchedReservations, { name = releasedName, itemIds = releasedItemIds, manualOnly = true })
-        table.insert(unmatchedNames, releasedName)
-        table.sort(unmatchedReservations, function(a, b) return string.lower(a.name or "") < string.lower(b.name or "") end)
-        table.sort(unmatchedNames)
-    end
-    importInfo.unmatchedReservations = unmatchedReservations
-    importInfo.unmatchedNames = unmatchedNames
     UpdateMissing(attendance)
     SyncMutation(attendance)
     return true

@@ -359,9 +359,9 @@ function SoftReserve.CreateSoftReserveFixDialog(page, applyAssignments, refresh)
         local used = {}; local _, reservationName
         for _, reservationName in pairs(dialog.assignments) do if type(reservationName)=="string" then used[string.lower(reservationName)] = true end end
         dialog.available = {noReserveChoice}; local count = 1
-        local reservations = dialog.importInfo and dialog.importInfo.unmatchedReservations or {}
-        local index
-        for index = 1, table.getn(reservations) do if not used[string.lower(reservations[index].name or "")] then count = count + 1; dialog.available[count] = reservations[index] end end
+        for _, reservation in ipairs(dialog.reservations) do
+            if not used[string.lower(reservation.name or "")] then count = count + 1; dialog.available[count] = reservation end
+        end
     end
     local function RefreshDialog()
         BuildAvailable()
@@ -472,8 +472,13 @@ function SoftReserve.CreateSoftReserveFixDialog(page, applyAssignments, refresh)
         for _,name in ipairs(self.missing) do table.insert(keys,"sr:"..string.lower(name)) end
         local audit=Raider.Services.RaidAudit
         self.editBase=audit and audit.CaptureEditBase and audit.CaptureEditBase(attendance,keys)
-        self.reservationByName = {}
-        for _, reservation in ipairs(importInfo.unmatchedReservations) do self.reservationByName[string.lower(reservation.name or "")] = reservation end
+        self.reservationByName = {}; self.reservations = {}
+        for _, reservation in ipairs(importInfo.unmatchedReservations) do
+            if Raider.Services.RaidRes.IsUnassignedImportRow(importInfo, reservation) then
+                self.reservationByName[string.lower(reservation.name or "")] = reservation
+                table.insert(self.reservations, reservation)
+            end
+        end
         CenterOnScreen(self); RefreshDialog(); dismiss:Show(); self:Show()
     end
     page.softReserveFixDialog = dialog

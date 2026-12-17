@@ -1756,7 +1756,8 @@ function Sync.New(options)
             else Offer(work.sender,work.statusRaidId,"receiving","receive",work.priority,work.received,work.total,"parts received",nil,work.transferKind) end
         end
         for _,work in ipairs(self.decodes) do
-            Offer(work.sender,work.statusRaidId or work.raidId,"applying","receive",work.priority,nil,nil,nil,nil,work.transferKind,"receiving")
+            if work.checking then Offer(work.sender,nil,"checking",nil,work.priority)
+            else Offer(work.sender,work.statusRaidId or work.raidId,"applying","receive",work.priority,nil,nil,nil,nil,work.transferKind,"receiving") end
         end
         for _,work in ipairs(self.pendingApplications or emptyValues) do
             Offer(work.peer or work.sender,WorkRaid(work),"applying","receive",work.request.priority,nil,nil,nil,nil,WorkKind(work.request) or "updates")
@@ -2134,6 +2135,7 @@ function Sync.New(options)
         else message="No transfer is in progress." end
         return {enabled=self.enabled,localOnly=confirmed==0,compatible=available>0 or CountMap(self.incompatiblePeers)==0,reason=self.reason,reasonLabel=reasonLabel,message=message,
             historyPending=historyPending,stateReceiving=self.stateImport and self.stateImport.raidId or nil,lastError=lastError,interrupted=interrupted,hasError=hasError,paused=paused or nil,scope=self.scope,revision=self.revision,
+            raidGroupPaused=raidId and self.enabled and not GroupAllows(raidId) or nil,
             peers=peers,peerCount=Count(peers),availableCount=available,connectingCount=connectingCount,phase=phase,overall=overall,confirmedCount=confirmed,pending=pending,queued=Count(self.outbox),receiving=CountMap(self.incoming),
              bufferBytes=self.bufferBytes,request=self.request and self.request.payload.type or nil,turbo=self.turbo:GetStatus(paused,available),
              throughput=self.throughput,
@@ -2517,6 +2519,7 @@ function Sync.New(options)
                     options.onRaidTransfer(sender,outgoing.raidId,"send","history-progress","history")
                 end
                 if self.outgoing==outgoing then self.outgoing=nil else self.backgroundOutgoing=nil end
+                if WorkKind(outgoing) then self.overallCache=nil;self.statusDirty=true end
             end
             return true
         elseif fields[1]=="P" then
@@ -2594,7 +2597,7 @@ function Sync.New(options)
                 if self.bufferBytes+(self.pendingBytes or 0)+bytes>Sync.limits.bufferBytes-reserved then transfer.activity=Now();return Pressure() end
                 transfer.chunks[index]=fields[8];transfer.bytes=transfer.bytes+bytes;self.bufferBytes=self.bufferBytes+bytes;transfer.received=transfer.received+1
                 self:TrackPayload("payloadReceived",bytes)
-                if priority==0 and transfer.received==1 then self.overallCache=nil;self.statusDirty=true end
+                if not transfer.checking and transfer.received==1 then self.overallCache=nil;self.statusDirty=true end
             end
             local previous,previousPrimary=transfer.contiguous,transfer.ackPeer
             transfer.activity=Now();transfer.ackPeer=ackPeer
@@ -2606,7 +2609,7 @@ function Sync.New(options)
                 end
             end
             if transfer.contiguous==total then
-                table.insert(self.decodes,{sender=sender,bytes=transfer.bytes,priority=priority,raidId=transfer.raidId,statusRaidId=transfer.statusRaidId,transferKind=transfer.transferKind,chunks=transfer.chunks,receiptId=transfer.id,receiptSession=transfer.session})
+                table.insert(self.decodes,{sender=sender,bytes=transfer.bytes,priority=priority,raidId=transfer.raidId,statusRaidId=transfer.statusRaidId,transferKind=transfer.transferKind,checking=transfer.checking,chunks=transfer.chunks,receiptId=transfer.id,receiptSession=transfer.session})
                 self.incoming[key]=nil
                 self:RememberReceivedTransfer(key,total)
             end

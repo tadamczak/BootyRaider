@@ -6,10 +6,12 @@ Raid and loot management for **WoW 1.12**, standalone or in **BootySuite**.
 - Use **New Raid** to start a separate session, up to 10 active sessions. Join shared sessions from **Active Raids** once their first sync finishes.
 - Run loot rolls and Master Loot with raid-specific rules and presets. SR winners must be online when the roll ends.
 - Silverback Bank uses Silverback loot rules. Officer Wukong uses the loot rank in Officer's Note and defaults to Chimp.
-- View Raid Stats and CSR. Officers sync their group's active raid and guild CSR rules while raiding. The sync status gives active transfers priority.
+- View Raid Stats and CSR. Officers sync their group's active raid and guild CSR rules while raiding. Sync for other raids resumes after leaving the raid group.
 - Replace the built-in Raid tab with BootyRaider's group view.
 
 Install **BootyRaider** and [BootyLib](https://github.com/tadamczak/BootyLib) 1.1.0 or later in `Interface/AddOns`. Use `/br` for commands or `/br config` for settings.
+
+To reset the local database, close WoW and move `BootyRaider.lua` and `BootyRaider.lua.bak` out of `WTF/Account/<account>/SavedVariables`. Enabled synchronization can repopulate shared data.
 
 ## Recent releases
 
