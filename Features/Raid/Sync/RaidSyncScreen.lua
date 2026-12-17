@@ -205,7 +205,7 @@ local function ProgressRaid(status)
     if transfer and transfer.raidId then id,name,kind,weight=transfer.raidId,transfer.raidName,transfer.kind,3 end
     for _,peer in ipairs(status.peers or {}) do
         local activity=peer.activity
-        if peer.available and activity and activity.raidId then
+        if peer.available and activity and activity.raidId and (progress.state=="paused" or activity.phase~="paused") then
             local score=(activeTransferPhases[activity.phase] or activity.unit) and 2 or 1
             if not weight or score>weight then
                 id,name,kind,weight,multiple=activity.raidId,activity.raidName,activity.kind,score,false

@@ -470,14 +470,7 @@ local function FindCandidate(name)
     end
 end
 
-local function RecipientIsOffline(name)
-    if not name or name == UnitName("player") then return false end
-    for index = 1, GetNumRaidMembers() or 0 do
-        local member, _, group, _, _, _, _, online = GetRaidRosterInfo(index)
-        if member == name then return group and (not online or online == 0) end
-    end
-    return false
-end
+local RecipientIsOffline = RaidService.IsLootRecipientOffline
 
 local function RollUsesSlot(roll, slot, link)
     return roll and not roll.manual and roll.source == currentLootSession and roll.link == link
@@ -581,7 +574,7 @@ end
 local function NoRollLootMaster(roll)
     if not roll or not roll.slot or roll.manual or roll.raidRoll or roll.awarded
         or activeRoll or raidRollPending or lastRollBySource[currentLootSession] ~= roll
-        or not roll.results or table.getn(roll.results) ~= 0
+        or roll.hasCountedRolls ~= false
         or not RaidService.IsPlayerLootMaster() then return end
     return UnitName("player")
 end
@@ -1031,7 +1024,10 @@ RefreshResults = function()
     local liveRoll = activeRoll and activeRoll.source == currentLootSession and activeRoll or lastRollBySource[currentLootSession]
     if raidRollPending and raidRollPending.source == currentLootSession then liveRoll = raidRollPending end
     local liveResults = liveRoll and liveRoll.results
-    if liveRoll and activeRoll ~= liveRoll and not liveRoll.raidRoll then MasterLootWindow.ResolveTies(liveRoll) end
+    if liveRoll and activeRoll ~= liveRoll and not liveRoll.raidRoll then
+        MasterLootWindow.ResolveTies(liveRoll)
+        if liveRoll.hasCountedRolls == false then liveResults = nil end
+    end
     local liveCount = liveResults and table.getn(liveResults) or 0
     firstLiveResult = math.min(firstLiveResult, math.max(1, liveCount - MAX_LIVE_ROWS + 1))
     local liveHeight = liveRoll and (22 + math.max(1, math.min(MAX_LIVE_ROWS, liveCount)) * 23) or 0
@@ -1424,6 +1420,10 @@ tracker:SetScript("OnMouseWheel", function()
     RefreshTracker()
 end)
 
+local function NoRollSummary(roll)
+    return roll.hasCountedRolls and "No valid rolls" or "No rolls"
+end
+
 FinishRoll = function()
     local roll = activeRoll
     if not roll then return end
@@ -1456,7 +1456,7 @@ FinishRoll = function()
     table.insert(lines, "Round " .. history.rounds .. ": " ..
         (roll.winner and (roll.winner .. (roll.winnerResult and roll.winnerResult.automatic
             and " (automatic SR)" or (" (" .. roll.highest .. "/" .. (roll.winnerResult and roll.winnerResult.range or 100) .. ")")))
-            or (table.getn(roll.results) > 0 and "No valid rolls" or "No rolls")))
+            or NoRollSummary(roll)))
     if Raider.Services.LootRollRequest.HasBlockingTie(roll,roll.tieGroups) then
         local parts={}
         for _,group in ipairs(roll.tieGroups) do if group.affectsWinner then table.insert(parts,"Tie "..Raider.Services.LootRollRequest.CategoryNames[group.range]..": "..table.concat(group.names,", ")) end end
@@ -1481,7 +1481,7 @@ FinishRoll = function()
     elseif roll.winner then
         AnnounceMessage("Winner", {player=roll.winner, item=roll.link, value=roll.highest, roll=roll.winnerResult and rollTypeNames[roll.winnerResult.range] or "roll"})
     else
-        AnnounceMessage(table.getn(roll.results) > 0 and "NoValidRolls" or "NoRolls", {item=roll.link})
+        AnnounceMessage(roll.hasCountedRolls and "NoValidRolls" or "NoRolls", {item=roll.link})
     end
     if currentLootSession == roll.source then status:SetText("") end
     retention.Prune()
@@ -1837,7 +1837,9 @@ for index = 1, MAX_LIVE_ROWS do
         local history = completedRolls[roll.historyKey]
         if history and roll.summaryIndex then
             history.latestWinner = roll.winner
-            history.lines[roll.summaryIndex] = "Round " .. history.rounds .. ": " .. roll.winner .. " (" .. roll.highest .. "/" .. result.range .. ")"
+            local chosen = roll.winnerResult
+            history.lines[roll.summaryIndex] = "Round " .. history.rounds .. ": " ..
+                (chosen and (chosen.name .. " (" .. chosen.value .. "/" .. chosen.range .. ")") or NoRollSummary(roll))
         end
         RefreshResults()
     end)
@@ -2221,7 +2223,7 @@ local function HandleRollChat(message)
                     if history and roll.summaryIndex then
                         history.latestWinner = roll.winner
                         history.lines[roll.summaryIndex] = "Round " .. history.rounds .. ": " ..
-                            (roll.winner and (roll.winner .. " (" .. roll.highest .. "/" .. (roll.winnerResult and roll.winnerResult.range or 100) .. ")") or "No valid rolls")
+                            (roll.winner and (roll.winner .. " (" .. roll.highest .. "/" .. (roll.winnerResult and roll.winnerResult.range or 100) .. ")") or NoRollSummary(roll))
                         if Raider.Services.LootRollRequest.HasBlockingTie(roll,roll.tieGroups) then history.lines[roll.summaryIndex]="Round "..history.rounds..": Tie - reroll required" end
                         table.insert(history.lines, "    " .. result.name .. " - " .. result.value .. "/" .. (result.range or 100) .. (result.valid == false and " - Invalid (" .. result.invalidReason .. ")" or ""))
                     end

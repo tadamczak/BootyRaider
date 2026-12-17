@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.2-dev.2 — 2026-12-17
+
+- Keep offline reservers eligible and exclude them from SR wins.
+- Show active sync transfers ahead of paused work.
+
 ## 2.2.2-dev.1 — 2026-12-17
 
 - Treat Silverback Bank as Silverback and use Officer's Note to choose an officer's loot rank, with Chimp as the fallback.

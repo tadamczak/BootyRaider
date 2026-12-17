@@ -1673,6 +1673,11 @@ function Sync.New(options)
 
     local activityOrder={paused=1,checking=2,queued=3,waiting=4,applying=5,sending=6,receiving=6,retrying=7}
     local function MarkOverallWork(work,direction,kind,pauseReason,name,phase)
+        if pauseReason then
+            if not work.pauseReason or pauseReason<work.pauseReason then work.pauseReason=pauseReason end
+            work.pausedWork=work.pausedWork or {available=work.available}
+            work=work.pausedWork
+        end
         if direction=="receive" then work.receiving=true
         elseif direction=="send" then
             work.sending=true
@@ -1681,9 +1686,7 @@ function Sync.New(options)
             end
         end
         if kind=="history" then work.history=true else work.current=true end
-        if pauseReason then
-            if not work.pauseReason or pauseReason<work.pauseReason then work.pauseReason=pauseReason end
-        else
+        if not pauseReason then
             work.moving=true
             if direction=="send" and (phase=="sending" or phase=="retrying") then
                 work.sendingData=true
@@ -1697,8 +1700,7 @@ function Sync.New(options)
         local activities={}
         local function Offer(name,id,phase,direction,priority,done,total,unit,retries,kind,overallPhase)
             if not name or (raidId and id~=raidId) then return end
-            -- Live broadcasts have no request to identify their contents until
-            -- decoding, but their wire priority already distinguishes live work.
+            -- Incoming parts may arrive before the envelope identifies the contents.
             if not kind and direction=="receive" and priority==0 then kind="updates" end
             local pauseReason
             if priority then
@@ -1709,7 +1711,10 @@ function Sync.New(options)
             end
             if overall and overall.available[name] then
                 if phase=="checking" then overall.checking=true
-                elseif direction and kind then MarkOverallWork(overall,direction,kind,pauseReason,name,overallPhase or phase) end
+                elseif direction and kind then MarkOverallWork(overall,direction,kind,pauseReason,name,overallPhase or phase)
+                elseif direction=="receive" and (phase=="receiving" or phase=="applying") then
+                    overall.unidentifiedReceive=overallPhase or phase
+                end
             end
             local current=activities[name]
             if current and (activityOrder[current.phase]>activityOrder[phase] or current.phase==phase and (current.priority or 4)<=(priority or 4)) then return end
@@ -1882,18 +1887,21 @@ function Sync.New(options)
     end
     function self:ResolveSnapshotProgress(status,work,activities)
         if status.state~="syncing" and status.state~="paused" then return end
+        local running=status.state=="syncing"
         local direction=status.direction
         if status.phase=="sending" then direction="send"
         elseif status.phase=="receiving" or status.phase=="applying" then direction="receive" end
         local importing=self.stateImport
         if direction=="receive" and importing and work.available[importing.peer] then
+            if running and not self:RequestRunnable(self.peers[importing.peer],importing.priority,importing.raidId) then return end
             local activity=activities[importing.peer]
-            if activity and (activity.raidId and activity.raidId~=importing.raidId or activity.kind and activity.kind~="snapshot") then return end
+            if activity and (running and activity.phase=="paused" or activity.raidId and activity.raidId~=importing.raidId
+                or activity.kind and activity.kind~="snapshot") then return end
             local delivery=self.stateDelivery
             local done=importing.offset+(delivery and math.min(delivery.index-1,delivery.count) or 0)
             if importing.job.expected>0 then
                 status.transfer={kind="snapshot",direction="receive",raidId=importing.raidId,peer=importing.peer,
-                    raidName=importing.raidName or activity.raidName,done=done,total=importing.job.expected,unit="entries"}
+                    raidName=importing.raidName or activity and activity.raidName,done=done,total=importing.job.expected,unit="entries"}
             end
         elseif direction=="send" and work.sendPeer then
             local peer=self.peers[work.sendPeer]
@@ -1901,7 +1909,9 @@ function Sync.New(options)
             local activity=activities[work.sendPeer]
             local export=progress and self.stateCache and self.stateCache[progress.token]
             if export and export.subscribers[work.sendPeer]==peer.session and export.result.manifest.entries>0
-                and (not activity or (not activity.raidId or activity.raidId==export.raidId) and (not activity.kind or activity.kind=="snapshot")) then
+                and (not running or Runnable(export.priority,export.raidId))
+                and (not activity or (not running or activity.phase~="paused") and
+                    (not activity.raidId or activity.raidId==export.raidId) and (not activity.kind or activity.kind=="snapshot")) then
                 status.transfer={kind="snapshot",direction="send",raidId=export.raidId,peer=work.sendPeer,
                     raidName=export.raidName,done=progress.offset,total=export.result.manifest.entries,unit="entries"}
             end
@@ -1969,6 +1979,9 @@ function Sync.New(options)
                 local _,reason=Runnable(3,nil)
                 if reason then MarkOverallWork(work,"send",self.deferredOffers,reason) end
             end
+            if work.unidentifiedReceive and work.pauseReason and not (work.sendingData or work.receivingData or work.applyingData) then
+                MarkOverallWork(work,"receive","current",nil,nil,work.unidentifiedReceive)
+            end
             local pendingReceive=next(self.catchup)~=nil
             local run=self.syncRun
             if work.moving then status.state="syncing"
@@ -1981,6 +1994,10 @@ function Sync.New(options)
             elseif pendingReceive or available==0 then
                 status.state="waiting";status.pauseReason=pendingReceive and "officer-unavailable" or "no-officer"
             else status.state="up-to-date" end
+            if status.state=="paused" then
+                work.pausedWork.inventoryOpen=work.inventoryOpen
+                work=work.pausedWork
+            end
             status.kind=work.history and (work.current and "mixed" or "history") or work.current and "current" or nil
             status.direction=work.receiving and (work.sending and "both" or "receive") or work.sending and "send" or nil
             if status.state=="syncing" and not status.kind and self.overallWork then

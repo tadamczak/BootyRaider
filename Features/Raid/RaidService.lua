@@ -615,8 +615,34 @@ function RaidService.ProcessLootRoll(roll, name, value, range, reyCoinUsed, reyC
     return result, invalidReason
 end
 
+local offlineLootRecipients = {}
+local function ReadOfflineLootRecipients(testRaid)
+    for name in pairs(offlineLootRecipients) do offlineLootRecipients[name] = nil end
+    local count = testRaid and testRaid.GetRaidMemberCount() or GetNumRaidMembers()
+    local readMember = testRaid and testRaid.GetRaidMemberInfo or GetRaidRosterInfo
+    local player = UnitName and UnitName("player")
+    for index = 1, count or 0 do
+        local name, _, group, _, _, _, _, online = readMember(index)
+        if name and name ~= player and group and (not online or online == 0) then
+            offlineLootRecipients[string.lower(name)] = true
+        end
+    end
+    return offlineLootRecipients
+end
+
+function RaidService.IsLootRecipientOffline(name)
+    if not name then return false end
+    return ReadOfflineLootRecipients()[string.lower(name)] == true
+end
+
 function RaidService.FinalizeLootRoll(roll)
-    if roll.srRestricted and not roll.allowedTypes and not roll.winner then
+    local offline
+    if roll.srRestricted or roll.allowedTypes and roll.allowedTypes[102] then
+        local testRaid = Raider.Services.TestRaid
+        offline = ReadOfflineLootRecipients(testRaid and testRaid.IsActive() and testRaid or nil)
+    end
+    if roll.srRestricted and not roll.allowedTypes and not roll.srAutomaticChecked then
+        roll.srAutomaticChecked = true
         local onlyName
         local allowedCount = 0
         local normalizedName
@@ -625,7 +651,7 @@ function RaidService.FinalizeLootRoll(roll)
             onlyName = normalizedName
             if allowedCount > 1 then break end
         end
-        if allowedCount == 1 then
+        if not roll.winner and allowedCount == 1 and not offline[onlyName] then
             local nameIndex
             for nameIndex = 1, table.getn(roll.srNames or {}) do
                 if string.lower(roll.srNames[nameIndex]) == onlyName then onlyName = roll.srNames[nameIndex]; break end
@@ -636,9 +662,17 @@ function RaidService.FinalizeLootRoll(roll)
         end
     end
     local main, transmog
+    roll.hasCountedRolls = false
     local index
     for index = 1, table.getn(roll.results or {}) do
         local result = roll.results[index]
+        if offline and result.range == 102 and result.valid ~= false and offline[string.lower(result.name)] then
+            result.valid = false
+            result.offlineAtFinish = true
+            result.invalidReason = "player is offline"
+            result.shortInvalidReason = result.invalidReason
+        end
+        if not result.offlineAtFinish then roll.hasCountedRolls = true end
         if result.valid ~= false then
             if result.range == 98 then
                 if not transmog or result.value > transmog.value then transmog = result end
