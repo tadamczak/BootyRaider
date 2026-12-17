@@ -1536,7 +1536,6 @@ function Sync.New(options)
                 end
                 if not covers then return Reject("invalid-summary",peer.name) end
             end
-            peer.activeRaidId=payload.activeRaidId
             peer.liveSummaries=peer.liveSummaries or {}
             if not peer.liveSummaries[payload.raidId..":"..payload.offset] and CountMap(peer.liveSummaries)>=Sync.limits.progressRanges then return Reject("progress-raid-limit",peer.name) end
             peer.deltaCursors=peer.deltaCursors or {}
@@ -1553,6 +1552,7 @@ function Sync.New(options)
             if payload.transferPlan==true then peer.transferPlan=true end
             local summary={schema=self.journal.schema,entries={},raidId=payload.raidId};peer.liveSummaries[payload.raidId..":"..payload.offset]=summary
             cursor.offset=cursor.offset+Count(payload.summary.entries)
+            peer.activeRaidId=Allowed(payload.activeRaidId) and payload.activeRaidId or nil
 
             payload.summary.generation=payload.generation
             peer.urgentRanges=peer.urgentRanges or {}
@@ -1566,6 +1566,7 @@ function Sync.New(options)
             summary.total=Count(summary.entries)
             local observed,failure=ObserveInventory(peer,payload.summary,payload.offset,true,self:ReadSummaryLabels(payload.summary))
             if not observed then return Reject(failure,peer.name) end
+            peer.activeSessionCheckUntil=nil
             self.statusDirty=true;return true
         end
         if payload.broadcast and payload.requests then
@@ -1619,10 +1620,12 @@ function Sync.New(options)
             if payload.historyProgressVersion==1 then peer.historyProgressVersion=1 end
             local labels=self:ReadSummaryLabels(payload.summary)
             for index=Count(payload.summary.entries),1,-1 do if not Allowed(payload.summary.entries[index].raidId) then table.remove(payload.summary.entries,index) end end
-            peer.activeRaidId=Allowed(payload.activeRaidId) and payload.activeRaidId or nil
             peer.summary=payload.summary;peer.needsSummary=false;DropRequest(request)
             local observed,failure=ObserveInventory(peer,payload.summary,request.payload.offset,nil,labels)
             if not observed then return Reject(failure,peer.name) end
+            local activeRaidId=Allowed(payload.activeRaidId) and payload.activeRaidId or nil
+            if peer.activeSessionCheckUntil or peer.activeRaidId~=activeRaidId then self.statusDirty=true end
+            peer.activeRaidId=activeRaidId;peer.activeSessionCheckUntil=nil
             self:CompletePeerRecovery(peer)
             return true
         elseif kind=="operation" then
@@ -2043,6 +2046,7 @@ function Sync.New(options)
                 or activity and "Synchronizing" or received and "Received changes" or "Available"
             local syncState=stoppedHere and "stopped" or blockedHere and "error" or interruptedHere and "interrupted" or paused and "pending" or connecting and "pending" or not fresh and "offline" or activity and "pending" or "synced"
             table.insert(peers,{name=name,status=status,syncState=syncState,activeRaidId=peer.activeRaidId,available=fresh,compatible=true,lastSeen=peer.seen,confirmed=received,activity=activity,requestedRaidCount=requestedRaidCount,
+                 activeSessionPending=fresh and not paused and peer.activeSessionCheckUntil and Now()<peer.activeSessionCheckUntil and true or nil,
                  rtt=authorized and RoundTripSummary(peer) or nil,reasonLabel=stoppedHere and "Sync turned off" or interruptedHere and authorized and not paused and peer.interruptedLabel or nil,
                  message=stoppedHere and "This officer turned off raid synchronization."
                     or interruptedHere and (peer.interruptedMessage or "Sync interrupted. Stored changes are safe; retry when the officer is available.")
@@ -2367,7 +2371,11 @@ function Sync.New(options)
                 peer.needsSummary=true;peer.offset=0;peer.inventory=nil;peer.deferredRaids=nil
             end
             local returning=peer.unavailable or not peer.connected
-            if returning then peer.failureKey=nil end
+            if returning then
+                peer.failureKey=nil;peer.activeRaidId=nil
+                peer.activeSessionCheckUntil=Now()+Sync.limits.timeout
+                self.statusDirty=true
+            end
             peer.session=fields[3];peer.generation=fields[7];peer.seen=Now();peer.cooldown=nil;peer.unavailable=nil;peer.interrupted=nil
             peer.presenceRevision=options.presenceRevision and options.presenceRevision() or nil
             if self.lastFailurePeer==sender and (self.lastError=="peer-session-changed" or self.lastError=="source-timeout" or self.lastError=="transfer-timeout") then self.lastError=nil;self.lastErrorMessage=nil end
@@ -3223,6 +3231,9 @@ function Sync.New(options)
         self:RefillTokens(now)
         for name in pairs(self.peers) do if not Authority(name) then RemovePeer(name) end end
         for name,peer in pairs(self.peers) do
+            if peer.activeSessionCheckUntil and now>=peer.activeSessionCheckUntil then
+                peer.activeSessionCheckUntil=nil;self.statusDirty=true
+            end
             for id,progress in pairs(peer.advertised or emptyValues) do
                 if progress.transferring and Serving(name,id) then progress.activity=now end
                 local snapshotExpired=progress.transferKind=="snapshot" and progress.snapshotToken and not (self.stateCache and self.stateCache[progress.snapshotToken])
@@ -3476,6 +3487,7 @@ function Sync.New(options)
         end
         for _,peer in pairs(self.peers) do
             if peer.connected and not peer.blocked and not peer.unavailable then
+                if peer.activeSessionCheckUntil then return true end
                 if next(peer.completionPending or emptyValues) then return true end
                 for id,progress in pairs(peer.advertised or emptyValues) do if progress.transferring and progress.sent and Runnable(Priority(id),id) then return true end end
             end
@@ -3591,6 +3603,8 @@ function Sync.New(options)
         end
         for _,peer in pairs(self.peers) do
             if peer.connected and not peer.blocked and not peer.unavailable then
+                local checkUntil=peer.activeSessionCheckUntil
+                if checkUntil and (not wake or checkUntil<wake) then wake=checkUntil end
                 if next(peer.completionPending or emptyValues) and Count(self.outbox)<Sync.limits.outbox then return now end
                 for id,progress in pairs(peer.advertised or emptyValues) do
                     if progress.transferring and progress.sent and Runnable(Priority(id),id) then local deadline=progress.activity+Sync.limits.timeout;if not wake or deadline<wake then wake=deadline end end

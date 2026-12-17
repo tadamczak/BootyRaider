@@ -740,10 +740,25 @@ function Replica.Create(options)
         return Build(id)
     end
     function api.GetJoinedRaidId()
+        local attendance=db.raidAttendance
         local id=db.syncJoinedRaidId
-        if db.raidAttendance then id=db.raidAttendance.syncRaidId end
-        if id and CatchingUp(id) and db.raidAttendance and not db.raidAttendance.syncEnded then return id end
-        return id and not api.IsSessionDeleted(id) and Raid(Canonical(id)) and Record(Canonical(id),"raid:lifecycle")~="ended" and id or nil
+        if attendance then id=attendance.syncRaidId end
+        if not id or api.IsSessionDeleted(id) then return nil end
+        local canonical=Canonical(id)
+        if CatchingUp(id) or canonical~=id and CatchingUp(canonical) then
+            local published=state.catalogEntries[canonical]
+            if attendance and not attendance.syncEnded and Raid(canonical) or published and published.state~="ended" then
+                return canonical
+            end
+            return nil
+        end
+        -- A retained ID can point to history received before the session's
+        -- metadata or lifecycle. Only advertise a raid the catalog can open.
+        if not Record(canonical,"raid:metadata") then return nil end
+        local lifecycle=Record(canonical,"raid:lifecycle")
+        if lifecycle=="active" or lifecycle=="saved" or not lifecycle and Record(canonical,"saved:snapshot")==true then
+            return canonical
+        end
     end
     local function WasEndedBeforeReopen(lifecycle,record)
         if lifecycle~="active" or not record or not record.revision then return false end

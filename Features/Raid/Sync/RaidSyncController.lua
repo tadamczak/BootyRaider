@@ -116,17 +116,21 @@ function SyncRuntime.CanJoinRaid(id)
     if own and own~=id then return false,"An active session already exists. Join it from Active raid sessions." end
     local peers=runtime.replica.GetStatus().peers
     if table.getn(peers)==0 then return true end
+    local checking
     for index=1,count do
         local name
         if raid then name=GetRaidRosterInfo(index) else name=UnitName("party"..index) end
         for _,peer in ipairs(peers) do
-            if not id and peer.available and peer.name==name and peer.syncState=="pending" then return false,"Checking the active session with "..name.."." end
-            if peer.available and peer.name==name and peer.activeRaidId and peer.activeRaidId~=id then
-                local status=runtime.replica.GetStatus(peer.activeRaidId)
-                if status.lifecycle~="ended" and status.lifecycle~="deleted" then return false,"Join the active raid session shared by "..name.."." end
+            if peer.available and peer.name==name then
+                if peer.activeRaidId and peer.activeRaidId~=id then
+                    local status=runtime.replica.GetStatus(peer.activeRaidId)
+                    if status.lifecycle~="ended" and status.lifecycle~="deleted" then return false,"Join the active raid session shared by "..name.."." end
+                end
+                if not id and peer.activeSessionPending then checking=checking or name end
             end
         end
     end
+    if checking then return false,"Checking the active session with "..checking.."." end
     return true
 end
 local function MaintenanceReady()

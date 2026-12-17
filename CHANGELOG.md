@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1-dev.1 — 2026-12-17
+
+- Keep New Raid available during paused history sync and ignore stale local session references.
+
 ## 2.2.0 — 2026-12-17
 
 - Add shared CSR Rules and CSR Log. Sync CSR during raids. Defaults are 90 days and 10 points for Silverback, with 0 for other ranks.
