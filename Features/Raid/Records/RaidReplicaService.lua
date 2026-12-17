@@ -438,7 +438,15 @@ function Replica.Create(options)
             for key in pairs(lootKeys) do lootChanges[id][key]=true end
             if state.conflictCache then state.conflictCache[id]=nil end
         else lootCaches[id]=nil;lootChanges[id]=nil;state.conflictCache=nil end
-        if CatchingUp(id) then state.deferred[id]=true
+        if CatchingUp(id) then
+            state.deferred[id]=true
+            local visible=state.catalogEntries[id]
+            if visible and not visible.sessionRemoved and api.IsSessionDeleted(id) then
+                -- A terminal deletion supersedes the last published active row.
+                -- Leave the projection hold in place for everything else.
+                state.catalogEntries[id]=nil;state.catalog=nil;state.raidInfo[id]=nil
+                if options.onChanged then options.onChanged(id) end
+            end
         else state.catalog=nil;if not state.dirty[id] then state.pendingList=nil end;state.dirty[id]=true end
         state.revision=state.revision+1
         if not names then state.dirtyNames[id]=false
@@ -2081,7 +2089,7 @@ function Replica.Create(options)
         local active=db.raidAttendance
         local localFailure=active and id and Canonical(active.syncRaidId)==Canonical(id) and active.syncLocalAuditFailure
         local lifecycle=id and (api.IsSessionDeleted(id) and "deleted" or Record(Canonical(id),"raid:lifecycle"))
-        if catchingUp and id then
+        if catchingUp and id and lifecycle~="deleted" then
             local visible=state.catalogEntries[id]
             lifecycle=visible and visible.state or nil
             if active and active.syncRaidId==id then lifecycle=active.syncEnded and "ended" or "active" end
@@ -2168,7 +2176,7 @@ function Replica.Create(options)
         local list,activeCount={},0;local journal=J.Ensure(db)
         for id in pairs(journal.raids) do
             local entry
-            if CatchingUp(id) then entry=PreviousCatalogEntry(id) else entry=CatalogEntry(id) end
+            if CatchingUp(id) and not api.IsSessionDeleted(id) then entry=PreviousCatalogEntry(id) else entry=CatalogEntry(id) end
             state.catalogEntries[id]=entry
             if entry then
                 table.insert(list,entry)

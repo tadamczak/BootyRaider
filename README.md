@@ -41,6 +41,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Choose **Stop Sync** to stop sending and receiving on this character and notify connected officers. Use **Start Sync** to resume. **Retry Sync** sits beside this switch and is disabled until a retry is available.
 - **Raid sync** starts checked in **New Raid**. For a private session, open **Raid Sync** and use **Enable Sync for this raid**. After you remove a reopened session, its completed raid remains **Ended** in Raid synchronization. Preserved unfinished copies are available in **Saved Raids**.
 - Join a session shared by an officer in your current group from **Active Raids** after its current data arrives. This download takes precedence over unrelated raid history.
+- Joining an active session applies your local auto-loot inclusion and exclusion presets for that raid type. Entries you entered manually stay in the lists.
 - In **Compare independent raids**, click the selected option again to clear that decision. Open **Details** to review both values.
 - Choose **Turbo 1.5×** or **Turbo 2×** to the right of the progress bar. Each officer opts in on their own client. The connection uses the lower chosen limit, and other officers can stay on **Normal**. Hover over the picker to see the agreed rates. Your choice lasts up to five minutes. Choose **Normal** to end it early.
 - After seven unchanged days, completed raids use smaller technical history; saved raids, SR/CSR and officer actions remain available.
@@ -95,6 +96,7 @@ preferences to their defaults.
 - After deleting the session and its snapshot, you can reuse the Raid ID. If Raid Stats still holds the old ID, save under another ID or remove the old statistics in Raid Stats first.
 - Saved raids show the newest saves first; removed sessions stay out of the Sync list.
 - Use the trash action in **Active Raids** to remove a live session and in **Saved Raids** to delete its saved snapshot. Raid Stats has its own removal action.
+  Once the session deletion is confirmed, its active row disappears even while raid history is still synchronizing.
 - Uncheck **Raid sync** for a private raid; previously shared copies remain.
 - In the Sync window, **Start Sync** enables syncing for the character. A private raid has its own **Enable Sync for this raid** action once character sync is on.
 - **Sync** shows the phase and the raid being transferred. The percentage covers the measured raid queue or one whole snapshot and stays visible between snapshot pages. Incompatible addons are reported next to the affected officer.

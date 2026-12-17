@@ -295,6 +295,7 @@ local function Restore(attendance)
     if attendance.syncEnded then Raider.raidSessionPaused=true;runtime.PauseRaidRecording() end
     runtime.CloseSessionPrompts()
     attendance.syncRecoveryNotice=attendance.syncRecoveryNotice or "Recovered agreed data. Events missed by every recorder cannot be reconstructed."
+    if not attendance.syncEnded then Raider.Services.AutoLoot.ApplyRaidPreset(attendance.raidName) end
     runtime.RefreshViews();return true
 end
 function SyncRuntime.Initialize(owner)

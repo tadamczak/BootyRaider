@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1-dev.2 — 2026-12-17
+
+- Apply local raid-type auto-loot presets when joining an active session.
+- Remove confirmed deletions from Active Raids while the remaining history syncs.
+
 ## 2.1.1-dev.1 — 2026-12-17
 
 - Let the current group's shared raid finish syncing and appear in Active Raids while unrelated history is paused.
