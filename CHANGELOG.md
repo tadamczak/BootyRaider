@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1-dev.3 — 2026-12-17
+
+- Allow New Raid while another officer is sharing or synchronizing a session.
+
 ## 2.2.1-dev.2 — 2026-12-17
 
 - Show initially syncing sessions in Active Raids and pause transfers for other raids while grouped.

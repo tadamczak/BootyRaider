@@ -35,9 +35,7 @@ function Runtime.CanStartNewRaid()
     if Runtime.IsTestRaid() then return false,"End the test raid before starting a new raid." end
     if Raider.pendingRaidSessionId then return false,"Finish or cancel the current raid scan first." end
     if Raider.raidSessionDraft or Raider.raidScanReady then return false,"Leave or end the current session first." end
-    local allowed,reason=Raider.Modules.RaidSession.CheckActiveRaidLimit(Runtime.replica)
-    if not allowed then return false,reason end
-    return Raider.Modules.RaidSyncRuntime.CanJoinRaid()
+    return Raider.Modules.RaidSession.CheckActiveRaidLimit(Runtime.replica)
 end
 function Runtime.ActiveRaidService() return Runtime.IsTestRaid() and Raider.Services.TestRaid or Raider.Services.Raid end
 function Runtime.CanRecordRaid(attendance)
