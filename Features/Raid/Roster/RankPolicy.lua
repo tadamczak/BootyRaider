@@ -11,10 +11,25 @@ function RankPolicy.GetGuildRanks()
 end
 
 -- Exact names only: callers retain their own empty/default and raw-rank policy.
-function RankPolicy.GetLootAlias(value) return BootyRaider.Services.CSR.GetLootAlias(value) end
+function RankPolicy.GetLootAlias(value, officerLootRank) return Raider.Services.CSR.GetLootAlias(value, officerLootRank) end
+function RankPolicy.GetOfficerLootRank(value, note) return Raider.Services.CSR.GetOfficerLootRank(value, note) end
 
-function RankPolicy.GetDisplayName(value)
-    if string.lower(tostring(value or "")) == "officer wukong" then return "Officer (Chimp)" end
+function RankPolicy.GetMemberLootAlias(member, live)
+    local rank = member.guildRank
+    local officerRank = member.lootRank or member.officerNote
+    local alias = RankPolicy.GetLootAlias(rank, officerRank)
+    -- A just-recovered live roster may precede the next local roster refresh.
+    if live and alias == "chimp" and not officerRank and not member.leftAt and RankPolicy.GetOfficerLootRank(rank) then
+        local directory = BootyLib and BootyLib.GuildDirectory
+        local current = directory and directory.Find and member.name and directory.Find(member.name)
+        if current then return RankPolicy.GetOfficerLootRank(current.rank, current.officerNote) or alias end
+    end
+    return alias
+end
+
+function RankPolicy.GetDisplayName(value, officerLootRank)
+    local rank = RankPolicy.GetOfficerLootRank(value, officerLootRank)
+    if rank then return "Officer (" .. string.upper(string.sub(rank, 1, 1)) .. string.sub(rank, 2) .. ")" end
     return value
 end
 

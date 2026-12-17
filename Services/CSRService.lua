@@ -41,12 +41,8 @@ function CSR.ItemName(value)
 end
 
 
-local lootAliases = { ["officer wukong"] = "chimp", ["chimp banker"] = "chimp" }
+local lootAliases = { ["chimp banker"] = "chimp", ["silverback bank"] = "silverback" }
 local lootRanks = { macaque = true, guest = true, alt = true, baboon = true, chimp = true, silverback = true }
-
-function CSR.GetLootAlias(value)
-    return lootAliases[string.lower(tostring(value or ""))]
-end
 
 function CSR.FindLootRank(value)
     local word
@@ -54,6 +50,16 @@ function CSR.FindLootRank(value)
         if lootRanks[word] then return word end
     end
     return nil
+end
+
+function CSR.GetOfficerLootRank(value, noteOrSavedRank)
+    if string.lower(tostring(value or "")) == "officer wukong" then
+        return CSR.FindLootRank(noteOrSavedRank) or "chimp"
+    end
+end
+
+function CSR.GetLootAlias(value, officerLootRank)
+    return lootAliases[string.lower(tostring(value or ""))] or CSR.GetOfficerLootRank(value, officerLootRank)
 end
 
 
@@ -240,7 +246,7 @@ end
 local function HasCsrRights(member, rules)
     if type(rules) ~= "table" then return false end
     local policy = CSR
-    local key = policy.GetLootAlias(member.guildRank) or policy.FindLootRank(member.lootRank)
+    local key = policy.GetLootAlias(member.guildRank, member.lootRank) or policy.FindLootRank(member.lootRank)
     key = key or policy.FindLootRank(member.guildRank)
     if not key then return false end
     local rule = rules and rules[key]

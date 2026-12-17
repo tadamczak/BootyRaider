@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.2-dev.1 — 2026-12-17
+
+- Treat Silverback Bank as Silverback and use Officer's Note to choose an officer's loot rank, with Chimp as the fallback.
+
 ## 2.2.1 — 2026-12-17
 
 - Keep New Raid available during officer sync and ignore incomplete local session references.

@@ -8,10 +8,6 @@ local RAID_NAMES = { "Blackwing Lair", "Molten Core", "Onyxia's Lair", "Karazhan
 
 function RaidStatistics.GetRaidNames() return RAID_NAMES end
 
-local function ResolveLootRank(member)
-    return Raider.Services.RankPolicy.GetLootAlias(member and member.guildRank) or (member and member.guildRank) or "Guest"
-end
-
 function RaidStatistics.BuildEntry(attendance, saveOptions)
     if not attendance or type(attendance.members) ~= "table" then return nil end
     local importInfo = attendance.softReserveImport
@@ -48,7 +44,7 @@ function RaidStatistics.BuildEntry(attendance, saveOptions)
         local savedMember = {
             name = member.name, class = member.class or "", guildRank = member.guildRank ~= "" and member.guildRank or "Guest",
             joinedAt = member.joinedAt, leftAt = member.leftAt,
-            lootRank = ResolveLootRank(member),
+            lootRank = Raider.Services.RankPolicy.GetMemberLootAlias(member, true) or member.guildRank or "Guest",
             attendance = 1, srCount = table.getn(member.srItemIds or {}), lootCount = lootCount, srItems = {}, lootItems = {},
         }
         for itemIndex = 1, table.getn(member.srItemIds or {}) do
@@ -109,7 +105,7 @@ function RaidStatistics.BuildSummary(entries, selectedRaids)
                 local key = string.lower(member.name or "")
                 local player = byName[key]
                 if not player then
-                    player = { name = member.name, class = member.class, guildRank = Raider.Services.RankPolicy.GetDisplayName(member.guildRank), raids = 0, sr = 0, loot = 0, srItems = {}, lootItems = {} }
+                    player = { name = member.name, class = member.class, guildRank = Raider.Services.RankPolicy.GetDisplayName(member.guildRank, member.lootRank), raids = 0, sr = 0, loot = 0, srItems = {}, lootItems = {} }
                     byName[key] = player; summary.players[table.getn(summary.players) + 1] = player
                 end
                 local attendanceValue=tonumber(member.attendance);if attendanceValue==nil then attendanceValue=1 end

@@ -1001,6 +1001,7 @@ function Replica.Create(options)
         else
             -- Physical roster fields remain client-owned while a native index exists.
             local native=target.value==db.raidAttendance and member.raidIndex and not member.leftAt
+            local previousRank=member.guildRank
             for field in pairs(Operations.MemberFields) do
                 if not native or not (field=="level" or field=="subgroup" or field=="raidRank" or field=="online" or field=="zone") then
                     member[field]=value[field]
@@ -1008,6 +1009,7 @@ function Replica.Create(options)
             end
             if native and PreserveRosterGuildRank then PreserveRosterGuildRank(member,member) end
             member.guildRank=member.guildRank or "Guest"
+            if member.guildRank~=previousRank then member.lootRank=nil;member.officerNote=nil end
         end
     end
     local function RefreshMissingReserves(target)
@@ -1643,6 +1645,7 @@ function Replica.Create(options)
             local previous=job.localMembers[Lower(member.name)]
             if job.lootIndex==1 then
                 job.projectedMembers[Lower(member.name)]=member
+                if previous and member.guildRank==previous.guildRank then member.lootRank=previous.lootRank or member.lootRank end
                 if not member.leftAt and previous and previous.raidIndex then
                     for _,field in ipairs({"raidIndex","dead","subgroup","online","raidRank","zone","level"}) do member[field]=previous[field] end
                     if PreserveRosterGuildRank then PreserveRosterGuildRank(previous,member) end
@@ -1681,7 +1684,7 @@ function Replica.Create(options)
             local member=job.normalizedSave and job.statistic.members[job.memberIndex] or CollectionMember(job.snapshot,job.collection,job.memberIndex)
             if job.normalizedSave then
                 if not member then job.publishPhase="history-init";job.historyIndex=1;return end
-                local saved=job.frozenSaved[Lower(member.name)];local target={name=member.name,class=member.class,classFile=member.classFile,guildRank=member.guildRank,joinedAt=member.joinedAt,leftAt=member.leftAt,srItemIds={},sr=""}
+                local saved=job.frozenSaved[Lower(member.name)];local target={name=member.name,class=member.class,classFile=member.classFile,guildRank=member.guildRank,lootRank=saved.lootRank,joinedAt=member.joinedAt,leftAt=member.leftAt,srItemIds={},sr=""}
                 local labels={};for _,item in ipairs(saved.srItems or {}) do table.insert(target.srItemIds,item.itemId or item.name);table.insert(labels,tostring(item.itemId or item.name)) end
                 target.sr=table.concat(labels,", ");target.srException=saved.srException;target.srOptOut=saved.srOptOut;target.srSourceName=saved.srSourceName;target.reyCoinUsedAt=saved.reyCoinUsedAt;target.reyCoinItemLink=saved.reyCoinItemLink
                 CopyLater(job,saved.srConsumedAt,target,"srConsumedAt");CopyLater(job,saved.lootItems or {},target,"loot")

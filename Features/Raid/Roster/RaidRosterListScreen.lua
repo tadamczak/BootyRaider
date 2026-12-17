@@ -863,7 +863,10 @@ function List.BindListMember(page, row, member, lootMethod, raidLootMasterIndex,
     row.level:SetText(tostring(member.level or ""))
     row.status:SetText(member.leftAt and "Left raid" or member.online and "Online" or "Offline")
     row.class:SetText(shorten(member.class, 12))
-    row.rank:SetText(shorten(Raider.Services.RankPolicy.GetDisplayName(Raider.Services.Raid.GetRosterGuildRank(member)), 18))
+    local rankPolicy = Raider.Services.RankPolicy
+    local guildRank = Raider.Services.Raid.GetRosterGuildRank(member)
+    local displayRank = rankPolicy.GetDisplayName(guildRank, rankPolicy.GetMemberLootAlias(member, true))
+    row.rank:SetText(displayRank ~= guildRank and displayRank or shorten(guildRank, 18))
     local itemId = member.srItemIds and member.srItemIds[1]
     local numericId = tonumber(itemId)
     row.srHit.labelPrefix = member.srException and "* " or ""

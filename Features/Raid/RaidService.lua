@@ -144,6 +144,7 @@ local function ArchiveLootMember(member)
     if not member then return nil end
     return { name=member.name, class=member.class, classFile=member.classFile,
         level=member.level, guildRank=member.guildRank, guildMember=member.guildMember,
+        lootRank=member.lootRank or Raider.Services.RankPolicy.GetMemberLootAlias(member, true),
         sr=member.sr, srItemIds=member.srItemIds, srSourceName=member.srSourceName,
         srException=member.srException, srOptOut=member.srOptOut,
         joinedAt=member.joinedAt, leftAt=member.leftAt,
@@ -336,7 +337,7 @@ local defaultHighlyContestedRanks = { silverback = true, chimp = true }
 local defaultReyCoinRanks = { silverback = true, chimp = true, baboon = true }
 local function GetSoftReserveRank(member)
     local rank = string.lower(member.guildRank or "")
-    return Raider.Services.RankPolicy.GetLootAlias(rank) or (rank ~= "" and rank) or "guest"
+    return Raider.Services.RankPolicy.GetMemberLootAlias(member, true) or (rank ~= "" and rank) or "guest"
 end
 
 function RaidService.HasSoftReserveRights(member, rules)
@@ -479,7 +480,7 @@ function RaidService.GetSoftReserveRollRights(itemLink)
                 local rank = GetSoftReserveRank(member)
                 local rule = rules and rules[rank]
                 local name = string.lower(member.name)
-                local displayRank = Raider.Services.RankPolicy.GetDisplayName(member.guildRank)
+                local displayRank = Raider.Services.RankPolicy.GetDisplayName(member.guildRank, rank)
                 rankNames[name] = (displayRank ~= member.guildRank and displayRank) or (rank and rank ~= "" and rank) or (member.guildRank and member.guildRank ~= "" and member.guildRank) or "Guest"
                 local exception = false
                 if member.srException == true then
@@ -1231,6 +1232,7 @@ function RaidService.PreserveRosterGuildRank(previous, projected)
     if rank == nil then return end
     projected.guildRank = rank or ""
     projected.guildMember = rank ~= false
+    projected.lootRank = previous.lootRank
     trustedGuildRanks[projected] = rank
 end
 
@@ -1274,13 +1276,15 @@ function RaidService.RefreshGuildRanks(attendance)
         local member = attendance.members[index]
         local guildMember = guildMembers[string.lower(member.name or "")]
         local rank, belongs = guildMember and guildMember.rank or "", guildMember and true or false
+        local lootRank = guildMember and Raider.Services.RankPolicy.GetOfficerLootRank(rank, guildMember.officerNote)
         if pending then
             local trustedRank = trustedGuildRanks[member]
             belongs = type(trustedRank) == "string"
             rank = belongs and trustedRank or ""
+            lootRank = belongs and member.lootRank or nil
         elseif authoritative then trustedGuildRanks[member] = belongs and rank or false end
-        if member.guildRank ~= rank or member.guildMember ~= belongs then
-            member.guildRank, member.guildMember = rank, belongs
+        if member.guildRank ~= rank or member.guildMember ~= belongs or member.lootRank ~= lootRank then
+            member.guildRank, member.guildMember, member.lootRank = rank, belongs, lootRank
             changed = true
         end
     end
@@ -1362,9 +1366,11 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
         local guildMember = guildMembers[key]
         local previousGuildMember = previousGuild and previousGuild[key]
         local trustedRank = previousGuildMember and trustedGuildRanks[previousGuildMember]
+        local lootRank
         if not guildMember and type(trustedRank) == "string" then
             guildMember = {rank = trustedRank, publicNote = previousGuildMember.publicNote,
                 officerNote = previousGuildMember.officerNote, class = previousGuildMember.class}
+            lootRank = previousGuildMember.lootRank
         end
         table.insert(members, {
             raidIndex = raidIndex,
@@ -1379,6 +1385,7 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
             online = online and true or false,
             dead = dead and true or false,
             guildRank = guildMember and guildMember.rank or "",
+            lootRank = lootRank or (guildMember and Raider.Services.RankPolicy.GetOfficerLootRank(guildMember.rank, guildMember.officerNote)),
             publicNote = guildMember and guildMember.publicNote or "",
             officerNote = guildMember and guildMember.officerNote or "",
             guildMember = guildMember and true or false,

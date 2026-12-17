@@ -183,7 +183,9 @@ local function CreateReserveWarning(page, createWarning, refresh, dialogName, di
             if key == "invalidNames" then
                 local member = Raider.Services.RaidRes.FindParticipant(attendance, names[index])
                 if member then
-                    local rank = Raider.Services.RankPolicy.GetDisplayName((member.guildRank and member.guildRank ~= "" and member.guildRank) or "Guest")
+                    local rankPolicy = Raider.Services.RankPolicy
+                    local guildRank = member.guildRank and member.guildRank ~= "" and member.guildRank or "Guest"
+                    local rank = rankPolicy.GetDisplayName(guildRank, rankPolicy.GetMemberLootAlias(member, true))
                     local reason = Raider.Services.Raid.HasSoftReserveRights(member, rules)
                         and ": HCI item not allowed" or ": no SR rights"
                     caption = caption .. " - " .. rank .. reason

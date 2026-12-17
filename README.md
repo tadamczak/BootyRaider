@@ -5,6 +5,7 @@ Raid and loot management for **WoW 1.12**, standalone or in **BootySuite**.
 - Record raid sessions, attendance, loot and Soft Reserves.
 - Use **New Raid** to start a separate session, up to 10 active sessions. Join shared sessions from **Active Raids** once their first sync finishes.
 - Run loot rolls and Master Loot with raid-specific rules and presets.
+- Silverback Bank uses Silverback loot rules. Officer Wukong uses the loot rank in Officer's Note and defaults to Chimp.
 - View Raid Stats and CSR. Officers sync their group's active raid and guild CSR rules while raiding. Other raid data waits.
 - Replace the built-in Raid tab with BootyRaider's group view.
 
