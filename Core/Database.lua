@@ -263,10 +263,15 @@ local function InitializeDefaults(store)
     if BootyRaiderDB.raidClassColors == nil then BootyRaiderDB.raidClassColors = true end
     if BootyRaiderDB.csrShowClassIcon == nil then BootyRaiderDB.csrShowClassIcon = true end
     if BootyRaiderDB.csrUseClassColors == nil then BootyRaiderDB.csrUseClassColors = true end
-    if BootyRaiderDB.csrPolicy==nil then
-        local policy,failure=Raider.Services.CSR.CopyPolicy(nil)
-        assert(policy,failure);BootyRaiderDB.csrPolicy=policy
+    if BootyRaiderDB.csrPolicyDefaultsRevision==nil then
+        local csr=Raider.Services.CSR
+        if not BootyRaiderDB.csrApplyCurrentRulesToExisting and not csr.GetPublishedRules(BootyRaiderDB)
+            and csr.IsLegacyDefault(BootyRaiderDB.csrPolicy) then
+            BootyRaiderDB.csrPolicy=csr.DefaultPolicy()
+        end
+        BootyRaiderDB.csrPolicyDefaultsRevision=1
     end
+    if BootyRaiderDB.csrPolicy==nil then BootyRaiderDB.csrPolicy=Raider.Services.CSR.DefaultPolicy() end
     if BootyRaiderDB.csrApplyCurrentRulesToExisting==nil then BootyRaiderDB.csrApplyCurrentRulesToExisting=false end
     if BootyRaiderDB.raidStatsUseClassColors==nil then
         local previous=BootyRaiderDB.raidStatsSingleUseClassColors

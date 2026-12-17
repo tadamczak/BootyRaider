@@ -19,6 +19,12 @@ local function CanManageHistory()
     return Raider.Services.RankPolicy.CanManageHistory()
 end
 
+local function NewestRaidFirst(left,right)
+    local leftTime,rightTime=tonumber(left.savedAt) or 0,tonumber(right.savedAt) or 0
+    if leftTime~=rightTime then return leftTime>rightTime end
+    return tostring(left.id or "")<tostring(right.id or "")
+end
+
 local function ClearEditDraft(controller)
     controller.editMode=false;controller.editMembers=nil;controller.editBase=nil;controller.editRules=nil
     if controller.lootRulesDialog then controller.lootRulesDialog:Close() end
@@ -84,6 +90,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
     local updateArtwork = createArtwork and createArtwork(page)
     local isHostVisible = host.IsVisible or host.IsShown
     local controller = { page = page, getEntries = getEntries, deleteEntry = deleteEntry, updateEntry = updateEntry, selectedHistoryIds = {}, raidButtons = {}, rows = {}, filteredEntries = {}, selectedRaids = {}, visibleHistoryIds = {}, availableHistoryIds = {}, modelDirty = true, summaryDirty = true, emptySummary = { players = {} } }
+    controller.historyEntries={}
     page.statisticsController = controller
     host.statisticsController = controller
     controller.itemDialog = Raider.UI.ComponentsAPI.CreateItemListDialog("BootyRaiderRaidStatisticsItems",{
@@ -633,10 +640,14 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
             end
             self.filterError = filterError
             for raidId in pairs(self.visibleHistoryIds) do self.visibleHistoryIds[raidId] = nil end
+            local history=self.historyEntries
+            for index=table.getn(history),table.getn(self.filteredEntries)+1,-1 do history[index]=nil end
             for index = 1, table.getn(self.filteredEntries) do
                 local entry = self.filteredEntries[index]
                 self.visibleHistoryIds[entry.id] = entry
+                history[index]=entry
             end
+            table.sort(history,NewestRaidFirst)
         end
         local visibleIds, selectedRaid, selectedCount = self.visibleHistoryIds, nil, 0
         for raidId in pairs(self.selectedHistoryIds) do
@@ -682,7 +693,7 @@ function RaidStatistics.Create(host, getEntries, deleteEntry, updateEntry, creat
         end
     end
     function controller:BindHistory()
-        local entries = self.filteredEntries
+        local entries = self.historyEntries
         local rect=self.historyRect
         local raidOffset,visibleRaids,historyWidth=0,0,rect.width
         if self.historyCollapsed then

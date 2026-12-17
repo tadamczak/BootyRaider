@@ -1631,32 +1631,59 @@ function RaidService.IsPlayerIgnored(name)
     return false
 end
 
-function RaidService.RunMemberAction(member, action)
-    if not member then return false end
-    local name = member.name
-    if action == "leader" then
-        -- Vanilla's RAID_LEADER menu uses PromoteByName; some extensions
-        -- additionally expose the later PromoteToLeader spelling.
-        local promote=type(PromoteByName)=="function" and PromoteByName or PromoteToLeader
-        if type(promote)~="function" then return false,"Changing the raid leader is unavailable on this client." end
-        if type(name)~="string" or name=="" then return false,"Select a raid member first." end
-        promote(name)
-    elseif action == "assistant" then
-        if (tonumber(member.raidRank) or 0) == 1 and type(DemoteAssistant) == "function" then DemoteAssistant(name)
-        elseif type(PromoteToAssistant) == "function" then PromoteToAssistant(name) end
-    elseif action == "remove" and type(UninviteByName) == "function" then
-        UninviteByName(name)
-    elseif action == "lootmaster" and type(SetLootMethod) == "function" then
-        SetLootMethod("master", name)
-    elseif action == "ignore" then
-        if RaidService.IsPlayerIgnored(name) and type(DelIgnore) == "function" then DelIgnore(name)
-        elseif type(AddIgnore) == "function" then AddIgnore(name) end
-    elseif action == "report" then
-        if type(ReportPlayer) == "function" then ReportPlayer(name)
-        elseif type(ToggleHelpFrame) == "function" then ToggleHelpFrame() end
-    else
-        return false
+local function HasRaidPermission(value)
+    return value ~= nil and value ~= false and value ~= 0
+end
+
+local function MemberAction(member, action)
+    if not member or type(member.name)~="string" or member.name=="" then return nil end
+    local name=member.name
+    local key=string.lower(name)
+    local selfTarget=key==string.lower(UnitName("player") or "")
+    if action=="ignore" then
+        if selfTarget then return nil end
+        if RaidService.IsPlayerIgnored(name) then return DelIgnore,name end
+        return AddIgnore,name
+    elseif action=="report" then
+        if selfTarget then return nil end
+        return type(ReportPlayer)=="function" and ReportPlayer or ToggleHelpFrame,name
     end
+    local leader=type(IsRaidLeader)=="function" and HasRaidPermission(IsRaidLeader())
+    local assistant=type(IsRaidOfficer)=="function" and HasRaidPermission(IsRaidOfficer())
+    if not leader and not (assistant and action=="remove") then return nil end
+    local target,rank
+    -- Cached row ranks can outlive a promotion or a change to the roster.
+    for index=1,RaidService.GetRaidMemberCount() do
+        target,rank=GetRaidRosterInfo(index)
+        if target and string.lower(target)==key then break end
+        target=nil
+    end
+    if not target then return nil end
+    rank=tonumber(rank) or 0
+    if action == "leader" then
+        if rank<2 and not selfTarget then return type(PromoteByName)=="function" and PromoteByName or PromoteToLeader,target end
+    elseif action == "assistant" then
+        if rank<2 and not selfTarget then
+            if rank==1 then return DemoteAssistant,target end
+            return PromoteToAssistant,target
+        end
+    elseif action=="remove" then
+        if not selfTarget and rank<2 then return UninviteByName,target end
+    elseif action=="lootmaster" then
+        return SetLootMethod,target
+    end
+end
+
+function RaidService.CanRunMemberAction(member,action)
+    return type(MemberAction(member,action))=="function"
+end
+
+function RaidService.RunMemberAction(member,action)
+    local method,name=MemberAction(member,action)
+    if type(method)~="function" then return false,"This raid action is no longer available." end
+    if action=="lootmaster" then method("master",name)
+    elseif action=="report" and method~=ReportPlayer then method()
+    else method(name) end
     return true
 end
 
@@ -1703,10 +1730,6 @@ end
 
 function RaidService.IsInRaid()
     return RaidService.GetRaidMemberCount() > 0
-end
-
-local function HasRaidPermission(value)
-    return value ~= nil and value ~= false and value ~= 0
 end
 
 function RaidService.CanReadyCheck()

@@ -82,10 +82,5 @@ function RaidTab.MoveMemberToSlot(member, targetMember, targetGroup)
     return Raider.Services.Raid.MoveMemberToSlot(member, targetMember, targetGroup)
 end
 
-function RaidTab.RunMemberAction(member, action)
-    if action ~= "ignore" and action ~= "report" then
-        if not RaidTab.CanManage() then return false end
-        if action ~= "remove" and not (type(IsRaidLeader) == "function" and Allowed(IsRaidLeader())) then return false end
-    end
-    return Raider.Services.Raid.RunMemberAction(member, action)
-end
+RaidTab.CanRunMemberAction = Raider.Services.Raid.CanRunMemberAction
+RaidTab.RunMemberAction = Raider.Services.Raid.RunMemberAction

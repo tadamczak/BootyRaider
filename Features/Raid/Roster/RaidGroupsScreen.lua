@@ -66,8 +66,11 @@ function Groups.CreateCompactGroupView(parent, dependencies)
     local controller, members = {}, {}
     local function Changed() if dependencies.onChanged then dependencies.onChanged() end end
     Groups.CreateMemberMenu(page, function(member, action)
-        if dependencies.runMemberAction and dependencies.runMemberAction(member, action) then Changed() end
-    end, dependencies.isPlayerIgnored or function() return false end)
+        if not dependencies.runMemberAction then return false end
+        local ok,reason=dependencies.runMemberAction(member,action)
+        if ok then Changed() end
+        return ok,reason
+    end, dependencies.isPlayerIgnored or function() return false end,dependencies.canRunMemberAction)
     Raider.UI.ComponentsAPI.Window.ApplyProjectSurface(page.memberMenu)
     Groups.CreateGroupGrid(page)
     Groups.SetGroupRenderer(page, {
@@ -923,7 +926,7 @@ function Groups.CreateGroupGrid(page)
     end
 end
 
-function Groups.CreateMemberMenu(page, runAction, isIgnored)
+function Groups.CreateMemberMenu(page, runAction, isIgnored, canRunAction)
     local ancestor=page
     while ancestor and ancestor~=UIParent do
         Raider.UI.ComponentsAPI.InstallControlInput(ancestor)
@@ -948,6 +951,8 @@ function Groups.CreateMemberMenu(page, runAction, isIgnored)
         button:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -24 - ((menuIndex - 1) * 20))
         button.action = menuSpecs[menuIndex][2]
         button:SetScript("OnClick", function()
+            local enabled=this:IsEnabled()
+            if not enabled or enabled==0 then return end
             local member,action=menu.member,this.action
             menu:Hide()
             if member then
@@ -967,12 +972,12 @@ function Groups.CreateMemberMenu(page, runAction, isIgnored)
         if Raider.UI.ComponentsAPI.openDropdownPanel==menu then Raider.UI.ComponentsAPI.openDropdownPanel=nil end
     end); menu:Hide()
 
-    page.showMemberMenu = function(owner) Groups.ShowMemberMenu(page, owner, isIgnored) end
+    page.showMemberMenu = function(owner) Groups.ShowMemberMenu(page, owner, isIgnored, canRunAction) end
     if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.Register(menu, {owner = page, kind = "popup", dismiss = dismiss}) end
     return menu
 end
 
-function Groups.ShowMemberMenu(page, owner, isIgnored)
+function Groups.ShowMemberMenu(page, owner, isIgnored, canRunAction)
     if not owner or not owner.displayedMember then return end
     local member = owner.displayedMember
     local previous=Raider.UI.ComponentsAPI.openDropdownPanel
@@ -984,6 +989,9 @@ function Groups.ShowMemberMenu(page, owner, isIgnored)
     page.memberMenu.title:SetText(member.name or "Unknown")
     page.memberMenu.buttons[2].label:SetText((tonumber(member.raidRank) or 0) == 1 and "Demote" or "Promote")
     page.memberMenu.buttons[6].label:SetText(isIgnored(member.name) and "Unignore Player" or "Ignore Player")
+    for _,button in ipairs(page.memberMenu.buttons) do
+        Raider.UI.ComponentsAPI.SetButtonEnabled(button,not canRunAction or canRunAction(page.memberMenu.member,button.action))
+    end
     local cursorX, cursorY = GetCursorPosition()
     local uiScale = UIParent:GetEffectiveScale() or 1
     page.memberMenu:ClearAllPoints(); page.memberMenu:SetPoint("TOP", UIParent, "BOTTOMLEFT", cursorX / uiScale, (cursorY / uiScale) - 2)

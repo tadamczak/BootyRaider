@@ -1678,6 +1678,9 @@ function Sync.New(options)
         local activities={}
         local function Offer(name,id,phase,direction,priority,done,total,unit,retries,kind,overallPhase)
             if not name or (raidId and id~=raidId) then return end
+            -- Live broadcasts have no request to identify their contents until
+            -- decoding, but their wire priority already distinguishes live work.
+            if not kind and direction=="receive" and priority==0 then kind="updates" end
             local pauseReason
             if priority then
                 local runnable,reason
@@ -2548,6 +2551,7 @@ function Sync.New(options)
                 if self.bufferBytes+(self.pendingBytes or 0)+bytes>Sync.limits.bufferBytes-reserved then transfer.activity=Now();return Pressure() end
                 transfer.chunks[index]=fields[8];transfer.bytes=transfer.bytes+bytes;self.bufferBytes=self.bufferBytes+bytes;transfer.received=transfer.received+1
                 self:TrackPayload("payloadReceived",bytes)
+                if priority==0 and transfer.received==1 then self.overallCache=nil;self.statusDirty=true end
             end
             local previous,previousPrimary=transfer.contiguous,transfer.ackPeer
             transfer.activity=Now();transfer.ackPeer=ackPeer

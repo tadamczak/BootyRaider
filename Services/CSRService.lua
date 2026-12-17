@@ -66,6 +66,8 @@ local DAY = 24 * 60 * 60
 local POLICY_RANKS = {"silverback", "chimp", "baboon", "alt", "guest", "macaque"}
 local LEGACY_POLICY = {version=1, decayDays=WINDOW_SECONDS / DAY, pointsByRank={}}
 for _, rank in ipairs(POLICY_RANKS) do LEGACY_POLICY.pointsByRank[rank] = POINTS_PER_UNSUCCESSFUL_SR end
+local DEFAULT_POLICY = {version=1, decayDays=90,
+    pointsByRank={silverback=10,chimp=0,baboon=0,alt=0,guest=0,macaque=0}}
 CSR.POLICY_RANKS = POLICY_RANKS
 CSR.RULES_RAID_ID = "csr:global-rules"
 
@@ -141,9 +143,23 @@ function CSR.CopyPolicy(value)
     return copy
 end
 
+function CSR.DefaultPolicy()
+    return CSR.CopyPolicy(DEFAULT_POLICY)
+end
+
+function CSR.IsLegacyDefault(policy)
+    if not CSR.ValidatePolicy(policy) or policy.decayDays~=LEGACY_POLICY.decayDays then return false end
+    for _,rank in ipairs(POLICY_RANKS) do
+        if policy.pointsByRank[rank]~=LEGACY_POLICY.pointsByRank[rank] then return false end
+    end
+    return true
+end
+
 function CSR.ReadSettings(db)
     local recorded=CSR.GetPublishedRules(db)
-    local policy, failure = CSR.CopyPolicy(recorded and recorded.policy or db and db.csrPolicy)
+    local configured=recorded and recorded.policy or db and db.csrPolicy
+    if configured==nil then configured=DEFAULT_POLICY end
+    local policy, failure = CSR.CopyPolicy(configured)
     if not policy then return nil, failure end
     local apply
     if recorded then apply=recorded.applyToExisting else apply=db and db.csrApplyCurrentRulesToExisting end

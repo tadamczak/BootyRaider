@@ -609,8 +609,10 @@ function RaidManagement.MountGroupView(page, options)
     Roster.Groups.CreateGroupViewport(page)
     Roster.Groups.CreateDragGhost(page)
     Roster.Groups.CreateMemberMenu(page, function(member, action)
-        if options.runMemberAction(member, action) then options.refresh() end
-    end, options.isPlayerIgnored)
+        local ok,reason=options.runMemberAction(member,action)
+        if ok then options.refresh() end
+        return ok,reason
+    end, options.isPlayerIgnored,options.canRunMemberAction)
     Roster.Groups.CreateGroupGrid(page)
     Roster.Groups.SetGroupRenderer(page, {
         ensureDatabase = options.ensureDatabase,

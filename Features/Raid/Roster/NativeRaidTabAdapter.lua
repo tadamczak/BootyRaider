@@ -259,6 +259,7 @@ function NativeRaidTab.Create(options)
             canManageGroups = service.CanManage,
             moveMemberToSlot = service.MoveMemberToSlot,
             runMemberAction = service.RunMemberAction,
+            canRunMemberAction = service.CanRunMemberAction,
             isPlayerIgnored = Raider.Services.Raid.IsPlayerIgnored,
             onChanged = Refresh,
         })

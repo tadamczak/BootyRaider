@@ -63,6 +63,9 @@ function Screen.Create(parent, host)
         return ok,result
     end
     local function RunAction(member,action) return Runtime.ActiveRaidService().RunMemberAction(member,action) end
+    local function CanRunAction(member,action)
+        return Runtime.IsTestRaid() or Raider.Services.Raid.CanRunMemberAction(member,action)
+    end
     local function Counts() return Runtime.ActiveRaidService().GetGroupCounts() end
     local function MoveGroup(member,group) return Runtime.ActiveRaidService().MoveMemberToGroup(member,group) end
     local function MoveSlot(member,target,group) return Runtime.ActiveRaidService().MoveMemberToSlot(member,target,group) end
@@ -97,7 +100,8 @@ function Screen.Create(parent, host)
     })
     Raid.MountGroupView(page,{
         getGroupCounts=Counts,moveMemberToGroup=MoveGroup,moveMemberToSlot=MoveSlot,isTestRaid=Runtime.IsTestRaid,
-        isPlayerIgnored=Ignored,runMemberAction=RunAction,ensureDatabase=Raider.Database.Ensure,getLootMasterInfo=LootInfo,
+        isPlayerIgnored=Ignored,runMemberAction=RunAction,canRunMemberAction=CanRunAction,
+        ensureDatabase=Raider.Database.Ensure,getLootMasterInfo=LootInfo,
         getRaidMemberCount=MemberCount,getRaidMemberInfo=MemberInfo,refresh=function() Refresh() end,
         onViewChanged=function() selectedName=nil;Refresh() end,
     })
