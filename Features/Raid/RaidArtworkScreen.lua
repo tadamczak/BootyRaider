@@ -88,9 +88,18 @@ function Artwork.AttachWindow(frame, headerBottom, bodyTop, skinnedPanel)
     body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, inset)
     local setTitle = UI.CreateBoundArtwork(frame, title, true, ResolveHeader, layer)
     local setBody = UI.CreateBoundArtwork(frame, body, false, ResolveBody, layer)
+    local headerOnly = false
     local function Refresh()
+        local collapsed = divider and not divider:IsShown() or false
+        if collapsed ~= headerOnly then
+            headerOnly = collapsed
+            title:ClearAllPoints()
+            title:SetPoint("TOPLEFT", frame, "TOPLEFT", inset, -inset)
+            if collapsed then title:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, inset)
+            else title:SetPoint("BOTTOMRIGHT", divider, "TOPRIGHT", 0, 0) end
+        end
         setTitle(ResolveHeader())
-        setBody(ResolveBody())
+        if collapsed then setBody(nil) else setBody(ResolveBody()) end
     end
     windows[frame] = {refresh = Refresh, body = body, top = bodyTop, inset = inset}
     if frame:IsVisible() then Refresh() end

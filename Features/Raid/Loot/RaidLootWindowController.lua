@@ -368,7 +368,7 @@ function Loot.CreateLootMasterController(options)
         if tonumber(settings.lootMasterLeft) and tonumber(settings.lootMasterBottom) then
             window:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", settings.lootMasterLeft, settings.lootMasterBottom)
         else window:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end
-        compact:Show(); grip:Show(); UI.SetWindowButtonAction(minimize, "minimize")
+        divider:Show(); compact:Show(); grip:Show(); UI.SetWindowButtonAction(minimize, "minimize")
         window:Show()
         local owner = options.suspendRaid()
         if owner == false then CloseWindow(); return false end
@@ -381,11 +381,11 @@ function Loot.CreateLootMasterController(options)
         HideMenus(); controller.closePanels()
         if window.minimized then
             window.minimized = false; window:SetMinResize(300, 140)
-            ResizeAtTop(window.expandedHeight or 210); compact:Show(); grip:Show()
+            divider:Show(); ResizeAtTop(window.expandedHeight or 210); compact:Show(); grip:Show()
             UI.SetWindowButtonAction(minimize, "minimize")
         else
             SaveGeometry(); window.expandedHeight = window:GetHeight(); window.minimized = true
-            window:SetMinResize(300, UI.Window.MinimizedHeight); compact:Hide(); grip:Hide(); ResizeAtTop(UI.Window.MinimizedHeight)
+            window:SetMinResize(300, UI.Window.MinimizedHeight); divider:Hide(); compact:Hide(); grip:Hide(); ResizeAtTop(UI.Window.MinimizedHeight)
             UI.SetWindowButtonAction(minimize, "maximize")
         end
         controller.Refresh()

@@ -119,22 +119,93 @@ local function HideWarning(warning)
     HideWarningDialogs(warning)
 end
 
+local function CreateReserveListDialog(owner, name, title, width)
+    local UI = Raider.UI.ComponentsAPI
+    local dialog = UI.CreateReadOnlyDialog(name, title, width, 260, {0.18, 0.08, 0.01})
+    UI.Window.StyleProjectDialog(dialog, "warning_triangle")
+    if UI.WindowStack then UI.WindowStack.SetOwner(dialog, owner) end
+    if Raider.Artwork then Raider.Artwork.AttachWindow(dialog) end
+    dialog.ok:ClearAllPoints(); dialog.ok:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -8, 8)
+    dialog.description = UI.CreateLabel(dialog, nil, "OVERLAY", "GameFontHighlightSmall")
+    dialog.description:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -36)
+    dialog.description:SetPoint("TOPRIGHT", dialog, "TOPRIGHT", -8, -36)
+    dialog.description:SetHeight(20); dialog.description:SetJustifyH("LEFT"); dialog.description:SetJustifyV("TOP")
+    dialog:SetScript("OnShow", function() dialog.dismiss:Hide() end)
+    dialog:SetScript("OnHide", function() dialog.dismiss:Hide() end)
+    dialog.playerRows = {}
+    return dialog
+end
+
+local function ReserveWarningLabel(name, attendance, rules, key)
+    local caption = SoftReserve.SoftReservePlayerLabel(name, attendance)
+    if key ~= "invalidNames" then return caption end
+    local member = Raider.Services.RaidRes.FindParticipant(attendance, name)
+    if not member then return caption end
+    local rankPolicy = Raider.Services.RankPolicy
+    local guildRank = member.guildRank and member.guildRank ~= "" and member.guildRank or "Guest"
+    local rank = rankPolicy.GetDisplayName(guildRank, rankPolicy.GetMemberLootAlias(member, true))
+    local reason = Raider.Services.Raid.HasSoftReserveRights(member, rules)
+        and ": HCI item not allowed" or ": no SR rights"
+    return caption .. " - " .. rank .. reason
+end
+
+local function MeasureReserveRows(_, count) return count * 24 end
+
+local function OpenReserveList(dialog, names, attendance, rules, key, onChecked)
+    local UI = Raider.UI.ComponentsAPI
+    local count = table.getn(names)
+    local bottom = onChecked and 64 or 38
+    dialog:SetHeight(math.min(300, math.max(150, 68 + bottom + count * 24)))
+    CenterOnScreen(dialog)
+    dialog:Open(""); dialog.text:Hide()
+    local viewportHeight = dialog:GetHeight() - 60 - bottom
+    local fullWidth = dialog:GetWidth() - 16
+    local width, contentHeight, overflow, maximum = UI.ResolveScrollLayout(fullWidth, viewportHeight, UI.ScrollGutter, MeasureReserveRows, count)
+    local gutter = overflow and UI.ScrollGutter or 0
+    dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -60)
+    dialog.scroll:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -8 - gutter, bottom)
+    dialog.canvas:SetWidth(width); dialog.canvas:SetHeight(contentHeight)
+    UI.LayoutScrollBar(dialog.scrollBar, dialog, 8 + width + UI.ScrollGutter - UI.ScrollBarWidth, -72, viewportHeight - 24)
+    if dialog.scroll.UpdateScrollChildRect then dialog.scroll:UpdateScrollChildRect() end
+    UI.ApplyScrollRange(dialog.scroll, dialog.scrollBar, maximum)
+    for index,name in ipairs(names) do
+        local row = dialog.playerRows[index]
+        if not row then
+            row = UI.CreateButton(dialog.canvas, nil, "", width, 22)
+            UI.SetButtonLabelInsets(row, onChecked and 28 or 6, 6)
+            if onChecked then
+                row.check = UI.CreateCheckButton(nil, row, "UICheckButtonTemplate")
+                row.check:SetWidth(20); row.check:SetHeight(20)
+                row.check:SetPoint("LEFT", row, "LEFT", 5, 0)
+                row.check.label = row.label
+            end
+            dialog.playerRows[index] = row
+        end
+        if key == "missingNames" then
+            UI.SetAlternatingRowColor(row, BootyRaiderDB.raidListBackgroundColor, index, BootyRaiderDB.raidListOddLightness)
+            UI.SetClassicRowShade(row, math.mod(index, 2) == 0, false)
+        else UI.SetRowColor(row, warningRowColor, 1) end
+        row:ClearAllPoints(); row:SetPoint("TOPLEFT", dialog.canvas, "TOPLEFT", 0, -(index-1)*24)
+        row:SetWidth(width); row:SetText(ReserveWarningLabel(name, attendance, rules, key))
+        if row.check then
+            row.check.playerName = name
+            row.check:SetChecked(false)
+            UI.BindCheckboxLabel(row.check, onChecked, width - 25)
+        end
+        row:Show()
+    end
+    for index=count+1, table.getn(dialog.playerRows) do
+        local row = dialog.playerRows[index]
+        if row.check then row.check.playerName = nil end
+        row:Hide()
+    end
+end
+
 local function CreateReserveWarning(page, createWarning, refresh, dialogName, dialogTitle)
     local warning = createWarning(page, refresh)
-    warning.dialog = Raider.UI.ComponentsAPI.CreateReadOnlyDialog(dialogName, dialogTitle, 430, 260, {0.18, 0.08, 0.01})
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(warning.dialog, warning) end
-    Raider.UI.ComponentsAPI.Window.StyleProjectDialog(warning.dialog, "warning_triangle")
-    if Raider.Artwork then Raider.Artwork.AttachWindow(warning.dialog) end
+    warning.dialog = CreateReserveListDialog(warning, dialogName, dialogTitle, 430)
     warning.dialog.title:SetTextColor(1, 1, 1)
     warning.dialog.icon = warning.dialog.title.bootyHeadingIcon
-    warning.dialog.ok:ClearAllPoints(); warning.dialog.ok:SetPoint("BOTTOMRIGHT", warning.dialog, "BOTTOMRIGHT", -8, 8)
-    warning.dialog.description = Raider.UI.ComponentsAPI.CreateLabel(warning.dialog, nil, "OVERLAY", "GameFontHighlightSmall")
-    warning.dialog.description:SetPoint("TOPLEFT", warning.dialog, "TOPLEFT", 8, -36)
-    warning.dialog.description:SetPoint("TOPRIGHT", warning.dialog, "TOPRIGHT", -8, -36)
-    warning.dialog.description:SetHeight(20); warning.dialog.description:SetJustifyH("LEFT"); warning.dialog.description:SetJustifyV("TOP")
-    warning.dialog:SetScript("OnShow", function() warning.dialog.dismiss:Hide() end)
-    warning.dialog:SetScript("OnHide", function() warning.dialog.dismiss:Hide() end)
-    warning.dialog.playerRows = {}
     warning.info = Raider.UI.ComponentsAPI.CreateButton(warning, nil, "INFO", 66, 20)
     warning.info:SetPoint("BOTTOMRIGHT", warning, "BOTTOMRIGHT", -8, 6); warning.info:SetFrameLevel(warning:GetFrameLevel() + 2)
     warning.info:SetScript("OnClick", function()
@@ -151,49 +222,7 @@ local function CreateReserveWarning(page, createWarning, refresh, dialogName, di
             invalidNames = "Raid members whose Soft Reserve is excluded by their loot rights.",
         }
         dialog.description:SetText(descriptions[key])
-        dialog:SetHeight(math.min(300, math.max(150, 106 + table.getn(names) * 24)))
-        CenterOnScreen(dialog)
-        dialog:Open(""); dialog.text:Hide()
-        local UI = Raider.UI.ComponentsAPI
-        local contentHeight = table.getn(names) * 24
-        local viewportHeight = dialog:GetHeight() - 98
-        local maximum = math.max(0, contentHeight - viewportHeight)
-        local gutter = maximum > 0 and UI.ScrollGutter or 0
-        dialog.scroll:ClearAllPoints(); dialog.scroll:SetPoint("TOPLEFT", dialog, "TOPLEFT", 8, -60)
-        dialog.scroll:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -8 - gutter, 38)
-        local width = dialog:GetWidth() - 16 - gutter
-        dialog.canvas:SetWidth(width); dialog.canvas:SetHeight(math.max(1, contentHeight))
-        UI.LayoutScrollBar(dialog.scrollBar, dialog, 8 + width + UI.ScrollGutter - UI.ScrollBarWidth, -72, viewportHeight - 24)
-        if dialog.scroll.UpdateScrollChildRect then dialog.scroll:UpdateScrollChildRect() end
-        UI.ApplyScrollRange(dialog.scroll, dialog.scrollBar, maximum)
-        for index=1, table.getn(names) do
-            local row = dialog.playerRows[index]
-            if not row then
-                row = Raider.UI.ComponentsAPI.CreateButton(dialog.canvas, nil, "", width, 22)
-                Raider.UI.ComponentsAPI.SetButtonLabelInsets(row, 6, 6)
-                dialog.playerRows[index] = row
-            end
-            if key == "missingNames" then
-                local even = math.mod(index, 2) == 0
-                UI.SetAlternatingRowColor(row, BootyRaiderDB.raidListBackgroundColor, index, BootyRaiderDB.raidListOddLightness)
-                UI.SetClassicRowShade(row, even, false)
-            else UI.SetRowColor(row, warningRowColor, 1) end
-            row:ClearAllPoints(); row:SetPoint("TOPLEFT", dialog.canvas, "TOPLEFT", 0, -(index-1)*24)
-            local caption = SoftReserve.SoftReservePlayerLabel(names[index], attendance)
-            if key == "invalidNames" then
-                local member = Raider.Services.RaidRes.FindParticipant(attendance, names[index])
-                if member then
-                    local rankPolicy = Raider.Services.RankPolicy
-                    local guildRank = member.guildRank and member.guildRank ~= "" and member.guildRank or "Guest"
-                    local rank = rankPolicy.GetDisplayName(guildRank, rankPolicy.GetMemberLootAlias(member, true))
-                    local reason = Raider.Services.Raid.HasSoftReserveRights(member, rules)
-                        and ": HCI item not allowed" or ": no SR rights"
-                    caption = caption .. " - " .. rank .. reason
-                end
-            end
-            row:SetWidth(width); row:SetText(caption); row:Show()
-        end
-        for index=table.getn(names)+1, table.getn(dialog.playerRows) do dialog.playerRows[index]:Hide() end
+        OpenReserveList(dialog, names, attendance, rules, key)
     end)
     warning:SetScript("OnHide", function() HideWarningDialogs(warning) end)
     return warning
@@ -204,6 +233,95 @@ function SoftReserve.HideSoftReserveWarnings(page)
     HideWarning(page.missingSoftReserveWarning)
     HideWarning(page.invalidSoftReserveWarning)
     if page.pendingSoftReserveWarning then page.pendingSoftReserveWarning:Hide() end
+end
+
+local function CreateInvalidReserveReview(warning, page, getAttendance, refresh)
+    local UI = Raider.UI.ComponentsAPI
+    local review = CreateReserveListDialog(warning, "BootyRaiderInvalidReserveReview", "Fix Soft Reserves", 480)
+    review.description:SetText("Select players allowed to keep their SR without loot rights.")
+    review.message = UI.CreateLabel(review, nil, "OVERLAY", "GameFontHighlightSmall")
+    review.message:SetPoint("BOTTOMLEFT", review, "BOTTOMLEFT", 8, 34)
+    review.message:SetPoint("BOTTOMRIGHT", review, "BOTTOMRIGHT", -8, 34)
+    review.message:SetHeight(26); review.message:SetJustifyH("LEFT")
+    review.save = review.ok; review.save:SetText("Save")
+    review.cancel = UI.CreateButton(review, nil, "Cancel", 74, 22)
+    review.cancel:SetPoint("RIGHT", review.save, "LEFT", -8, 0)
+    review.cancel:SetScript("OnClick", function() review:Hide() end)
+    review.remove = UI.CreateButton(review, nil, "Remove invalid SR", 122, 22)
+    review.remove:SetPoint("BOTTOMLEFT", review, "BOTTOMLEFT", 8, 8)
+
+    local function Checked(check)
+        if not check.playerName then return end
+        review.selected[check.playerName] = check:GetChecked() and true or nil
+        UI.SetButtonEnabled(review.save, next(review.selected) ~= nil)
+    end
+    local function Open()
+        local attendance = getAttendance()
+        local rules = page.getSoftReserveRules and page.getSoftReserveRules()
+        local names = Raider.Services.Raid.GetSoftReserveIssues(attendance, rules).invalidNames
+        if not names[1] then return end
+        local keys = {"raid:lifecycle", "raid:loot-rules"}
+        for _, name in ipairs(names) do table.insert(keys, "sr:" .. string.lower(name)) end
+        local audit = Raider.Services.RaidAudit
+        review.editBase = audit and audit.CaptureEditBase(attendance, keys)
+        review.attendance, review.raidId = attendance, attendance.syncRaidId
+        review.names, review.selected = names, {}
+        review.message:SetText("")
+        UI.SetButtonEnabled(review.save, false)
+        OpenReserveList(review, names, attendance, rules, "invalidNames", Checked)
+    end
+    local function GetSession()
+        local attendance = getAttendance()
+        if not attendance or attendance ~= review.attendance and (not review.raidId or attendance.syncRaidId ~= review.raidId) then
+            review.message:SetText("The raid session changed. Reopen Fix SR.")
+            return
+        end
+        return attendance
+    end
+    review.save:SetScript("OnClick", function()
+        if not review:IsShown() or not next(review.selected) then return end
+        local attendance = GetSession()
+        if not attendance then return end
+        local names = {}
+        for _, name in ipairs(review.names) do
+            if review.selected[name] then table.insert(names, name) end
+        end
+        local reserves = Raider.Services.RaidRes
+        if review.editBase then
+            local keys = {"raid:lifecycle", "raid:loot-rules"}
+            for _, name in ipairs(names) do table.insert(keys, "sr:" .. string.lower(name)) end
+            local baseline = {raidId=review.raidId, keys=keys, heads={}}
+            for _, key in ipairs(keys) do baseline.heads[key] = review.editBase.heads[key] end
+            local audit = Raider.Services.RaidAudit
+            if not audit.CheckEditBase(baseline) then
+                review.message:SetText("SR data changed. Reopen Fix SR to review it.")
+                return
+            end
+            local journal, db = Raider.Services.RaidJournal, Raider.Database.Ensure()
+            for _, name in ipairs(names) do
+                local record = journal.GetRecord(db, review.raidId, "sr:" .. string.lower(name))
+                local member = reserves.FindParticipant(attendance, name)
+                if record then
+                    local value = record.value
+                    local projected = member and audit.SRValue(member, attendance)
+                    if projected and value then
+                        -- Older records omit fields that the roster projection fills in.
+                        if not value.sourceName and projected.sourceName == value.name then projected.sourceName = nil end
+                        if value.exception == nil and not projected.exception then projected.exception = nil end
+                    end
+                    if record.deleted or record.conflicted or not projected or not journal.Equal(value, projected) then
+                        review.message:SetText("The selected SR changed. Review it again once synchronization finishes.")
+                        return
+                    end
+                end
+            end
+        end
+        local ok, reason = reserves.AllowInvalidMemberReservations(attendance, names, page.getSoftReserveRules and page.getSoftReserveRules())
+        if not ok then review.message:SetText(reason or "The SR exceptions could not be saved."); return end
+        review:Hide(); refresh()
+    end)
+    warning.fix:SetScript("OnClick", Open)
+    return review, GetSession
 end
 
 function SoftReserve.CreateSoftReserveWarnings(page, clearUnmatched, refresh, getAttendance, createWarning)
@@ -264,21 +382,32 @@ function SoftReserve.CreateSoftReserveWarnings(page, clearUnmatched, refresh, ge
     invalidWarning.fix:SetPoint("TOPRIGHT", invalidWarning, "TOPRIGHT", -8, -4); invalidWarning.fix:SetFrameLevel(invalidWarning:GetFrameLevel() + 2)
     invalidWarning.info:ClearAllPoints(); invalidWarning.info:SetPoint("TOPRIGHT", invalidWarning, "TOPRIGHT", -8, -21); invalidWarning.info:SetWidth(66); invalidWarning.info:SetHeight(14)
     invalidWarning.ping:SetPoint("TOPRIGHT", invalidWarning, "TOPRIGHT", -8, -38); invalidWarning.ping:SetFrameLevel(invalidWarning:GetFrameLevel() + 2)
+    local review, getReviewSession = CreateInvalidReserveReview(invalidWarning, page, getAttendance, refresh)
+    invalidWarning.fixDialog = review
     StaticPopupDialogs["BOOTY_RAIDER_CLEAR_INVALID_SR"] = {
         text = "Remove invalid Soft Reserves from raid members?", button1 = "Remove SR", button2 = "Cancel",
         OnAccept = function()
             local count,reason=Raider.Services.RaidRes.ClearInvalidMemberReservations(getAttendance(), page.getSoftReserveRules and page.getSoftReserveRules())
             if count==false or count==nil then SoftReserve.ReportSoftReserveFailure(reason);return end
-            if count>0 then refresh() end
+            if count>0 then review:Hide(); refresh() end
         end,
         timeout = 0, whileDead = 1, hideOnEscape = 1,
     }
     local confirmBOOTY_RAIDER_CLEAR_INVALID_SR = Raider.UI.ComponentsAPI.Window.CreateProjectConfirmation("BOOTY_RAIDER_CLEAR_INVALID_SRDialog", "Fix Soft Reserves", "Remove SR", "fix")
     if Raider.Artwork then Raider.Artwork.AttachWindow(confirmBOOTY_RAIDER_CLEAR_INVALID_SR) end
-    invalidWarning.fixDialog = confirmBOOTY_RAIDER_CLEAR_INVALID_SR
-    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(confirmBOOTY_RAIDER_CLEAR_INVALID_SR, invalidWarning) end
+    if Raider.UI.ComponentsAPI.WindowStack then Raider.UI.ComponentsAPI.WindowStack.SetOwner(confirmBOOTY_RAIDER_CLEAR_INVALID_SR, review) end
     confirmBOOTY_RAIDER_CLEAR_INVALID_SR:SetWidth(300)
-    invalidWarning.fix:SetScript("OnClick", function() local spec=StaticPopupDialogs.BOOTY_RAIDER_CLEAR_INVALID_SR; CenterOnScreen(confirmBOOTY_RAIDER_CLEAR_INVALID_SR); confirmBOOTY_RAIDER_CLEAR_INVALID_SR:Open(spec.text, spec.OnAccept) end)
+    review.remove:SetScript("OnClick", function()
+        local spec = StaticPopupDialogs.BOOTY_RAIDER_CLEAR_INVALID_SR
+        CenterOnScreen(confirmBOOTY_RAIDER_CLEAR_INVALID_SR)
+        confirmBOOTY_RAIDER_CLEAR_INVALID_SR:Open(spec.text, function()
+            if getReviewSession() then spec.OnAccept() end
+        end)
+    end)
+    review:SetScript("OnHide", function()
+        review.dismiss:Hide(); confirmBOOTY_RAIDER_CLEAR_INVALID_SR:Hide()
+        review.attendance = nil; review.raidId = nil; review.editBase = nil
+    end)
     invalidWarning.ping:SetScript("OnClick", function()
         local names = Raider.Services.Raid.GetSoftReserveIssues(getAttendance(), page.getSoftReserveRules and page.getSoftReserveRules()).invalidNames
         if table.getn(names) == 0 then return end

@@ -456,13 +456,35 @@ function RaidResService.SetMemberReservations(attendance, name, ids, exception)
     return true
 end
 
+local function SetException(attendance, member, allowed)
+    member.srException = allowed == true and true or nil
+    RecordChange(attendance, member, "exception")
+end
+
 function RaidResService.SetMemberException(attendance, name, allowed)
     local member = RaidResService.FindParticipant(attendance, name)
     if not member then return false, "This player is no longer in the session roster." end
     if allowed and table.getn(member.srItemIds or {}) == 0 then return false, "Assign a Soft Reserve before allowing an exception." end
     if (member.srException==true)==(allowed==true) and not RaidResService.FindPendingCustomReview(attendance,member.name,"exception") then return true end
-    member.srException = allowed == true and true or nil
-    RecordChange(attendance, member, "exception"); SyncMutation(attendance)
+    SetException(attendance, member, allowed)
+    SyncMutation(attendance)
+    return true
+end
+
+function RaidResService.AllowInvalidMemberReservations(attendance, names, rules)
+    local raid = Raider.Services.Raid
+    local contested = raid.GetHighlyContestedItems(attendance)
+    local members = {}
+    for _, name in ipairs(names) do
+        local member = RaidResService.FindParticipant(attendance, name)
+        if not member or table.getn(raid.GetInvalidSoftReserveItemIds(member, rules, contested)) == 0 then
+            return false, "Soft Reserve status changed for " .. name .. ". Reopen Fix SR."
+        end
+        table.insert(members, member)
+    end
+    if not members[1] then return false, "Select a player to allow their Soft Reserve." end
+    for _, member in ipairs(members) do SetException(attendance, member, true) end
+    SyncMutation(attendance)
     return true
 end
 
@@ -1233,6 +1255,7 @@ local function AuditedReserveMutation(name,kind)
 end
 AuditedReserveMutation("SetMemberReservations","sr.edit")
 AuditedReserveMutation("SetMemberException","sr.edit")
+AuditedReserveMutation("AllowInvalidMemberReservations","sr.edit")
 AuditedReserveMutation("ReapplyCustomChanges","sr.reapply")
 AuditedReserveMutation("Import","sr.import")
 AuditedReserveMutation("ApplyAssignments","sr.assign")

@@ -209,6 +209,7 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
     frame.exceptionLabel = UI.CreateLabel(frame, nil, "OVERLAY", "GameFontHighlightSmall")
     frame.exceptionLabel:SetPoint("LEFT", frame.exception, "RIGHT", 4, 0)
     frame.exceptionLabel:SetText("Allow to SR without loot rights")
+    UI.BindCheckboxLabel(frame.exception, function() end, frame.exceptionLabel:GetStringWidth() + 8)
     local function Save(confirmed)
         local audit=Raider.Services.RaidAudit
         if audit and audit.CheckEditBase then
@@ -219,7 +220,7 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         local member=Raider.Services.RaidRes.FindParticipant(frame.attendance, frame.memberName)
         if not member then frame:SetMessage("This player is no longer in the session. Reopen the editor.");return end
         local hasRights=Raider.Services.Raid.HasSoftReserveRights(member)
-        local allowed = not hasRights and frame.exception:GetChecked() and true or false
+        local allowed = (not hasRights or originalException) and frame.exception:GetChecked() and true or false
         if allowed and table.getn(selected)==0 then frame:SetMessage("Select an SR before enabling an exception."); return end
         if not hasRights and not allowed and table.getn(selected)>0 and not confirmed then
             if not frame.confirm then
@@ -252,10 +253,11 @@ function SoftReserve.CreateReserveEditor(page, getAttendance, refresh)
         for index,id in ipairs(member.srItemIds or {}) do originalIds[index]=id end
         if originalIds[1] then selected[1]=originalIds[1] end
         originalException=member.srException==true
-        local hasRights=Raider.Services.Raid.HasSoftReserveRights(member)
-        UI.SetButtonEnabled(self.exception,not hasRights)
-        self.exceptionLabel:SetAlpha(hasRights and 0.45 or 1)
-        self.exception:SetChecked(not hasRights and originalException)
+        local canEditException=not Raider.Services.Raid.HasSoftReserveRights(member) or originalException
+        UI.SetButtonEnabled(self.exception,canEditException)
+        UI.SetButtonEnabled(self.exception.labelHit,canEditException)
+        self.exceptionLabel:SetAlpha(canEditException and 1 or 0.45)
+        self.exception:SetChecked(originalException)
         local notice = failure and "Type an item name or Shift-click an item, then click Add Item."
         if table.getn(originalIds)>1 then notice="This editor saves one SR. Choose the item to keep or close this window to keep the imported reservations." end
         self:SetMessage(notice)

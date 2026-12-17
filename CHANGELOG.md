@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.2-dev.4 — 2026-12-18
+
+- Approve selected SR loot-rights exceptions in Fix SR and toggle them by clicking the checkbox or label.
+- Keep only the header artwork and frame visible in minimized Loot Master Mode.
+
 ## 2.2.2-dev.3 — 2026-12-18
 
 - Keep removed manual SR out of the unassigned import list.
