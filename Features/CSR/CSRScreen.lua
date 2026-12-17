@@ -61,8 +61,9 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
     controller.notice:SetJustifyH("LEFT")
     if controller.notice.SetWordWrap then controller.notice:SetWordWrap(true) end
     controller.notice:Hide()
-    controller.testButton = UI.CreateButton(page, nil, "CSR Test Lab", 96, 26)
+    controller.testButton = UI.CreateButton(page, nil, "CSR Test Lab", 112, 26)
     UI.StyleActionButton(controller.testButton)
+    UI.SetActionButtonIcon(controller.testButton,"analyze")
     controller.testButton:SetScript("OnClick", function() controller.testLab:Toggle() end)
     local log,logJob,logResult,logError
     local function RefreshLog()
@@ -82,13 +83,17 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
     end
     if options.getCSRRules and CSR.CreateRules then
         controller.rules=CSR.CreateRules(page,options)
-        controller.rulesButton=UI.CreateButton(page,nil,"CSR Rules",78,26)
+        controller.rulesButton=UI.CreateButton(page,nil,"CSR Rules",96,26)
         UI.StyleActionButton(controller.rulesButton)
+        UI.SetActionButtonIcon(controller.rulesButton,"rules")
+        controller.rulesButton:SetPoint("RIGHT",controller.testButton,"LEFT",-6,0)
         controller.rulesButton:SetScript("OnClick",function() controller.rules:Toggle() end)
     end
     if options.getCSRLogDatabase then
-        controller.logButton=UI.CreateButton(page,nil,"CSR Log",70,26)
+        controller.logButton=UI.CreateButton(page,nil,"CSR Log",84,26)
         UI.StyleActionButton(controller.logButton)
+        UI.SetActionButtonIcon(controller.logButton,"list")
+        controller.logButton:SetPoint("RIGHT",controller.rulesButton or controller.testButton,"LEFT",-6,0)
         controller.logButton:SetScript("OnClick",function()
             if not log then
                 log=Raider.Modules.RaidLog.Create(page,"CSR Log")
@@ -451,23 +456,10 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         local padding = 8
         self.filterTop = hideTitle and -(host.bootyContentTopInset or 0) or 34
         local buttonTop = self.filterTop + padding
-        local bottom = UI.LayoutFlow(page, self.flow, padding, buttonTop, available, padding)
-        local last = self.flow[table.getn(self.flow)]
-        if last then
-            local _, _, _, lastLeft, lastY = last:GetPoint()
-            local used = lastLeft - padding + last:GetWidth()
-            local toolsWidth=self.testButton:GetWidth()+(self.rulesButton and self.rulesButton:GetWidth()+6 or 0)
-                +(self.logButton and self.logButton:GetWidth()+6 or 0)
-            if used + padding + toolsWidth <= available then
-                buttonTop = -lastY + (bottom + lastY - self.testButton:GetHeight()) / 2
-            else
-                buttonTop = bottom + padding
-            end
-        end
         self.testButton:ClearAllPoints(); self.testButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -padding, -buttonTop)
-        if self.rulesButton then self.rulesButton:SetPoint("RIGHT",self.testButton,"LEFT",-6,0) end
-        if self.logButton then self.logButton:SetPoint("RIGHT",self.rulesButton or self.testButton,"LEFT",-6,0) end
-        self.filterBottom = math.max(bottom, buttonTop + self.testButton:GetHeight()) + padding
+        local bottom = buttonTop + self.testButton:GetHeight()
+        if self.flow[1] then bottom = UI.LayoutFlow(page, self.flow, padding, bottom + padding, available, padding) end
+        self.filterBottom = bottom + padding
         LayoutDivider(self.filterDivider, self.filterBottom)
         local top = self.filterBottom + 12
         if self.notice:IsShown() then

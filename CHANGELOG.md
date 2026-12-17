@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0-dev.3 — 2026-12-17
+
+- Place CSR actions with icons in a right-aligned row above the filters.
+
 ## 2.2.0-dev.2 — 2026-12-17
 
 - Default CSR to 90 days and 10 Silverback points. Other ranks start at 0.
