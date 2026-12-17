@@ -534,7 +534,8 @@ function Audit.Save(attendance,entry,snapshot,endSession,copySource)
     local disabledCopy=copySource and not attendance.syncRaidId and db.raidSyncDisabled and db.raidSyncDisabled[copySource.syncRaidId]
     if disabledCopy then db.raidSyncDisabled[Audit.EnsureIdentity(attendance)]=true end
     local ok,operation=Audit.Commit(attendance,"raid.save",changes,{subject=attendance.snapshotId or "",
-        endSession=endSession and true or nil,saveAs=copySource and true or nil})
+        endSession=endSession and true or nil,saveAs=copySource and true or nil,csrEnabled=entry and entry.csrEnabled or nil,
+        csrSavedAndEnded=entry and attendance.syncEnded and true or nil})
     if disabledCopy then
         if ok then db.raidSyncPolicyRevision=(db.raidSyncPolicyRevision or 0)+1
         else db.raidSyncDisabled[attendance.syncRaidId]=nil end
@@ -572,8 +573,12 @@ function Audit.End(attendance)
     local db=Store()
     local id=Audit.EnsureIdentity(attendance)
     local replica=Raider.Runtime and Raider.Runtime.replica
+    local flags=Raider.Services.RaidJournal.GetRecord(db,id,"saved:flags")
+    local snapshot=Raider.Services.RaidJournal.GetRecord(db,id,"saved:snapshot")
+    local csrEnabled=flags and not flags.deleted and flags.value and flags.value.csrEnabled==true
+        and snapshot and not snapshot.deleted and snapshot.value==true
     return Raider.Services.RaidOperations.CommitPreparedLocal(db,replica,id,"raid.end",
-        {{key="raid:lifecycle",value="ended"},Recorder("ended")},{subject=attendance.snapshotId or ""},true,true)
+        {{key="raid:lifecycle",value="ended"},Recorder("ended")},{subject=attendance.snapshotId or "",csrEnabled=csrEnabled or nil},true,true)
 end
 function Audit.GetLog(record,offset,limit)
     local id=type(record)=="table" and record.syncRaidId or record

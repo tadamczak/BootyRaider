@@ -397,9 +397,36 @@ function Database.SetSetting(key,value)
 end
 function Database.GetCSRPolicy()
     local store=Database.Ensure()
-    local policy,failure=Raider.Services.CSR.CopyPolicy(store.csrPolicy)
-    if not policy then error(failure) end
-    return policy
+    local settings,failure=Raider.Services.CSR.ReadSettings(store)
+    if not settings then error(failure) end
+    return settings.policy
+end
+
+function Database.GetCSRRules()
+    local store=Database.Ensure()
+    local settings,reason=Raider.Services.CSR.ReadSettings(store)
+    if not settings then return nil,reason end
+    local _,owner=Raider.Services.CSR.GetPublishedRules(store)
+    return settings,owner
+end
+
+function Database.SaveCSRRules(policy,apply,expected,expectedOwner)
+    local allowed,reason=Database.CanManageHistory()
+    if not allowed then return false,reason end
+    local current,owner=Database.GetCSRRules()
+    if not current then return false,owner end
+    if current.revision~=expected or owner~=expectedOwner then return false,"CSR rules changed. Reopen this window to review them." end
+    local service=Raider.Services.CSR
+    local copied,failure=service.CopyPolicy(policy)
+    if not copied then return false,failure end
+    if type(apply)~="boolean" then return false,"Choose whether these rules apply to existing CSR." end
+    local journal=Raider.Services.RaidJournal
+    if journal.Equal(current.policy,copied) and current.applyToExisting==apply then return true end
+    local actor=UnitName("player")
+    local value={policy=copied,applyToExisting=apply,revision=current.revision+1}
+    if not service.ValidateRules(value) or not actor then return false,"Unable to save CSR rules." end
+    return Raider.Services.RaidOperations.CommitRaidChanges(Database.Ensure(),Raider.Runtime.replica,service.RULES_RAID_ID,
+        "csr.rules",{{key="csr:rules:"..string.lower(actor),value=value}},{before=current},true)
 end
 -- Optional enrichment is a read-only shared client cache, never a dependency
 -- on BootyGuild persistence and never a prerequisite to starting a raid.
@@ -648,7 +675,8 @@ function Database.DeleteRaidStatistic(raidId, expectedSyncRaidId)
     if not entry or expectedSyncRaidId and entry.syncRaidId~=expectedSyncRaidId then
         return false,"This saved raid changed. Select it again before removing it."
     end
-    local ok, failure = CommitAudit(entry, "raid.statistic.delete", {{key="saved:statistic",deleted=true}}, {subject=canonical})
+    local ok, failure = CommitAudit(entry, "raid.statistic.delete", {{key="saved:statistic",deleted=true}},
+        {subject=canonical,csrEnabled=entry.csrEnabled==true})
     if not ok and failure=="reconciliation-pending" then return false, failure, entry.syncRaidId end
     if not ok then return false, failure end
     return RemoveRaidStatistic(canonical)
@@ -691,7 +719,7 @@ function Database.SetCSRSourceArchived(raidId, playerName, itemId, archived, sel
     end
     local ok, failure = CommitAudit(entry, archived and "csr.archive" or "csr.activate",
         {{key="csr:"..wanted..":"..tostring(itemId),value={player=source.playerName or playerName,item=itemId,archived=archived}}},
-        {subject=source.playerName or playerName,item=itemId})
+        {subject=source.playerName or playerName,item=itemId,raidName=canonical})
     if not ok then return false, failure end
     local records = entry.csrArchived
     if archived then
@@ -826,7 +854,8 @@ function Database.UpdateRaidMetadata(raidId, metadata, auditChanges, auditKind)
         local record = replacements[2] or replacements[1]
         local changes = auditChanges or {}
         table.insert(changes, {key="raid:metadata",value=audit.Metadata(record)})
-        local ok, failure = CommitAudit(sourceRecord, auditKind or "raid.metadata", changes, {subject=id})
+        local ok, failure = CommitAudit(sourceRecord, auditKind or "raid.metadata", changes,
+            {subject=id,csrEnabled=statistic and statistic.csrEnabled==true})
         if not ok then return false, failure end
         -- All saved representations and a loaded session retain one stable identity.
         for index = 1, 2 do if replacements[index] then replacements[index].syncRaidId = sourceRecord.syncRaidId end end
@@ -887,7 +916,7 @@ function Database.UpdateRaidStatistic(raidId,members,attendanceEnabled,csrEnable
         if not updated then return false, reason end
         entry=history.raids[canonical]
     else
-        local ok, failure = CommitAudit(entry, "raid.edit", changes, {subject=canonical})
+        local ok, failure = CommitAudit(entry, "raid.edit", changes, {subject=canonical,csrEnabled=entry.csrEnabled==true})
         if not ok then return false, failure end
     end
     entry.members=members;entry.attendanceEnabled=attendanceEnabled and true or false;entry.csrEnabled=csrEnabled and true or false

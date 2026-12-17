@@ -103,8 +103,9 @@ local function CreateCSR(parent,host)
                 Runtime.OpenView("raidStatistics")
                 local statistics=Runtime.GetView("raidStatistics")
                 if statistics and statistics.SelectRaid then statistics:SelectRaid(id) end
-            end,{canManageHistory=Raider.Services.RankPolicy.CanManageHistory,setSourceArchived=Raider.Database.SetCSRSourceArchived,
-                createArtwork=Raid.CreateArtwork})
+            end,{canManageHistory=Raider.Database.CanManageHistory,setSourceArchived=Raider.Database.SetCSRSourceArchived,
+                getCSRRules=Raider.Database.GetCSRRules,saveCSRRules=Raider.Database.SaveCSRRules,
+                getCSRLogDatabase=Raider.Database.Ensure,createArtwork=Raid.CreateArtwork})
         controller.frame=controller.page;return controller
     end)
     Runtime.views.csr=view

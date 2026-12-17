@@ -67,6 +67,49 @@ local POLICY_RANKS = {"silverback", "chimp", "baboon", "alt", "guest", "macaque"
 local LEGACY_POLICY = {version=1, decayDays=WINDOW_SECONDS / DAY, pointsByRank={}}
 for _, rank in ipairs(POLICY_RANKS) do LEGACY_POLICY.pointsByRank[rank] = POINTS_PER_UNSUCCESSFUL_SR end
 CSR.POLICY_RANKS = POLICY_RANKS
+CSR.RULES_RAID_ID = "csr:global-rules"
+
+-- These operations also form the CSR audit trail when Raid Log is paused.
+function CSR.IsEndedSave(operation)
+    if operation.detail and (operation.detail.endSession==true or operation.detail.csrSavedAndEnded==true) then return true end
+    for _,change in ipairs(operation.changes or {}) do
+        if type(change)=="table" and change.key=="raid:lifecycle" and change.value=="ended" then return true end
+    end
+    return false
+end
+
+function CSR.IsTrackedOperation(operation)
+    if type(operation)~="table" or operation.compacted or type(operation.changes)~="table"
+        or operation.detail~=nil and type(operation.detail)~="table" then return false end
+    local kind=operation.kind
+    if kind=="csr.rules" or kind=="csr.archive" or kind=="csr.activate" then
+        local change=operation.changes[1]
+        if operation.changes[2] or type(change)~="table" or type(change.key)~="string" or type(change.value)~="table" then return false end
+        if kind=="csr.rules" then
+            return operation.raidId==CSR.RULES_RAID_ID and string.find(change.key,"^csr:rules:")~=nil
+                and CSR.ValidateRules(change.value)
+        end
+        return (string.find(change.key,"^csr:") or string.find(change.key,"^archive:csr:"))~=nil
+            and type(change.value.player)=="string" and change.value.archived==(kind=="csr.archive")
+    end
+    local enabled=operation.detail and operation.detail.csrEnabled==true
+    if kind=="raid.end" then return enabled end
+    if kind~="raid.save" and kind~="raid.edit" and kind~="raid.flags" and kind~="raid.statistic.delete" and kind~="raid.metadata" then return false end
+    if kind=="raid.save" and not CSR.IsEndedSave(operation) then return false end
+    for _,change in ipairs(operation.changes) do
+        if type(change)~="table" or type(change.key)~="string" then return false end
+        local key=string.gsub(change.key,"^archive:","")
+        if key=="saved:flags" then
+            local before=type(change.before)=="table" and change.before.csrEnabled==true
+            local after=type(change.value)=="table" and change.value.csrEnabled==true
+            if before~=after then return true end
+        elseif enabled and (key=="saved:statistic" or key=="raid:lifecycle" or key=="raid:metadata"
+            or key=="raid:csr-policy" or string.find(key,"^saved:member:")) then
+            return true
+        end
+    end
+    return false
+end
 
 function CSR.ValidatePolicy(value)
     if type(value) ~= "table" or getmetatable(value) ~= nil or value.version ~= 1 then return false, "Expected CSR policy version 1." end
@@ -99,11 +142,34 @@ function CSR.CopyPolicy(value)
 end
 
 function CSR.ReadSettings(db)
-    local policy, failure = CSR.CopyPolicy(db and db.csrPolicy)
+    local recorded=CSR.GetPublishedRules(db)
+    local policy, failure = CSR.CopyPolicy(recorded and recorded.policy or db and db.csrPolicy)
     if not policy then return nil, failure end
-    local apply = db and db.csrApplyCurrentRulesToExisting
+    local apply
+    if recorded then apply=recorded.applyToExisting else apply=db and db.csrApplyCurrentRulesToExisting end
     if apply ~= nil and type(apply) ~= "boolean" then return nil, "Expected a boolean history override." end
-    return {policy=policy, applyToExisting=apply == true}
+    return {policy=policy, applyToExisting=apply == true, revision=recorded and recorded.revision or 0}
+end
+
+function CSR.ValidateRules(value)
+    if type(value)~="table" or type(value.applyToExisting)~="boolean" or type(value.revision)~="number"
+        or value.revision<1 or value.revision>9007199254740991 or value.revision~=math.floor(value.revision) then return false end
+    for key in pairs(value) do if key~="policy" and key~="applyToExisting" and key~="revision" then return false end end
+    return CSR.ValidatePolicy(value.policy)
+end
+
+function CSR.GetPublishedRules(db)
+    local journal=db and db.raidJournal
+    local stream=journal and journal.raids and journal.raids[CSR.RULES_RAID_ID]
+    local selected,owner
+    for key,record in pairs(stream and stream.records or {}) do
+        local value=not record.deleted and record.value
+        if value and string.find(key,"^csr:rules:") and CSR.ValidateRules(value)
+            and (not selected or value.revision>selected.revision or value.revision==selected.revision and key>owner) then
+            selected,owner=value,key
+        end
+    end
+    return selected,owner
 end
 
 function CSR.EffectivePolicy(raid, settings)

@@ -10,7 +10,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 
 - Raid sessions, attendance and loot history, including players who leave early.
 - Open **Active Raids** or **Saved Raids** next to **New Raid** to choose which sessions to see.
-- **Active Raids** shows the ten latest active sessions in one list. At ten active sessions, end or remove one before using **New Raid**.
+- **Active Raids** shows the ten latest active sessions in one list. Hover over the disabled **New Raid** button to see what is blocking it.
 - Find **Sync status** at the bottom left of the raid lists. Open synchronization details with **Sync** on the toolbar.
 - Use **Enable data synchronization** in **Settings → General** to share raids and CSR with authorized officers.
 - Choose **Main background** for **Raid**, **Raid Stats** and **CSR** in **Settings → General**. In BootySuite, open **Settings → BootyRaider → General**. The gallery includes plain graphite **Default**, **Sons of Mukla 1–3**, **Battlefield**, **Dragon**, **Ragnaros**, **Black** and **Dark rough**. Active Blackwing Lair and Molten Core sessions keep their own artwork when rejoining or after a reload.
@@ -34,8 +34,9 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Raid Stats and CSR points from saved, ended raids. Select one raid and confirm **Remove** to remove its statistics and CSR from history. If the addon is still preparing local raid history, keep the confirmation open while the removal waits.
 - Resize **Raid Log** to change the number of visible actions. Select an action to compare its **Before** and **After** values. Hover linked item names to see their tooltips.
 - CSR can be read outside WoW from existing saved data using the shared Lua calculation.
-- Configure rank points and archive days in **Settings → BootyRaider → Addon UI → CSR → Rules**.
-- New raids retain their rules; **Apply current rules to existing CSR** temporarily recalculates history.
+- Open **CSR Rules** beside **CSR Test Lab** to configure rank points and archive days. Guild officers can save the rules for the guild. **Cancel** discards your edits.
+- New raids capture the current rules. Select **Apply current rules to existing CSR** to recalculate history with the current settings.
+- Open **CSR Log** for newly added raids, manual changes and rule updates. Click a row to see the details. CSR changes sync between officers independently of the open raid while data synchronization is enabled.
 - CSR includes archived and awarded history by default; awarded entries have no expiry countdown.
 - Officer synchronization, session recovery and Raid Log. Open **Sync** for transfer progress, measured speed and the Sync log. Resize Sync to show more rows. Hover over the gold officer count beside the tabs to see **Connection status** with each officer's live average round-trip time.
 - Choose **Stop Sync** to stop sending and receiving on this character and notify connected officers. Use **Start Sync** to resume. **Retry Sync** sits beside this switch and is disabled until a retry is available.

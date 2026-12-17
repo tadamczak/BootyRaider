@@ -1438,7 +1438,7 @@ function RaidManagement.AttachActionHandlers(options)
         options.refresh()
     end)
     controls.scan:SetScript("OnClick", function()
-        local allowed,reason=Session.CheckActiveRaidLimit(Raider.Runtime and Raider.Runtime.replica)
+        local allowed,reason=Raider.Runtime.CanStartNewRaid()
         if not allowed then options.reportError(reason); return end
         newRaidDialog:Open()
     end)

@@ -212,6 +212,7 @@ function Replica.Create(options)
         return label
     end
     function api.GetSyncRaidLabel(id)
+        if Raider.Services.CSR and id==Raider.Services.CSR.RULES_RAID_ID then return "CSR Rules" end
         return FindSyncRaidName(id,true)
     end
     local transferScopes={snapshot={"snapshot","raid snapshot"},history={"history","raid history"},updates={"updates","raid updates"}}
@@ -434,6 +435,12 @@ function Replica.Create(options)
     end
     local function Queue(id,names,lootKeys)
         id=Canonical(id)
+        if Raider.Services.CSR and id==Raider.Services.CSR.RULES_RAID_ID then
+            state.revision=state.revision+1
+            if CatchingUp(id) then state.deferred[id]=true
+            elseif options.onChanged then options.onChanged(id,nil,"csr") end
+            return
+        end
         state.projectionEpoch=state.projectionEpoch or {};state.projectionEpoch[id]=(state.projectionEpoch[id] or 0)+1
         if lootKeys and lootCaches[id] then
             lootChanges[id]=lootChanges[id] or {}
@@ -503,6 +510,31 @@ function Replica.Create(options)
         if options.wake then options.wake() end
         return true
     end
+    local function PublishCSRArchiveWhileHeld(operation)
+        if operation.kind~="csr.archive" and operation.kind~="csr.activate" then return end
+        if not Raider.Services.CSR or not Raider.Services.CSR.IsTrackedOperation(operation) then return end
+        local change=operation.changes[1]
+        local value,record=Record(operation.raidId,change.key)
+        if not value or record.revision~=operation.id then return end
+        for _,entry in pairs(db.raidStatistics and db.raidStatistics.raids or {}) do
+            if entry.syncRaidId==operation.raidId then
+                local name=Lower(value.player)
+                local archive=entry.csrArchived
+                if value.archived then
+                    archive=archive or {};entry.csrArchived=archive
+                    archive[name]=archive[name] or {};archive[name][value.item]=true
+                elseif archive and archive[name] then
+                    archive[name][value.item]=nil
+                    if not next(archive[name]) then archive[name]=nil end
+                    if not next(archive) then entry.csrArchived=nil end
+                end
+                local affected={[name]=true}
+                if Raider.Services.RaidCSR then Raider.Services.RaidCSR.Invalidate(operation.raidId,affected) end
+                if options.onChanged then options.onChanged(operation.raidId,affected,"csr") end
+                return
+            end
+        end
+    end
     function api.OnOperation(operation,status,localChange,source)
         if not operation or status=="duplicate" then return end
         if status=="history-hydrated" then state.revision=state.revision+1;return end
@@ -521,6 +553,7 @@ function Replica.Create(options)
             state.receivedCounts[operation.raidId]=(state.receivedCounts[operation.raidId] or 0)+1
             state.receivedLast[operation.raidId]=operation.id
             if source then state.receivedSources[operation.raidId]=state.receivedSources[operation.raidId] or {};state.receivedSources[operation.raidId][source]=true end
+            PublishCSRArchiveWhileHeld(operation)
         end
         state.changedRaids[operation.raidId]=true
         if not catchingUp then state.raidInfo[operation.raidId]=nil end
@@ -558,7 +591,7 @@ function Replica.Create(options)
             elseif string.find(change.key,"^loot:") then
                 if change.value then names[Lower(change.value.recipient)]=true end
                 if change.before then names[Lower(change.before.recipient)]=true end
-            elseif string.find(change.key,"^csr:") and change.value then names[Lower(change.value.player)]=true
+            elseif string.find(change.key,"^csr:") and change.value and change.value.player then names[Lower(change.value.player)]=true
             elseif not string.find(change.key,"^recorder:") then all=true end
         end
         local cache=lootCaches[operation.raidId]

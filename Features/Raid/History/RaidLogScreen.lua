@@ -46,7 +46,7 @@ function Log.FormatAction(entry,status)
         return "SR conflict for "..tostring(detail.raidName or entry.raidId or "raid")..": "..tostring(detail.player or "Unknown").." SR resolved to "..item
     end
     if entry.kind=="conflict.resolve" and detail.raidName then return "Resolved "..tostring(detail.count or 1).." conflicts for "..detail.raidName end
-    local text=entry.kind=="raid.save" and detail.endSession and "Saved and ended raid" or captions[entry.kind] or "Changed raid data"
+    local text=entry.caption or entry.kind=="raid.save" and detail.endSession and "Saved and ended raid" or captions[entry.kind] or "Changed raid data"
     if entry.kind=="sr.import" or entry.kind=="sr.reapply" then
         local count=tonumber(detail.count)
         if count then return WithStatus(text..": "..count..(count==1 and " player changed" or " players changed"),entry,status) end
@@ -259,10 +259,12 @@ local function CreateOK(frame)
     return button
 end
 
-function Log.Create(parent)
+function Log.Create(parent,title)
     serial=serial+1
     local id=serial
-    local frame=Dialog(parent,"Raid Log",820,340)
+    title=title or "Raid Log"
+    local raidRecording=title=="Raid Log"
+    local frame=Dialog(parent,title,820,340)
     local controller={frame=frame,rows={},offset=0}
     local recordingButton=UI.CreateButton(frame,nil,"Start Recording",146,22)
     controller.recordingButton=recordingButton
@@ -288,7 +290,7 @@ function Log.Create(parent)
         local label=Label(frame,headings[index],positions[index],-64,widths[index])
         label:SetTextColor(unpack(UI.Theme.colors.goldText));controller.headings[index]=label
     end
-    controller.empty=Label(frame,"No officer changes recorded for this raid.",inset,-logTop,800)
+    controller.empty=Label(frame,raidRecording and "No officer changes recorded for this raid." or "No CSR changes recorded.",inset,-logTop,800)
     controller.empty:SetHeight(rowHeight);controller.empty:SetJustifyV("MIDDLE")
     CreatePager(frame,controller)
 
@@ -448,7 +450,7 @@ function Log.Create(parent)
     function controller:ShowDetails(entry)
         if not self:IsVisible() or not entry then return end
         if not detail then
-            detail=Dialog(frame,"Raid Log details",560,290);self.details=detail;detail.fieldRows={}
+            detail=Dialog(frame,title.." details",560,290);self.details=detail;detail.fieldRows={}
             detail.summary={}
             for index,caption in ipairs({"Who:","Action:","Time:","Status:"}) do
                 local label=Label(detail,caption,inset,0,50);label:SetTextColor(unpack(UI.Theme.colors.goldText))
@@ -480,6 +482,7 @@ function Log.Create(parent)
                 end end
             end)
         end
+        if entry.loadChanges then entry.changes=entry.loadChanges() end
         detail.entry=entry;detail.index=1;detail:Show();ShowChange()
         if UI.WindowStack then UI.WindowStack.Raise(detail,frame) end
     end
@@ -496,7 +499,7 @@ function Log.Create(parent)
             if row.cells[cell].SetWordWrap then row.cells[cell]:SetWordWrap(false) end
         end
         row:SetScript("OnClick",function() controller:ShowDetails(this.entry) end)
-        UI.AttachTooltip(row,"Raid Log",function()
+        UI.AttachTooltip(row,title,function()
             if not row.entry then return "" end
             return Timestamp(row.entry.timestamp).." - "..tostring(row.entry.author or "Unknown").."\n"..Log.FormatAction(row.entry)
         end)
@@ -510,8 +513,9 @@ function Log.Create(parent)
         local pageSize=self.pageSize or 1
         if not self:IsVisible() or not self.raidId then return end
         local journal=Raider.Services.RaidJournal
-        local state=journal and journal.GetStateStatus and journal.GetStateStatus(BootyRaiderDB,self.raidId)
-        self.recording=RecordingStatus(self.raidId)
+        local state=raidRecording and journal and journal.GetStateStatus and journal.GetStateStatus(BootyRaiderDB,self.raidId)
+        self.recording=nil
+        if raidRecording then self.recording=RecordingStatus(self.raidId) end
         local showOnlyStart=self.recording==false
         if self.recording==nil then
             recordingButton:Hide()
@@ -536,7 +540,7 @@ function Log.Create(parent)
             return
         end
         self.offset=math.floor(self.offset/pageSize)*pageSize
-        local entries,total=self.provider(self.raidId,self.offset,pageSize)
+        local entries,total,notice=self.provider(self.raidId,self.offset,pageSize)
         if type(entries)~="table" or type(total)~="number" then error("Raid Log provider must return entries and total") end
         local offset=math.max(0,math.floor(math.max(0,total-1)/pageSize)*pageSize)
         if self.offset>offset then
@@ -566,12 +570,12 @@ function Log.Create(parent)
         elseif state and state.ready and not state.historyComplete then
             hint="Raid data is ready. Earlier actions are still downloading."
         end
-        self.hint:SetText(hint)
+        self.hint:SetText(notice or hint)
         for index=visible+1,table.getn(self.rows) do
             local row=self.rows[index]
             row.entry=nil;row:Hide()
         end
-        if total==0 then self.empty:Show();y=y+rowHeight else self.empty:Hide() end
+        if total==0 and not notice then self.empty:Show();y=y+rowHeight else self.empty:Hide() end
         self.count:ClearAllPoints();self.count:SetPoint("TOP",frame,"TOP",0,-y-pagerGap)
         SetPage(self,total==0 and 0 or (math.floor(self.offset/pageSize)+1),math.ceil(total/pageSize),true)
         if detail and detail:IsVisible() and detail.entry then ShowChange() end

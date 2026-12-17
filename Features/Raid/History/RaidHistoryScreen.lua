@@ -23,14 +23,14 @@ function Session.RefreshSyncStatus(page)
     local gold=UI.Theme.colors.goldText
     local prefix=string.format("|cff%02x%02x%02xSync status:|r |cffffffff",math.floor(gold[1]*255),math.floor(gold[2]*255),math.floor(gold[3]*255))
     controls.syncStatus:SetText(prefix..(status and status.syncStatus or "Up to date").."|r")
-    local canJoin=Raider.Modules.RaidSyncRuntime.CanJoinRaid()
-    local belowLimit, reason=Session.CheckActiveRaidLimit(replica)
+    local allowed,reason=Raider.Runtime.CanStartNewRaid()
+    if allowed and not controls.canStartRaid then allowed,reason=false,"Join a raid group before starting a new raid." end
     controls.scan.activeRaidLimitReason=reason
     if controls.scan.limitTooltip then
-        if belowLimit then controls.scan.limitTooltip:Hide()
+        if allowed then controls.scan.limitTooltip:Hide()
         else controls.scan.limitTooltip:Show() end
     end
-    UI.SetButtonEnabled(controls.scan,controls.canStartRaid and canJoin and belowLimit)
+    UI.SetButtonEnabled(controls.scan,allowed)
 end
 
 function Session.ToggleRaidSync(id)

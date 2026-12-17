@@ -165,7 +165,7 @@ function A.Begin(db,id,now)
                     local op=purge and Operation(key) or state.operations[key] or state.bootstrapAnchors and state.bootstrapAnchors[key]
                     if purge then
                         if tombstoneIds[key] then operations[key]=op;table.insert(tombstoneOrder,key) end
-                    elseif op and not op.audit and not op.resolution and not protected.protected[key] then
+                    elseif op and not J.RetainsOperationBody(op) and not protected.protected[key] then
                         local marker=op.compacted and op or J.CheckpointMarker(op)
                         -- Publish one equivalent causal marker before releasing its
                         -- body. A cancelled job leaves every already retired entry

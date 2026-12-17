@@ -363,12 +363,34 @@ function Sync.New(options)
     local function Summary(offset,limit,priority)
         return self.journal.GetSyncSummary(self.db,offset,limit,priority,Allowed,self.db.raidSyncPolicyRevision or 0)
     end
-    function self:AdvertisedInventory(entries)
-        if self.journal.GetAdvertisedInventory then return self.journal.GetAdvertisedInventory(self.db,entries) end
-        return entries
+    function self:CSRRulesId()
+        return Raider.Services.CSR and Raider.Services.CSR.RULES_RAID_ID
+    end
+    function self:IsCSROperation(operation)
+        local csr=Raider.Services.CSR
+        return csr and csr.IsTrackedOperation and csr.IsTrackedOperation(operation)
+    end
+    function self:AdvertisedInventory(entries,peer)
+        if self.journal.GetAdvertisedInventory then entries=self.journal.GetAdvertisedInventory(self.db,entries) end
+        local rulesId=self:CSRRulesId()
+        if not rulesId then return entries end
+        local containsRules
+        for _,entry in ipairs(entries) do if entry.raidId==rulesId then containsRules=true;break end end
+        if not containsRules then return entries end
+        local rules,other={},{}
+        for _,entry in ipairs(entries) do
+            if entry.raidId==rulesId then
+                if peer.csrRules then
+                    table.insert(rules,{raidId=entry.raidId,origin=entry.origin,first=entry.first,last=entry.last,
+                        high=entry.high,state=false,historyComplete=false})
+                end
+            else table.insert(other,entry) end
+        end
+        for _,entry in ipairs(other) do table.insert(rules,entry) end
+        return rules
     end
     local function Priority(raidId)
-        if raidId and raidId==ActiveRaid() then return 1 end
+        if raidId and (raidId==self:CSRRulesId() or raidId==ActiveRaid()) then return 1 end
         local shared
         for _,peer in pairs(self.peers) do
             if raidId and peer.activeRaidId==raidId and peer.connected and not peer.unavailable and not peer.blocked then
@@ -382,6 +404,7 @@ function Sync.New(options)
         return priority==1 and 1 or priority==2 and 2 or 3
     end
     local function Dirty(peer,id)
+        if id==self:CSRRulesId() and not peer.csrRules then return end
         peer.dirtyRaids=peer.dirtyRaids or {}
         if peer.dirtyRaids[id]==nil then peer.dirtyRaids[id]=0 end
         if peer.deltaSnapshots and peer.deltaSnapshots[id] then peer.redirty=peer.redirty or {};peer.redirty[id]=true end
@@ -570,11 +593,11 @@ function Sync.New(options)
         if not Queue(peer.name,{type="deferred",request=payload.request,raidId=payload.raidId},1) then return self:ReplyBusy(peer,payload.request) end
         return true,"source-deferred"
     end
-    local function QueueShared(payload,priority,recipients)
+    local function QueueShared(payload,priority,recipients,allowSingle)
         if Count(self.outbox)>=Sync.limits.outbox then return false,"outbox-backpressure" end
         local audience,count={},0
         for name,peer in pairs(self.peers) do if peer.connected and not peer.unavailable and not peer.blocked and (not recipients or recipients[name]==peer.session) then audience[name]=peer.session;count=count+1 end end
-        if count<2 then return false,"single-recipient" end
+        if count<(allowSingle and 1 or 2) then return false,"single-recipient" end
         payload.scope=self.scope;payload.recipientSession="*";payload.audience=audience;payload.broadcast=true
         self.sequence=self.sequence+1;payload.request=self.sequence
         table.insert(self.outbox,{target="*",payload=payload,priority=priority or 1})
@@ -736,6 +759,7 @@ function Sync.New(options)
     end
     local function Request(peer,payload,priority)
         self.sequence=self.sequence+1;payload.request=self.sequence
+        if payload.type=="summary-request" and self:CSRRulesId() then payload.csrRules=true end
         local queued,failure
         if payload.type=="state-request" or payload.type=="range-request" and not payload.history then
             queued,failure=self:QueueWithReceiveProgress(peer,payload,priority)
@@ -1207,6 +1231,7 @@ function Sync.New(options)
         if peer.snapshotProgress and peer.snapshotProgress.raidId==id then peer.snapshotProgress=nil end
         if peer.completionPending then peer.completionPending[id]=nil end
         if peer.dirtyRaids then peer.dirtyRaids[id]=nil end
+        if peer.csrTips then peer.csrTips[id]=nil end
         if peer.urgentRanges then for key,range in pairs(peer.urgentRanges) do if range.raidId==id then peer.urgentRanges[key]=nil end end end
         if peer.deltaCursors then peer.deltaCursors[id]=nil end
         if peer.deltaSnapshots then peer.deltaSnapshots[id]=nil end
@@ -1420,9 +1445,10 @@ function Sync.New(options)
         elseif kind=="summary-request" then
             if not Integer(payload.offset,9007199254740991) then return Reject("invalid-summary-offset",peer.name) end
             if payload.offset==0 or not peer.snapshot then
+                peer.csrRules=payload.csrRules==true
                 local entries,failure=self.journal.GetSyncInventory(self.db,ActiveRaid(),Allowed,self.db.raidSyncPolicyRevision or 0)
                 if not entries then return Reject(failure,peer.name) end
-                peer.snapshot={entries=self:AdvertisedInventory(entries),generation=self.generation}
+                peer.snapshot={entries=self:AdvertisedInventory(entries,peer),generation=self.generation}
             end
             local snapshot=peer.snapshot
             local summary={schema=self.journal.schema,entries={},total=Count(snapshot.entries)}
@@ -1433,7 +1459,8 @@ function Sync.New(options)
             local previous=snapshot.entries[payload.offset]
             self:AttachSummaryLabels(summary,previous and previous.raidId)
             local queued=Queue(peer.name,{type="summary",request=payload.request,summary=summary,activeRaidId=ActiveRaid(),
-                generation=snapshot.generation,transferPlan=self.transferPlanning,historyProgressVersion=StateEnabled() and 1 or nil},1)
+                generation=snapshot.generation,transferPlan=self.transferPlanning,historyProgressVersion=StateEnabled() and 1 or nil,
+                csrRules=self:CSRRulesId() and true or nil},1)
             if not queued then return Busy() end
             peer.advertised=peer.advertised or {}
             for _,entry in ipairs(summary.entries) do
@@ -1501,6 +1528,14 @@ function Sync.New(options)
             if payload.activeRaidId~=nil and not Text(payload.activeRaidId,300) then return Reject("invalid-active-raid",peer.name) end
             if not Allowed(payload.raidId) then return true,"raid-sync-disabled" end
             for _,entry in ipairs(payload.summary.entries) do if entry.raidId~=payload.raidId then return Reject("invalid-summary",peer.name) end end
+            if payload.csrSequence~=nil or payload.csrOrigin~=nil then
+                if not Integer(payload.csrSequence,9007199254740991) or not Text(payload.csrOrigin,256) then return Reject("invalid-summary",peer.name) end
+                local covers
+                for _,entry in ipairs(payload.summary.entries) do
+                    if entry.origin==payload.csrOrigin and entry.first<=payload.csrSequence and entry.last>=payload.csrSequence then covers=true;break end
+                end
+                if not covers then return Reject("invalid-summary",peer.name) end
+            end
             peer.activeRaidId=payload.activeRaidId
             peer.liveSummaries=peer.liveSummaries or {}
             if not peer.liveSummaries[payload.raidId..":"..payload.offset] and CountMap(peer.liveSummaries)>=Sync.limits.progressRanges then return Reject("progress-raid-limit",peer.name) end
@@ -1524,6 +1559,9 @@ function Sync.New(options)
             for _,entry in ipairs(payload.summary.entries) do
                 table.insert(summary.entries,entry)
                 if Priority(entry.raidId)==1 then peer.urgentRanges[entry.raidId.."\031"..entry.origin]={raidId=entry.raidId,origin=entry.origin,first=entry.high,last=entry.high} end
+            end
+            if payload.csrSequence then
+                peer.urgentRanges["csr:"..payload.raidId]={raidId=payload.raidId,origin=payload.csrOrigin,first=payload.csrSequence,last=payload.csrSequence}
             end
             summary.total=Count(summary.entries)
             local observed,failure=ObserveInventory(peer,payload.summary,payload.offset,true,self:ReadSummaryLabels(payload.summary))
@@ -1553,7 +1591,7 @@ function Sync.New(options)
         end
         if payload.broadcast==true and payload.type=="operation" then
             local id=type(payload.operation)=="table" and payload.operation.raidId
-            request={payload={type="broadcast"},priority=Priority(id)==1 and 0 or Priority(id)}
+            request={payload={type="broadcast"},priority=(self:IsCSROperation(payload.operation) or Priority(id)==1) and 0 or Priority(id)}
         end
         if not request then return true,"stale-response" end
         request.activity=Now()
@@ -1576,6 +1614,7 @@ function Sync.New(options)
                 return true,"inventory-changed"
             end
             peer.generation=tostring(payload.generation)
+            if payload.csrRules==true then peer.csrRules=true end
             if payload.transferPlan==true then peer.transferPlan=true end
             if payload.historyProgressVersion==1 then peer.historyProgressVersion=1 end
             local labels=self:ReadSummaryLabels(payload.summary)
@@ -2195,10 +2234,13 @@ function Sync.New(options)
         if not ready and reason~="directory-not-ready" then return false end
         if raidId and not Allowed(raidId) then return true end
         self.overallCache=nil
+        local csrOperation
         if raidId and self.journal.GetLatestOperation then
             local operation=self.journal.GetLatestOperation(self.db,raidId)
-            if operation and operation.author==self.actor and self.lastSharedOperation~=operation.id then
-                local queued=QueueShared({type="operation",operation=operation,raidId=raidId},Priority(raidId)==1 and 0 or Priority(raidId))
+            if operation and raidId~=self:CSRRulesId() and operation.author==self.actor and self.lastSharedOperation~=operation.id then
+                local csr=self:IsCSROperation(operation)
+                if csr then csrOperation=operation end
+                local queued=QueueShared({type="operation",operation=operation,raidId=raidId},(csr or Priority(raidId)==1) and 0 or Priority(raidId),nil,csr)
                 if queued then self.lastSharedOperation=operation.id end
             end
         end
@@ -2207,7 +2249,14 @@ function Sync.New(options)
         -- A returning client announces itself; connected peers get one update.
         for _,peer in pairs(self.peers) do
             if peer.connected and not peer.unavailable and not peer.blocked then
-                if raidId then Dirty(peer,raidId)
+                if raidId then
+                    if raidId~=self:CSRRulesId() or peer.csrRules then
+                        Dirty(peer,raidId)
+                        if csrOperation then
+                            peer.csrTips=peer.csrTips or {}
+                            peer.csrTips[raidId]={origin=csrOperation.origin,sequence=csrOperation.sequence}
+                        end
+                    end
                 else self.announce=true end
             end
         end
@@ -2589,7 +2638,7 @@ function Sync.New(options)
     end
 
     local function RunnableDependency()
-        for _,dependency in pairs(self.dependencies) do if Runnable(Priority(dependency.raidId),dependency.raidId) then return true end end
+        for _,dependency in pairs(self.dependencies) do if Runnable(dependency.priority or Priority(dependency.raidId),dependency.raidId) then return true end end
         return false
     end
     local function MissingForSummary(summary)
@@ -3217,7 +3266,7 @@ function Sync.New(options)
                         local snapshot=peer.deltaSnapshots[id]
                         if not snapshot then
                             local entries=self.journal.GetRaidSyncInventory(self.db,id)
-                            if entries then snapshot={entries=self:AdvertisedInventory(entries),generation=self.generation};peer.deltaSnapshots[id]=snapshot end
+                            if entries then snapshot={entries=self:AdvertisedInventory(entries,peer),generation=self.generation};peer.deltaSnapshots[id]=snapshot end
                         end
                         local summary=snapshot and {schema=self.journal.schema,entries={},total=Count(snapshot.entries)}
                         if summary then
@@ -3225,8 +3274,18 @@ function Sync.New(options)
                             if offset+Count(summary.entries)<summary.total then summary.nextOffset=offset+Count(summary.entries) end
                             if offset==0 and not (peer.inventory and peer.inventory.raids[id]) then self:AttachSummaryLabels(summary) end
                             self.sequence=self.sequence+1
-                            if Queue(name,{type="raid-summary",request=self.sequence,raidId=id,offset=offset,summary=summary,generation=snapshot.generation,
-                                activeRaidId=ActiveRaid(),transferPlan=self.transferPlanning},Priority(id)==1 and 0 or 1) then
+                            local delta={type="raid-summary",request=self.sequence,raidId=id,offset=offset,summary=summary,generation=snapshot.generation,
+                                activeRaidId=ActiveRaid(),transferPlan=self.transferPlanning}
+                            local tip=peer.csrTips and peer.csrTips[id]
+                            if tip then
+                                for _,entry in ipairs(summary.entries) do
+                                    if entry.origin==tip.origin and entry.first<=tip.sequence and entry.last>=tip.sequence then
+                                        delta.csrOrigin,delta.csrSequence=tip.origin,tip.sequence;break
+                                    end
+                                end
+                            end
+                            if Queue(name,delta,Priority(id)==1 and 0 or 1) then
+                                if delta.csrSequence then peer.csrTips[id]=nil end
                                 peer.dirtyRaids[id]=summary.nextOffset
                                 if not summary.nextOffset then
                                     peer.deltaSnapshots[id]=nil
@@ -3266,7 +3325,7 @@ function Sync.New(options)
                 end
                 if done then
                     local id=type(payload)=="table" and (payload.raidId or type(payload.operation)=="table" and payload.operation.raidId)
-                    local rank=id and Priority(id)
+                    local rank=id and (self:IsCSROperation(payload.operation) and 0 or Priority(id))
                     if not failure and type(payload)=="table" and (payload.type=="operation" or payload.type=="state-page") and rank and rank>1 and not Runnable(rank,id) then
                         decode.payload=payload;decode.job=nil;decode.priority=rank;decode.raidId=id;break
                     end

@@ -117,6 +117,7 @@ function Operations.ValidateOperation(operation)
         return type(change)=="table" and type(change.key)=="string"
     end) then return false,"invalid-domain-operation" end
     local seed,metadata
+    local rulesId=Raider.Services.CSR and Raider.Services.CSR.RULES_RAID_ID
     for _,change in ipairs(operation.changes) do
         local key,value=change.key,change.value
         if type(key)~="string" then return false,"invalid-domain-key" end
@@ -124,6 +125,13 @@ function Operations.ValidateOperation(operation)
         local archiveKey=string.sub(key,1,8)=="archive:"
         if archiveKey then key=string.sub(key,9) end
         local archiveDeleted=archiveKey and value==false and (key=="saved:snapshot" or key=="saved:statistic" or string.find(key,"^saved:member:"))
+        if string.find(key,"^csr:rules:") or rulesId and operation.raidId==rulesId then
+            if not rulesId or archiveKey or change.deleted or operation.raidId~=rulesId
+                or operation.kind and operation.kind~="csr.rules" or table.getn(operation.changes)~=1
+                or not Text(string.sub(key,11),96) or not string.find(key,"^csr:rules:")
+                or operation.author and string.sub(key,11)~=Lower(operation.author)
+                or not Raider.Services.CSR.ValidateRules(value) then return false,"invalid-csr-rules" end
+        end
         local sessionDeletion=string.find(key,"^raid:session%-deleted:")
         if sessionDeletion and (change.deleted or change.base or change.bases) then return false,"invalid-session-tombstone" end
         if key=="raid:seed" then
@@ -212,6 +220,7 @@ function Operations.ValidateOperation(operation)
                 end) then return false,"invalid-import" end
                 if not Optional(value.id,"string",128) or not Optional(value.origin,"string",128)
                     or not CustomReview(value.review) or not ImportExport(value.exportChunks) then return false,"invalid-import-review" end
+            elseif string.find(key,"^csr:rules:") then -- validated for the shared rules journal above
             elseif string.find(key,"^csr:") then
                 if type(value)~="table" or not Text(value.player,96) or not Item(value.item) or type(value.archived)~="boolean" then return false,"invalid-csr-source" end
             elseif string.find(key,"^recorder:") then
@@ -255,7 +264,7 @@ function Operations.CommitRaidChanges(db,replica,id,kind,changes,detail,audit)
     if newCopy and table.getn(changes)>journal.limits.changes then
         return PublishLocal(replica,journal.CommitNewRaid(db,id,kind,changes,detail,audit,validate))
     end
-    local valid,reason=validate({changes=changes})
+    local valid,reason=validate({raidId=id,kind=kind,changes=changes})
     if not valid then return false,reason end
     local ok,operation=journal.Commit(db,id,kind,changes,detail,audit)
     if not ok and newCopy and (operation=="operation-node-limit" or operation=="operation-byte-limit") then

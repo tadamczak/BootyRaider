@@ -11,6 +11,10 @@ local referenceResolvers=setmetatable({}, {__mode="k"})
 local nextIdentity = 0
 local maxCounter = 9007199254740991
 local operationKeys = {schema=true,id=true,origin=true,sequence=true,raidId=true,author=true,timestamp=true,kind=true,changes=true,detail=true,audit=true,resolution=true}
+function Journal.RetainsOperationBody(operation)
+    local csr=Raider.Services.CSR
+    return operation.audit or operation.resolution or csr and csr.IsTrackedOperation and csr.IsTrackedOperation(operation)
+end
 local changeKeys = {key=true,base=true,bases=true,before=true,beforeDeleted=true,value=true,deleted=true}
 local MakeMarker
 local StateMarker
@@ -630,7 +634,7 @@ function Journal.GetTransferOperation(db,id,restore)
     local conflicts=Raider.Services.RaidConflict
     if conflicts then conflicts.Ensure(state) end
     local raid=state.raids[operation.raidId]
-    if conflicts and raid and not operation.audit and not operation.resolution and not ProtectedTransfers(state,raid)[id] then
+    if conflicts and raid and not Journal.RetainsOperationBody(operation) and not ProtectedTransfers(state,raid)[id] then
         local marker=SmallerMarker(operation)
         if marker then return marker,true end
     end
@@ -849,7 +853,7 @@ function Journal.StepCompaction(job,budget)
             else
             local acknowledged=operation.origin~=job.state.replicaId or operation.kind=="loot.observe"
                 or type(job.confirmed)=="table" and (tonumber(job.confirmed[operation.origin]) or 0)>=operation.sequence
-            if not job.protected[id] and not operation.compacted and not operation.audit and acknowledged then
+            if not job.protected[id] and not operation.compacted and not Journal.RetainsOperationBody(operation) and acknowledged then
                 local marker=SmallerMarker(operation)
                 if marker then
                     job.state.operations[id]=marker;job.report.compacted=job.report.compacted+1
@@ -858,7 +862,7 @@ function Journal.StepCompaction(job,budget)
                 return false,job.report
             else
                 job.report.retained=job.report.retained+1
-                if not job.protected[id] and not operation.compacted and not operation.audit and not acknowledged then
+                if not job.protected[id] and not operation.compacted and not Journal.RetainsOperationBody(operation) and not acknowledged then
                     job.report.pendingConfirmation=job.report.pendingConfirmation+1
                 end
             end
@@ -1456,7 +1460,7 @@ function Journal.BeginRangeTransferPlan(db,raidId,origin,first,last,pricing,requ
                         local operation=self.operation
                         -- Old silent operations can be represented by markers
                         -- after state arrives. Audit payloads remain full.
-                        local historyCost=(operation.audit or operation.resolution) and bytes
+                        local historyCost=Journal.RetainsOperationBody(operation) and bytes
                             or math.min(bytes,180+table.getn(operation.changes)*128)
                         samples[operation.id]={bytes=bytes,history=historyCost}
                         self.history=self.history+historyCost

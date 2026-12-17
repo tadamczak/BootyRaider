@@ -31,6 +31,14 @@ function Runtime.GetAttendance()
     return Runtime.IsTestRaid() and Raider.Services.TestRaid.GetAttendance() or Raider.Database.GetRaidAttendance()
 end
 function Runtime.IsInRaid() return Runtime.IsTestRaid() or Raider.Services.Raid.IsInRaid() end
+function Runtime.CanStartNewRaid()
+    if Runtime.IsTestRaid() then return false,"End the test raid before starting a new raid." end
+    if Raider.pendingRaidSessionId then return false,"Finish or cancel the current raid scan first." end
+    if Raider.raidSessionDraft or Raider.raidScanReady then return false,"Leave or end the current session first." end
+    local allowed,reason=Raider.Modules.RaidSession.CheckActiveRaidLimit(Runtime.replica)
+    if not allowed then return false,reason end
+    return Raider.Modules.RaidSyncRuntime.CanJoinRaid()
+end
 function Runtime.ActiveRaidService() return Runtime.IsTestRaid() and Raider.Services.TestRaid or Raider.Services.Raid end
 function Runtime.CanRecordRaid(attendance)
     if not Raider.active or not Runtime.session or not Raider.raidRecordingWanted
@@ -556,12 +564,7 @@ function Runtime.Initialize(host)
         getHistoricalLoaded=function() return Runtime.historicalLoaded end,
         clearSelection=function() if Runtime.views.raid then Runtime.views.raid:ClearSelection() end end,
         showSavedPopup=function() UI.ShowOpaquePopup("BOOTY_RAIDER_ATTENDANCE_RELOAD") end,
-        canStartNewRaid=function()
-            if Raider.raidSessionDraft or Raider.raidScanReady or Runtime.IsTestRaid() then return false,"Finish the current session or scan first." end
-            local allowed,reason=Raider.Modules.RaidSession.CheckActiveRaidLimit(Runtime.replica)
-            if not allowed then return false,reason end
-            return Raider.Modules.RaidSyncRuntime.CanJoinRaid()
-        end,
+        canStartNewRaid=Runtime.CanStartNewRaid,
         applyRaidPreset=Raider.Services.AutoLoot.ApplyRaidPreset,
     })
     RegisterPrompts()

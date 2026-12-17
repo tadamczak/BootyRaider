@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0-dev.1 — 2026-12-17
+
+- Explain unavailable New Raid actions on hover.
+- Move CSR Rules to the CSR tab and add a CSR Log with details.
+- Prioritize synchronization of CSR changes independently of the open raid.
+
 ## 2.1.1-dev.3 — 2026-12-17
 
 - Synchronize only the deletion markers for unsaved removed sessions and clear obsolete transfers for their old rosters.

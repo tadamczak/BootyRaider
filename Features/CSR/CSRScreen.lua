@@ -64,6 +64,50 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
     controller.testButton = UI.CreateButton(page, nil, "CSR Test Lab", 96, 26)
     UI.StyleActionButton(controller.testButton)
     controller.testButton:SetScript("OnClick", function() controller.testLab:Toggle() end)
+    local log,logJob,logResult,logError
+    local function RefreshLog()
+        if not log or not log:IsVisible() or logJob and logJob:IsCurrent() then return end
+        local service=Raider.Services.CSRLog
+        logJob,logError=service.Begin(options.getCSRLogDatabase())
+        if not logJob then log:Refresh();return end
+        log.frame:SetScript("OnUpdate",function()
+            local done,result,reason=logJob:Step(96)
+            if not done then return end
+            log.frame:SetScript("OnUpdate",nil)
+            if reason=="source-changed" then RefreshLog();return end
+            if result then service.Prepare(result) end
+            logResult,logError=result,reason
+            log:Refresh()
+        end)
+    end
+    if options.getCSRRules and CSR.CreateRules then
+        controller.rules=CSR.CreateRules(page,options)
+        controller.rulesButton=UI.CreateButton(page,nil,"CSR Rules",78,26)
+        UI.StyleActionButton(controller.rulesButton)
+        controller.rulesButton:SetScript("OnClick",function() controller.rules:Toggle() end)
+    end
+    if options.getCSRLogDatabase then
+        controller.logButton=UI.CreateButton(page,nil,"CSR Log",70,26)
+        UI.StyleActionButton(controller.logButton)
+        controller.logButton:SetScript("OnClick",function()
+            if not log then
+                log=Raider.Modules.RaidLog.Create(page,"CSR Log")
+                controller.log=log
+                local hide=log.frame:GetScript("OnHide")
+                log.frame:SetScript("OnHide",function()
+                    log.frame:SetScript("OnUpdate",nil)
+                    logJob,logResult,logError=nil,nil,nil
+                    if hide then hide() end
+                end)
+            end
+            if log:IsVisible() then log:Close();return end
+            log:Open("csr",function(_,offset,limit)
+                if logError then return {},0,tostring(logError) end
+                return Raider.Services.CSRLog.Page(logResult,offset,limit)
+            end)
+            RefreshLog()
+        end)
+    end
     controller.raidFilter = UI.CreateDropdownButton(page, nil, "Raid", 87)
     controller.raidFilter.bootyFlowWidth = 87; controller.raidFilter:SetHeight(26)
     controller.raidPanel = UI.CreateDropdownPanel(page, controller.raidFilter, 190, 178, 20)
@@ -412,13 +456,17 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         if last then
             local _, _, _, lastLeft, lastY = last:GetPoint()
             local used = lastLeft - padding + last:GetWidth()
-            if used + padding + self.testButton:GetWidth() <= available then
+            local toolsWidth=self.testButton:GetWidth()+(self.rulesButton and self.rulesButton:GetWidth()+6 or 0)
+                +(self.logButton and self.logButton:GetWidth()+6 or 0)
+            if used + padding + toolsWidth <= available then
                 buttonTop = -lastY + (bottom + lastY - self.testButton:GetHeight()) / 2
             else
                 buttonTop = bottom + padding
             end
         end
         self.testButton:ClearAllPoints(); self.testButton:SetPoint("TOPRIGHT", page, "TOPRIGHT", -padding, -buttonTop)
+        if self.rulesButton then self.rulesButton:SetPoint("RIGHT",self.testButton,"LEFT",-6,0) end
+        if self.logButton then self.logButton:SetPoint("RIGHT",self.rulesButton or self.testButton,"LEFT",-6,0) end
         self.filterBottom = math.max(bottom, buttonTop + self.testButton:GetHeight()) + padding
         LayoutDivider(self.filterDivider, self.filterBottom)
         local top = self.filterBottom + 12
@@ -453,7 +501,14 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
         if previousPageScroll then previousPageScroll() end
         controller:SyncFilterDivider()
     end)
-    page:SetScript("OnHide", function() controller.filterDivider:Hide() end)
+    local function CloseCSRDialogs()
+        if controller.rules and controller.rules:IsShown() then controller.rules:Hide() end
+        if log and log:IsVisible() then log:Close() end
+    end
+    page:SetScript("OnHide",function()
+        controller.filterDivider:Hide()
+        CloseCSRDialogs()
+    end)
     local function HeaderCells(row, fields, widths, tableKey)
         local x = 8
         for index, field in ipairs(fields) do
@@ -635,6 +690,7 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
     end
     function controller:Refresh()
         if not host:IsShown() then return end
+        RefreshLog()
         self.visibility.showArchived, self.visibility.showAwarded = self.showArchived, self.showAwarded
         if self.testMode then
             local state = self.testLab.state
@@ -655,6 +711,7 @@ function CSR.CreateScreen(host, getEntries, getRules, getRosterData, openRaidSta
     return { frame = page, page = page, Show = function(self) host:Show(); page:Show(); controller:Refresh() end,
         Hide = function(self)
             controller.testMode = false
+            CloseCSRDialogs()
             controller.testLab:Hide(); controller.raidPanel:Hide(); controller.raidDismiss:Hide()
             controller.groupBy.panel:Hide(); controller.groupBy.panel.dismiss:Hide(); page:Hide(); host:Hide()
         end,
