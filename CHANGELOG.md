@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1-dev.2 — 2026-12-17
+
+- Show initially syncing sessions in Active Raids and pause transfers for other raids while grouped.
+
 ## 2.2.1-dev.1 — 2026-12-17
 
 - Keep New Raid available during paused history sync and ignore stale local session references.

@@ -2243,6 +2243,21 @@ function Replica.Create(options)
         local list={};for _,entry in ipairs(RaidList()) do if entry.state~="ended" then table.insert(list,entry) end end
         return Page(list,offset,limit)
     end
+    function api.ListPendingActiveRaids(peers)
+        local pending={}
+        local seen
+        for _,peer in ipairs(peers or {}) do
+            if peer.available and peer.inCurrentGroup and peer.activeRaidId then
+                local id=Canonical(peer.activeRaidId)
+                if not seen then RaidList();seen={} end
+                if not seen[id] and not state.catalogEntries[id] and not api.IsSessionDeleted(id) then
+                    seen[id]=true
+                    table.insert(pending,{id=id,name=peer.activeRaidName,officer=peer.name,pending=true})
+                end
+            end
+        end
+        return pending
+    end
     function api.CountActiveRaids()
         RaidList()
         return state.activeCatalogCount

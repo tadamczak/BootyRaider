@@ -3,9 +3,9 @@
 Raid and loot management for **WoW 1.12**, standalone or in **BootySuite**.
 
 - Record raid sessions, attendance, loot and Soft Reserves.
-- Start a session with **New Raid** or join an officer's shared session from **Active Raids**.
+- Start with **New Raid** or join your group's session from **Active Raids**. A new shared session is grey until it is ready to join.
 - Run loot rolls and Master Loot with raid-specific rules and presets.
-- View Raid Stats and CSR. Authorized guild officers can synchronize raid data and CSR.
+- View Raid Stats and CSR. Officers sync their group's active raid and guild CSR rules while raiding. Other raid data waits.
 - Replace the built-in Raid tab with BootyRaider's group view.
 
 Install **BootyRaider** and [BootyLib](https://github.com/tadamczak/BootyLib) 1.1.0 or later in `Interface/AddOns`. Use `/br` for commands or `/br config` for settings.

@@ -410,13 +410,24 @@ function Sync.New(options)
         if peer.deltaSnapshots and peer.deltaSnapshots[id] then peer.redirty=peer.redirty or {};peer.redirty[id]=true end
         self.deltaAt=self.deltaAt or Now()+0.2
     end
+    local function GroupAllows(raidId)
+        if not raidId or not options.backgroundAllowed or Value(options.backgroundAllowed)==true or raidId==self:CSRRulesId() then return true end
+        local active=ActiveRaid()
+        if active then return active==raidId end
+        for _,peer in pairs(self.peers) do
+            if peer.activeRaidId==raidId and peer.connected and not peer.unavailable and not peer.blocked
+                and options.isGroupMember and options.isGroupMember(peer.name) then return true end
+        end
+        return false
+    end
     local function Runnable(priority,raidId)
+        if not GroupAllows(raidId) then return false,"raid-group" end
         local importing=self.stateImport
-        if importing and priority>importing.priority and raidId~=importing.raidId then return false,"higher-priority" end
+        if importing and priority>importing.priority and raidId~=importing.raidId and GroupAllows(importing.raidId) then return false,"higher-priority" end
         if priority<=1 then return true end
         if Value(options.inCombat)==true then return false,"combat" end
         if not options.backgroundAllowed or Value(options.backgroundAllowed)==true then return true end
-        if priority==2 then for _,peer in pairs(self.peers) do if peer.connected and peer.activeRaidId==raidId then return true end end end
+        if priority==2 and raidId then return true end -- a previously queued transfer for this group
         return false,"raid-group"
     end
     function self:RequestRunnable(peer,priority,raidId)
@@ -432,6 +443,15 @@ function Sync.New(options)
         if self.request==request then self.request=nil end
         if self.backgroundRequest==request then self.backgroundRequest=nil end
     end
+    local function WorkRaid(work)
+        local payload=work and (work.payload or work)
+        return payload and (payload.raidId or payload.operation and payload.operation.raidId or payload.receipt and payload.receipt.raidId)
+    end
+    local controlMessages={["raid-summary"]=true,["caught-up"]=true,deferred=true,["state-reset"]=true,["state-cancel"]=true}
+    function self:DataRaid(work)
+        local kind=work.messageKind or work.payload and work.payload.type
+        if not controlMessages[kind] then return WorkRaid(work) end
+    end
     local function PauseClock(work,allowed)
         if not work or not work.activity then return end
         if not allowed then
@@ -442,7 +462,7 @@ function Sync.New(options)
     end
     local function RefreshPauses()
         PauseClock(self.request,self.request and Runnable(self.request.priority,self.request.payload.raidId))
-        PauseClock(self.outgoing,self.outgoing and Runnable(self.outgoing.priority,self.outgoing.raidId))
+        PauseClock(self.outgoing,self.outgoing and Runnable(self.outgoing.priority,self:DataRaid(self.outgoing)))
         PauseClock(self.backgroundRequest,false);PauseClock(self.backgroundOutgoing,false)
         for _,transfer in pairs(self.incoming) do PauseClock(transfer,Runnable(transfer.priority,transfer.raidId)) end
         for _,peer in pairs(self.peers) do for id,progress in pairs(peer.advertised or emptyValues) do PauseClock(progress,Runnable(Priority(id),id)) end end
@@ -487,10 +507,6 @@ function Sync.New(options)
         return true
     end
     function self:RefreshReadiness() return Ready() end
-    local function WorkRaid(work)
-        local payload=work and (work.payload or work)
-        return payload and (payload.raidId or payload.operation and payload.operation.raidId or payload.receipt and payload.receipt.raidId)
-    end
     local function WorkKind(work)
         if not work then return nil end
         local payload=work.payload or work
@@ -2046,6 +2062,8 @@ function Sync.New(options)
                 or activity and "Synchronizing" or received and "Received changes" or "Available"
             local syncState=stoppedHere and "stopped" or blockedHere and "error" or interruptedHere and "interrupted" or paused and "pending" or connecting and "pending" or not fresh and "offline" or activity and "pending" or "synced"
             table.insert(peers,{name=name,status=status,syncState=syncState,activeRaidId=peer.activeRaidId,available=fresh,compatible=true,lastSeen=peer.seen,confirmed=received,activity=activity,requestedRaidCount=requestedRaidCount,
+                 activeRaidName=InventoryRaidLabel(peer,peer.activeRaidId),
+                 inCurrentGroup=not raidId and fresh and not paused and options.isGroupMember and options.isGroupMember(name) or nil,
                  activeSessionPending=fresh and not paused and peer.activeSessionCheckUntil and Now()<peer.activeSessionCheckUntil and true or nil,
                  rtt=authorized and RoundTripSummary(peer) or nil,reasonLabel=stoppedHere and "Sync turned off" or interruptedHere and authorized and not paused and peer.interruptedLabel or nil,
                  message=stoppedHere and "This officer turned off raid synchronization."
@@ -2247,7 +2265,7 @@ function Sync.New(options)
             if operation and raidId~=self:CSRRulesId() and operation.author==self.actor and self.lastSharedOperation~=operation.id then
                 local csr=self:IsCSROperation(operation)
                 if csr then csrOperation=operation end
-                local queued=QueueShared({type="operation",operation=operation,raidId=raidId},(csr or Priority(raidId)==1) and 0 or Priority(raidId),nil,csr)
+                local queued=GroupAllows(raidId) and QueueShared({type="operation",operation=operation,raidId=raidId},(csr or Priority(raidId)==1) and 0 or Priority(raidId),nil,csr)
                 if queued then self.lastSharedOperation=operation.id end
             end
         end
@@ -2525,7 +2543,6 @@ function Sync.New(options)
             if not transfer then
                 local reserved=priority<=1 and 0 or Sync.limits.peers
                 if CountMap(self.incoming)+Count(self.decodes)>=Sync.limits.incoming-reserved then return Pressure() end
-                local wanted=self.request and self.request.peer==sender and self.request or self.backgroundRequest and self.backgroundRequest.peer==sender and self.backgroundRequest
                 -- Raid identity is tentative until a complete payload is decoded.
                 local matching
                 for _,field in ipairs(requestFields) do
@@ -2535,7 +2552,8 @@ function Sync.New(options)
                         matching=request
                     end
                 end
-                transfer={multicast=multicast,ackPeer=ackPeer,raidId=wanted and wanted.payload.raidId,statusRaidId=not multicast and matching and matching.payload.raidId or nil,
+                local raidId=not multicast and matching and matching.payload.raidId or nil
+                transfer={multicast=multicast,ackPeer=ackPeer,raidId=raidId,statusRaidId=raidId,
                     transferKind=not multicast and WorkKind(matching) or nil,
                     checking=not multicast and matching and matching.payload.type=="summary-request",sender=sender,id=fields[4],session=sourceSession,total=total,priority=priority,chunks={},received=0,contiguous=0,bytes=0,activity=Now()}
                 self.incoming[key]=transfer
@@ -2922,6 +2940,10 @@ function Sync.New(options)
     local function Schedule()
         local importing=self.stateImport
         if importing then importing.priority=Priority(importing.raidId) end
+        if self.request and not GroupAllows(WorkRaid(self.request)) then
+            local request=self.request
+            Control(table.concat({"C",request.peer,self.session,tostring(request.id)},"~"));DropRequest(request)
+        end
         if self.request and self.request.priority==0 then return end
         local now=Now()
         local chosen,range,priority,dependencyId
@@ -2940,11 +2962,11 @@ function Sync.New(options)
                 for key,tail in pairs(peer.urgentRanges or emptyValues) do
                     local missing=self.journal.GetMissingRanges(self.db,{schema=self.journal.schema,entries={tail}},1)
                     if missing and missing[1] then missing[1]=Unreserved(missing[1]) end
-                    if missing and missing[1] then
+                    if missing and missing[1] and self:RequestRunnable(peer,0,tail.raidId) then
                         local lease=self.backgroundRequest and self.backgroundRequest.payload
                         if not (self.stateImport and self.stateImport.raidId==tail.raidId) and (not lease or lease.raidId~=tail.raidId or lease.origin~=tail.origin or self.backgroundRequest.peer==peer.name)
                             and not (dependencyId and priority==0) and Better(peer,0,chosen,priority) then chosen=peer;range=missing[1];priority=0;dependencyId=nil end
-                    else peer.urgentRanges[key]=nil end
+                    elseif not missing or not missing[1] then peer.urgentRanges[key]=nil end
                 end
                 local summaries={}
                 for _,summary in pairs(peer.liveSummaries or emptyValues) do table.insert(summaries,summary) end
@@ -3136,20 +3158,23 @@ function Sync.New(options)
     end
     local function Encode()
         local urgent
-        for _,message in ipairs(self.outbox) do if not urgent or message.priority<urgent then urgent=message.priority end end
-        if urgent and urgent<=1 and (self.outgoing and self.outgoing.priority>urgent or self.encoding and self.encoding.priority>urgent) then
-            if self.outgoing and self.outgoing.priority>urgent and not self.backgroundOutgoing then self.backgroundOutgoing=self.outgoing;self.outgoing=nil end
-            if self.encoding and self.encoding.priority>urgent and not self.backgroundEncoding then self.backgroundEncoding=self.encoding;self.encoding=nil end
-        elseif not self.outgoing and not self.encoding and (not urgent or not self.backgroundOutgoing or urgent>=self.backgroundOutgoing.priority) then
-            if self.backgroundOutgoing and Runnable(self.backgroundOutgoing.priority,self.backgroundOutgoing.raidId) then self.outgoing=self.backgroundOutgoing;self.backgroundOutgoing=nil
-            elseif self.backgroundEncoding and Runnable(self.backgroundEncoding.priority,self.backgroundEncoding.raidId) then self.encoding=self.backgroundEncoding;self.backgroundEncoding=nil end
+        for _,message in ipairs(self.outbox) do
+            if Runnable(message.priority,self:DataRaid(message)) and (not urgent or message.priority<urgent) then urgent=message.priority end
+        end
+        if urgent and urgent<=1 then
+            if self.outgoing and (self.outgoing.priority>urgent or not GroupAllows(self:DataRaid(self.outgoing))) and not self.backgroundOutgoing then self.backgroundOutgoing=self.outgoing;self.outgoing=nil end
+            if self.encoding and (self.encoding.priority>urgent or not GroupAllows(self:DataRaid(self.encoding))) and not self.backgroundEncoding then self.backgroundEncoding=self.encoding;self.encoding=nil end
+        end
+        if not self.outgoing and not self.encoding and (not urgent or not self.backgroundOutgoing or urgent>=self.backgroundOutgoing.priority) then
+            if self.backgroundOutgoing and Runnable(self.backgroundOutgoing.priority,self:DataRaid(self.backgroundOutgoing)) then self.outgoing=self.backgroundOutgoing;self.backgroundOutgoing=nil
+            elseif self.backgroundEncoding and Runnable(self.backgroundEncoding.priority,self:DataRaid(self.backgroundEncoding)) then self.encoding=self.backgroundEncoding;self.backgroundEncoding=nil end
         end
         if self.outgoing then return end
         if not self.encoding then
             local index
             for candidate,message in ipairs(self.outbox) do
-                if (not self.backgroundOutgoing or message.priority<self.backgroundOutgoing.priority)
-                    and Runnable(message.priority,message.payload.raidId or message.payload.operation and message.payload.operation.raidId) then
+                if (not self.backgroundOutgoing or message.priority<self.backgroundOutgoing.priority or not GroupAllows(self:DataRaid(self.backgroundOutgoing)))
+                    and Runnable(message.priority,self:DataRaid(message)) then
                     local selected=index and self.outbox[index]
                     -- Existing urgent/raid priority wins. At equal priority alternate
                     -- budget classes at message boundaries and retain FIFO within each.
@@ -3170,7 +3195,7 @@ function Sync.New(options)
                     raidId=operation.raidId,origin=operation.origin,sequence=operation.sequence,operationId=operation.id} or nil}
         end
         local encoding=self.encoding
-        if not Runnable(encoding.priority,encoding.raidId) then return end
+        if not Runnable(encoding.priority,self:DataRaid(encoding)) then return end
         local done,text,failure=encoding.job:Step(Sync.limits.codecNodes)
         if not done then return end
         self.encoding=nil
@@ -3341,7 +3366,7 @@ function Sync.New(options)
                 if done then
                     local id=type(payload)=="table" and (payload.raidId or type(payload.operation)=="table" and payload.operation.raidId)
                     local rank=id and (self:IsCSROperation(payload.operation) and 0 or Priority(id))
-                    if not failure and type(payload)=="table" and (payload.type=="operation" or payload.type=="state-page") and rank and rank>1 and not Runnable(rank,id) then
+                    if not failure and type(payload)=="table" and (payload.type=="operation" or payload.type=="state-page") and rank and not Runnable(rank,id) then
                         decode.payload=payload;decode.job=nil;decode.priority=rank;decode.raidId=id;break
                     end
                     held=not failure and not self:DecodeReady(decode,payload)
@@ -3400,7 +3425,7 @@ function Sync.New(options)
                 else self.outgoing=nil;outgoing=nil end
             end
         end
-        if outgoing and Runnable(outgoing.priority,outgoing.raidId) and now-outgoing.activity>Sync.limits.retry then
+        if outgoing and Runnable(outgoing.priority,self:DataRaid(outgoing)) and now-outgoing.activity>Sync.limits.retry then
             if outgoing.sent>outgoing.ack and outgoing.attempts<3 then
                 self:TrackRoundTripRetry(outgoing)
                 if self:TurboRateFor(outgoing) then self.turbo:NoteRetry(outgoing.ackPeer or outgoing.target) end
@@ -3422,7 +3447,7 @@ function Sync.New(options)
             if text then
                 if not Send(text,turboPeer and Sync.TURBO_PREFIX or nil) then break end
                 if turboPeer then self.turbo:OnPacketSent(now,turboPeer) else table.remove(self.controls,1) end
-            elseif outgoing and (not outgoing.pressureUntil or now>=outgoing.pressureUntil) and Runnable(outgoing.priority,outgoing.raidId) and outgoing.sent<outgoing.total and outgoing.sent<outgoing.ack+Sync.limits.window then
+            elseif outgoing and (not outgoing.pressureUntil or now>=outgoing.pressureUntil) and Runnable(outgoing.priority,self:DataRaid(outgoing)) and outgoing.sent<outgoing.total and outgoing.sent<outgoing.ack+Sync.limits.window then
                 local index=outgoing.sent+1
                 -- A request follows local scheduling but the source must be able
                 -- to decode it even when its policy defers the requested data.
@@ -3471,17 +3496,17 @@ function Sync.New(options)
         if AwaitingStatePage() then return true end
         if next(self.catchupCandidates) then return true end
         if self.statusDirty then return true end
-        if self.backgroundOutgoing and Runnable(self.backgroundOutgoing.priority,self.backgroundOutgoing.raidId) then return true end
-        if self.backgroundEncoding and Runnable(self.backgroundEncoding.priority,self.backgroundEncoding.raidId) then return true end
+        if self.backgroundOutgoing and Runnable(self.backgroundOutgoing.priority,self:DataRaid(self.backgroundOutgoing)) then return true end
+        if self.backgroundEncoding and Runnable(self.backgroundEncoding.priority,self:DataRaid(self.backgroundEncoding)) then return true end
         if self.backgroundRequest and Runnable(self.backgroundRequest.priority,self.backgroundRequest.payload.raidId) then return true end
         if Count(self.controls)>0 or self.announce or self.discoveryAt or self.pathAnnouncementAt or self.deltaAt or self:GetRecoveryWake() then return true end
         if self.request and Runnable(self.request.priority,self.request.payload.raidId) then return true end
         for _,transfer in pairs(self.incoming) do if Runnable(transfer.priority,transfer.raidId) then return true end end
-        if self.outgoing and Runnable(self.outgoing.priority,self.outgoing.raidId) then return true end
-        if self.encoding and Runnable(self.encoding.priority,self.encoding.raidId) then return true end
-        for _,entry in ipairs(self.decodes) do if self:DecodeReady(entry) and Runnable(entry.priority,entry.raidId or entry.payload and (entry.payload.raidId or entry.payload.operation and entry.payload.operation.raidId)) then return true end end
-        for _,entry in ipairs(self.outbox) do if Runnable(entry.priority,entry.raidId or entry.payload and (entry.payload.raidId or entry.payload.operation and entry.payload.operation.raidId)) then return true end end
-        for _,entry in ipairs(self.exports) do if Runnable(entry.priority,entry.raidId or entry.payload and (entry.payload.raidId or entry.payload.operation and entry.payload.operation.raidId)) then return true end end
+        if self.outgoing and Runnable(self.outgoing.priority,self:DataRaid(self.outgoing)) then return true end
+        if self.encoding and Runnable(self.encoding.priority,self:DataRaid(self.encoding)) then return true end
+        for _,entry in ipairs(self.decodes) do if self:DecodeReady(entry) and Runnable(entry.priority,entry.raidId or self:DataRaid(entry)) then return true end end
+        for _,entry in ipairs(self.outbox) do if Runnable(entry.priority,entry.raidId or self:DataRaid(entry)) then return true end end
+        for _,entry in ipairs(self.exports) do if Runnable(entry.priority,entry.raidId or self:DataRaid(entry)) then return true end end
         if RunnableDependency() then
             for _,peer in pairs(self.peers) do if peer.connected and not peer.blocked and not peer.unavailable then return true end end
         end
@@ -3556,14 +3581,14 @@ function Sync.New(options)
         if not self:HasWork() then return nil end
         local now=Now()
         if self.statusDirty or StateWorkPending() or PendingReady() or next(self.stateCancels or emptyValues) and Count(self.outbox)<Sync.limits.outbox then return now end
-        if not self.outgoing and not self.encoding and (self.backgroundOutgoing and Runnable(self.backgroundOutgoing.priority,self.backgroundOutgoing.raidId)
-            or self.backgroundEncoding and Runnable(self.backgroundEncoding.priority,self.backgroundEncoding.raidId)) then return now end
+        if not self.outgoing and not self.encoding and (self.backgroundOutgoing and Runnable(self.backgroundOutgoing.priority,self:DataRaid(self.backgroundOutgoing))
+            or self.backgroundEncoding and Runnable(self.backgroundEncoding.priority,self:DataRaid(self.backgroundEncoding))) then return now end
         if not self.request and self.backgroundRequest and Runnable(self.backgroundRequest.priority,self.backgroundRequest.payload.raidId) then return now end
         if next(self.catchupCandidates) then return now end
-        if self.announce or (self.encoding and Runnable(self.encoding.priority,self.encoding.raidId)) then return now end
-        for _,entry in ipairs(self.decodes) do if self:DecodeReady(entry) and Runnable(entry.priority,entry.raidId or entry.payload and (entry.payload.raidId or entry.payload.operation and entry.payload.operation.raidId)) then return now end end
+        if self.announce or (self.encoding and Runnable(self.encoding.priority,self:DataRaid(self.encoding))) then return now end
+        for _,entry in ipairs(self.decodes) do if self:DecodeReady(entry) and Runnable(entry.priority,entry.raidId or self:DataRaid(entry)) then return now end end
         for _,entry in ipairs(self.exports) do if Runnable(entry.priority,entry.raidId or entry.operation and entry.operation.raidId) and Count(self.outbox)<Sync.limits.outbox then return now end end
-        if not self.outgoing then for _,entry in ipairs(self.outbox) do if Runnable(entry.priority,entry.raidId or entry.payload and (entry.payload.raidId or entry.payload.operation and entry.payload.operation.raidId)) then return now end end end
+        if not self.outgoing then for _,entry in ipairs(self.outbox) do if Runnable(entry.priority,entry.raidId or self:DataRaid(entry)) then return now end end end
         local wake=self.discoveryAt
         if self.throughputAt and (not wake or self.throughputAt<wake) then wake=self.throughputAt end
         local turboWake=self.turbo:NextWake(now)
@@ -3581,14 +3606,14 @@ function Sync.New(options)
         end
         if self.deltaAt and (not wake or self.deltaAt<wake) then wake=self.deltaAt end
         local outgoing=self.outgoing
-        if Count(self.controls)>0 or turboReady or (outgoing and Runnable(outgoing.priority,outgoing.raidId)
+        if Count(self.controls)>0 or turboReady or (outgoing and Runnable(outgoing.priority,self:DataRaid(outgoing))
             and outgoing.sent<math.min(outgoing.total,outgoing.ack+Sync.limits.window)) then
             local control=Count(self.controls)>0 or turboReady
             local prefix=turboReady and Count(self.controls)==0 and Sync.TURBO_PREFIX or Sync.PREFIX
             local ready=now+self:BandwidthDelay(Sync.limits.packet+string.len(prefix),now,not control and outgoing or nil)
             if outgoing and outgoing.pressureUntil and not control then ready=math.max(ready,outgoing.pressureUntil) end
             if not wake or ready<wake then wake=ready end
-        elseif outgoing and Runnable(outgoing.priority,outgoing.raidId) then
+        elseif outgoing and Runnable(outgoing.priority,self:DataRaid(outgoing)) then
             local retry=outgoing.activity+Sync.limits.retry;if not wake or retry<wake then wake=retry end
         end
         if self.request and self.request.sent and Runnable(self.request.priority,self.request.payload.raidId) then

@@ -5,7 +5,7 @@ local runtime,nextWake,changed,statusChanged,registered,rosterAt,rosterRetry,las
 local statusRefreshAt
 local lootRefresh,lootRefreshAt={},nil
 local onlineOfficers,worldReadyPending,worldInstance
-local groupMembers,groupChanged={},nil
+local groupMembers,groupChanged,inRaidGroup={},nil,false
 local transferStarts,transferStartCount,transferOrder={},0,0
 local transferLogLimit=100
 
@@ -102,6 +102,7 @@ end
 local function RefreshGroupMembers()
     for name in pairs(groupMembers) do groupMembers[name]=nil end
     local count,raid=GroupSize()
+    inRaidGroup=raid
     local token=raid and "raid" or "party"
     for index=1,count do
         local name=UnitName(token..index)
@@ -116,7 +117,7 @@ function SyncRuntime.CanJoinRaid(id)
     if own and own~=id then return false,"An active session already exists. Join it from Active raid sessions." end
     local peers=runtime.replica.GetStatus().peers
     if table.getn(peers)==0 then return true end
-    local checking
+    local checking,receiving
     for index=1,count do
         local name
         if raid then name=GetRaidRosterInfo(index) else name=UnitName("party"..index) end
@@ -124,12 +125,14 @@ function SyncRuntime.CanJoinRaid(id)
             if peer.available and peer.name==name then
                 if peer.activeRaidId and peer.activeRaidId~=id then
                     local status=runtime.replica.GetStatus(peer.activeRaidId)
-                    if status.lifecycle~="ended" and status.lifecycle~="deleted" then return false,"Join the active raid session shared by "..name.."." end
+                    if not status.lifecycle then receiving=receiving or name
+                    elseif status.lifecycle~="ended" and status.lifecycle~="deleted" then return false,"Join the active raid session shared by "..name.."." end
                 end
                 if not id and peer.activeSessionPending then checking=checking or name end
             end
         end
     end
+    if receiving then return false,"Waiting for the active raid session shared by "..receiving.." to synchronize." end
     if checking then return false,"Checking the active session with "..checking.."." end
     return true
 end
@@ -211,6 +214,7 @@ function SyncRuntime.Tick()
         groupChanged=nil
         RefreshGroupMembers()
         if runtime.raidSync then runtime.raidSync:RefreshSchedulingPolicy() end
+        statusChanged=true
     end
     -- Local projection and history maintenance can run while transport sleeps.
     if runtime.raidSync and runtime.raidSync:HasWork() then runtime.raidSync:Tick() end
@@ -399,7 +403,7 @@ function SyncRuntime.RefreshAuthority()
                 return record and record.value and record.value.csrEnabled and 2 or 3
             end,
             inCombat=Combat,
-            backgroundAllowed=function() return type(GetNumRaidMembers)~="function" or GetNumRaidMembers()==0 end,
+            backgroundAllowed=function() return not inRaidGroup end,
             validateOperation=Raider.Services.RaidOperations.ValidateOperation,
             validateCheckpoint=Raider.Services.RaidOperations.ValidateCheckpoint,
             stateDependencies=Raider.Services.RaidAudit.GetSavedReferenceDependencies,
@@ -473,7 +477,7 @@ function SyncRuntime.Stop()
     end
     onlineOfficers=nil;worldReadyPending=nil;worldInstance=nil;registered=nil;nextWake=nil;rosterAt=nil;rosterRetry=nil;changed=nil;statusChanged=nil;statusRefreshAt=nil;maintenanceArmed=false;lastRosterFailure=nil
     lootRefresh={};lootRefreshAt=nil
-    groupMembers={};groupChanged=nil
+    groupMembers={};groupChanged=nil;inRaidGroup=false
     maintenanceJob=nil;maintenanceSeed=nil;maintenanceCursor=nil
     maintenance={};waitingConfirmation={};compactedAt={};ForgetTransfers()
     if Raider.Modules.RaidSync then Raider.Modules.RaidSync.Close() end
