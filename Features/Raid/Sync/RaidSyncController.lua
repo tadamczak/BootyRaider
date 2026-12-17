@@ -391,6 +391,7 @@ function SyncRuntime.RefreshAuthority()
             raidLabel=function(id) return runtime.replica.GetSyncRaidLabel(id) or "with name pending" end,
             describeTransfer=runtime.replica.DescribeSyncTransfer,
             isRaidEnabled=function(id) return runtime.replica.IsRaidSyncEnabled(id) end,
+            isSessionDeleted=runtime.replica.IsSessionDeleted,
             getPendingRaidIds=function() return runtime.replica.GetPendingRaidIds() end,
             onRaidCaughtUp=function(id)
                 ForgetTransfers(nil,id,"receive",true)

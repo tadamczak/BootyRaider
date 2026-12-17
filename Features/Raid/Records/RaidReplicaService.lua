@@ -450,11 +450,15 @@ function Replica.Create(options)
         if CatchingUp(id) then
             state.deferred[id]=true
             local visible=state.catalogEntries[id]
-            if visible and not visible.sessionRemoved and api.IsSessionDeleted(id) then
+            local deleted=api.IsSessionDeleted(id)
+            if visible and not visible.sessionRemoved and deleted then
                 -- A terminal deletion supersedes the last published active row.
                 -- Leave the projection hold in place for everything else.
                 state.catalogEntries[id]=nil;state.catalog=nil;state.raidInfo[id]=nil
                 if options.onChanged then options.onChanged(id) end
+            end
+            if deleted and db.raidAttendance and Canonical(db.raidAttendance.syncRaidId)==id then
+                state.pendingList=nil;state.dirty[id]=true
             end
         else state.catalog=nil;if not state.dirty[id] then state.pendingList=nil end;state.dirty[id]=true end
         state.revision=state.revision+1
@@ -610,7 +614,9 @@ function Replica.Create(options)
             if lootKeys then cache.count=table.getn(raid.operationIds) end
         end
         Queue(operation.raidId,not all and names or nil,lootKeys)
-        if localChange and state.transport and state.transport.NotifyChanged then state.transport:NotifyChanged(operation.raidId) end
+        if localChange and state.transport and state.transport.NotifyChanged then
+            state.transport:NotifyChanged(operation.raidId,operation.kind=="raid.leave")
+        end
         if options.wake then options.wake() end
     end
     local function Commit(id,kind,changes,detail,audit)
@@ -1132,6 +1138,7 @@ function Replica.Create(options)
         return history and history.raids or nil
     end
     local function JobValid(job)
+        if job.heldRecovery then return Canonical(job.id)==job.id and not api.IsSessionDeleted(job.id) end
         local raid=Raid(job.id)
         if job.archiveHistoryInputs then
             -- Another projection may replace saved history between slices. A
@@ -1828,6 +1835,16 @@ function Replica.Create(options)
             if snapshotRequests[job.id]~=snapshotRequest then snapshotRequest=nil end
             if request then recoveries[job.id]=nil end
             if snapshotRequest then snapshotRequests[job.id]=nil end
+            if job.heldRecovery then
+                if request then
+                    local ok,reason=CompleteRecovery(job.id,request,job.recoveryAttendance,job.localFacts)
+                    if request.callback then request.callback(ok,reason,job.id) end
+                end
+                if job.receiptIndexes and Raider.Services.Raid.InstallOrdinaryLootIndex then
+                    for list,index in pairs(job.receiptIndexes) do Raider.Services.Raid.InstallOrdinaryLootIndex(list,index) end
+                end
+                job.published=true;return
+            end
             for field,value in pairs(job.histories or {}) do db[field]=value end
             state.conflictCache=state.conflictCache or {};state.conflictCache[job.id]=job.conflicts;publishedConflicts[job.id]=job.conflicts
             lootCaches[job.id]=job.cache;lootChanges[job.id]=nil;state.projected[job.id]=true;state.waiting[job.id]=nil;state.revision=state.revision+1
@@ -1940,7 +1957,8 @@ function Replica.Create(options)
             if Canonical(id)~=id then
                 state.pendingList=nil;state.dirty[id]=nil;jobs[id]=nil
                 FailPreparation(id,"This raid was merged into another session. Refresh and try again.")
-            elseif CatchingUp(id) then
+            elseif CatchingUp(id) and not (jobs[id] and jobs[id].heldRecovery and JobValid(jobs[id]))
+                and not (db.raidAttendance and Canonical(db.raidAttendance.syncRaidId)==id and api.IsSessionDeleted(id)) then
                 state.pendingList=nil;state.dirty[id]=nil;state.deferred[id]=true;jobs[id]=nil
                 FailPreparation(id,synchronizationPending)
             elseif Raider.Services.RaidConflict.IsReconciling and Raider.Services.RaidConflict.IsReconciling(db.raidJournal,id) then
@@ -2044,7 +2062,7 @@ function Replica.Create(options)
         if localFacts or active and active.syncLocalAuditFailure then return false,"Save the current raid successfully before recovering a session. Confirmed loot or loot-right changes are still recorded only locally." end
         if active and active.syncRaidId and Canonical(active.syncRaidId)~=id then return false,"Save or end your current session before recovering another raid." end
         if api.IsSessionDeleted(id) then return false,"This active session was deleted. Load its saved snapshot to start a new session." end
-        if Raw({records=Raid(id).records},"raid:lifecycle")=="ended" and not request.viewEnded then return false,"This raid was explicitly ended. Its history is still available." end
+        if (attendance.syncEnded or Raw({records=Raid(id).records},"raid:lifecycle")=="ended") and not request.viewEnded then return false,"This raid was explicitly ended. Its history is still available." end
         if CatchingUp(id) then attendance.syncRecoveryNotice="Recovered partial agreed data. Synchronization is incomplete; later updates may change this session." end
         if options.restore then local ok,message=options.restore(attendance);if ok==false then return false,message end
         else db.raidAttendance=attendance end
@@ -2074,14 +2092,19 @@ function Replica.Create(options)
         local allowed,reason=Authorized();if not allowed then return false,reason end
         id=Canonical(id)
         if api.IsSessionDeleted(id) then return false,"This active session was deleted. Load its saved snapshot to start a new session." end
-        if CatchingUp(id) then return false,synchronizationPending end
+        local value=prepared[id]
+        local held=CatchingUp(id)
+        local published=state.catalogEntries[id]
+        if held and (viewEnded or not value or not published or published.state=="ended") then return false,synchronizationPending end
         local active=db.raidAttendance
         if active and active.syncRaidId and Canonical(active.syncRaidId)~=id then return false,"Save or end your current session before recovering another raid." end
         if recoveries[id] then return false,"This raid is already being prepared." end
         recoveries[id]={viewEnded=viewEnded,callback=onComplete}
-        local value=prepared[id];local attendance=api.GetPreparedProjection(id)
+        local attendance
+        if held then attendance=value.attendance else attendance=api.GetPreparedProjection(id) end
         if attendance then
             local job=NewBuild(id);job.attendance=value.attendance;job.statistic=value.statistic;job.snapshot=value.snapshot;job.conflicts=state.conflictCache and state.conflictCache[id] or {};job.complete=true;job.recoveryOnly=true
+            if held then job.heldRecovery=true;state.deferred[id]=true end
             jobs[id]=job;state.pendingList=nil;state.dirty[id]=true;if options.wake then options.wake() end;return true,"pending"
         end
         jobs[id]=nil;local ok,message=api.BeginProjection(id)
@@ -2252,8 +2275,9 @@ function Replica.Create(options)
         local pending={}
         local seen
         for _,peer in ipairs(peers or {}) do
-            if peer.available and peer.inCurrentGroup and peer.activeRaidId then
-                local id=Canonical(peer.activeRaidId)
+            local advertised=peer.activeRaidId or peer.drainingRaidId
+            if peer.available and peer.inCurrentGroup and advertised then
+                local id=Canonical(advertised)
                 if not seen then RaidList();seen={} end
                 if not seen[id] and not state.catalogEntries[id] and not api.IsSessionDeleted(id) then
                     seen[id]=true

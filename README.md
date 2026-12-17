@@ -4,7 +4,7 @@ Raid and loot management for **WoW 1.12**, standalone or in **BootySuite**.
 
 - Record raid sessions, attendance, loot and Soft Reserves.
 - Use **Fix SR** to approve individual Soft Reserves that require loot-rights exceptions.
-- Use **New Raid** to start a separate session, up to 10 active sessions. Join shared sessions from **Active Raids** once their first sync finishes.
+- Use **New Raid** to start a separate session, up to 10 active sessions. Join shared sessions from **Active Raids** after their first sync. Downloaded sessions can be reopened while updates are pending.
 - Run loot rolls and Master Loot with raid-specific rules and presets. SR winners must be online when the roll ends.
 - Silverback Bank uses Silverback loot rules. Officer Wukong uses the loot rank in Officer's Note and defaults to Chimp.
 - View Raid Stats and CSR. Officers sync their group's active raid and guild CSR rules while raiding. Sync for other raids resumes after leaving the raid group.

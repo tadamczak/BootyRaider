@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.2-dev.5 — 2026-12-18
+
+- Rejoin downloaded active sessions during sync, finish first sync after leaving, and share unsaved session deletions while grouped.
+
 ## 2.2.2-dev.4 — 2026-12-18
 
 - Approve selected SR loot-rights exceptions in Fix SR and toggle them by clicking the checkbox or label.

@@ -360,6 +360,28 @@ function Sync.New(options)
         return labels
     end
     local function ActiveRaid() local id=Value(options.activeRaidId);return Allowed(id) and id or nil end
+    local function IsGroupPeer(peer)
+        return peer.connected and not peer.unavailable and not peer.blocked and options.isGroupMember and options.isGroupMember(peer.name)
+    end
+    local function DrainingRaid(owner)
+        local id=owner.drainingRaidId
+        if id and Now()<owner.drainUntil and Allowed(id) and not (options.isSessionDeleted and options.isSessionDeleted(id)) then return id end
+    end
+    function self:LocalDrainingRaid()
+        if not ActiveRaid() then return DrainingRaid(self) end
+    end
+    function self:ReadActiveAdvertisement(peer,payload)
+        local generation=payload.activeGeneration or payload.generation
+        if peer.activeGeneration and generation<peer.activeGeneration then return end
+        local id=Allowed(payload.activeRaidId) and payload.activeRaidId or nil
+        local draining=not id and payload.drainingRaidId or nil
+        if peer.activeRaidId~=id or peer.drainingRaidId~=draining or peer.activeSessionCheckUntil then
+            self.statusDirty=true
+            if peer.deferredRaids and (id or draining) then peer.deferredRaids[id or draining]=nil end
+        end
+        if draining and peer.drainingRaidId~=draining then peer.drainUntil=Now()+4*Sync.limits.timeout end
+        peer.activeGeneration=generation;peer.activeRaidId=id;peer.drainingRaidId=draining;peer.activeSessionCheckUntil=nil
+    end
     local function Summary(offset,limit,priority)
         return self.journal.GetSyncSummary(self.db,offset,limit,priority,Allowed,self.db.raidSyncPolicyRevision or 0)
     end
@@ -390,7 +412,7 @@ function Sync.New(options)
         return rules
     end
     local function Priority(raidId)
-        if raidId and (raidId==self:CSRRulesId() or raidId==ActiveRaid()) then return 1 end
+        if raidId and (raidId==self:CSRRulesId() or raidId==ActiveRaid() or raidId==self:LocalDrainingRaid()) then return 1 end
         local shared
         for _,peer in pairs(self.peers) do
             if raidId and peer.activeRaidId==raidId and peer.connected and not peer.unavailable and not peer.blocked then
@@ -398,6 +420,7 @@ function Sync.New(options)
                 if options.isGroupMember and options.isGroupMember(peer.name) then return 1 end
                 shared=true
             end
+            if raidId and IsGroupPeer(peer) and DrainingRaid(peer)==raidId then return 1 end
         end
         if shared then return 2 end
         local priority=options.priority and options.priority(raidId) or 3
@@ -414,11 +437,15 @@ function Sync.New(options)
         if not raidId or not options.backgroundAllowed or Value(options.backgroundAllowed)==true or raidId==self:CSRRulesId() then return true end
         local active=ActiveRaid()
         if active then return active==raidId end
+        local groupActive,draining
         for _,peer in pairs(self.peers) do
-            if peer.activeRaidId==raidId and peer.connected and not peer.unavailable and not peer.blocked
-                and options.isGroupMember and options.isGroupMember(peer.name) then return true end
+            if IsGroupPeer(peer) then
+                if peer.activeRaidId==raidId then return true end
+                if peer.activeRaidId then groupActive=true
+                elseif DrainingRaid(peer)==raidId then draining=true end
+            end
         end
-        return false
+        return not groupActive and (draining or self:LocalDrainingRaid()==raidId)
     end
     local function Runnable(priority,raidId)
         if not GroupAllows(raidId) then return false,"raid-group" end
@@ -448,9 +475,16 @@ function Sync.New(options)
         return payload and (payload.raidId or payload.operation and payload.operation.raidId or payload.receipt and payload.receipt.raidId)
     end
     local controlMessages={["raid-summary"]=true,["caught-up"]=true,deferred=true,["state-reset"]=true,["state-cancel"]=true}
+    function self:IsEmptySessionDeletion(operation)
+        if type(operation)~="table" or operation.kind~="raid.session.delete" or type(operation.changes)~="table" or Count(operation.changes)~=1 then return false end
+        local change=operation.changes[1]
+        local value=type(change)=="table" and change.value
+        return type(value)=="table" and type(change.key)=="string" and string.find(change.key,"^raid:session%-deleted:")
+            and value.snapshot==false and value.statistic==false
+    end
     function self:DataRaid(work)
         local kind=work.messageKind or work.payload and work.payload.type
-        if not controlMessages[kind] then return WorkRaid(work) end
+        if not work.sessionDeletion and not controlMessages[kind] and not (work.payload and self:IsEmptySessionDeletion(work.payload.operation)) then return WorkRaid(work) end
     end
     local function PauseClock(work,allowed)
         if not work or not work.activity then return end
@@ -610,7 +644,8 @@ function Sync.New(options)
         return true,"source-deferred"
     end
     local function QueueShared(payload,priority,recipients,allowSingle)
-        if Count(self.outbox)>=Sync.limits.outbox then return false,"outbox-backpressure" end
+        local limit=Sync.limits.outbox+(self:IsEmptySessionDeletion(payload.operation) and Sync.limits.controlOutbox or 0)
+        if Count(self.outbox)>=limit then return false,"outbox-backpressure" end
         local audience,count={},0
         for name,peer in pairs(self.peers) do if peer.connected and not peer.unavailable and not peer.blocked and (not recipients or recipients[name]==peer.session) then audience[name]=peer.session;count=count+1 end end
         if count<(allowSingle and 1 or 2) then return false,"single-recipient" end
@@ -621,10 +656,15 @@ function Sync.New(options)
         return true
     end
     local function CopyAudience(audience) local copy={};for name,session in pairs(audience) do copy[name]=session end;return copy end
-    local function Primary(audience,exclude)
-        local chosen
+    local function Primary(audience,exclude,groupPreferred)
+        local chosen,chosenInGroup
         for name,session in pairs(audience or emptyValues) do local peer=self.peers[name]
-            if name~=exclude and peer and peer.connected and not peer.unavailable and not peer.blocked and peer.session==session and (not chosen or name<chosen) then chosen=name end
+            if name~=exclude and peer and peer.connected and not peer.unavailable and not peer.blocked and peer.session==session then
+                local inGroup=groupPreferred and IsGroupPeer(peer) and true or false
+                if not chosen or inGroup and not chosenInGroup or inGroup==chosenInGroup and name<chosen then
+                    chosen=name;chosenInGroup=inGroup
+                end
+            end
         end
         return chosen
     end
@@ -1475,7 +1515,9 @@ function Sync.New(options)
             local previous=snapshot.entries[payload.offset]
             self:AttachSummaryLabels(summary,previous and previous.raidId)
             local queued=Queue(peer.name,{type="summary",request=payload.request,summary=summary,activeRaidId=ActiveRaid(),
-                generation=snapshot.generation,transferPlan=self.transferPlanning,historyProgressVersion=StateEnabled() and 1 or nil,
+                activeGeneration=snapshot.generation~=self.generation and self.generation or nil,
+                drainingRaidId=self:LocalDrainingRaid(),generation=snapshot.generation,
+                transferPlan=self.transferPlanning,historyProgressVersion=StateEnabled() and 1 or nil,
                 csrRules=self:CSRRulesId() and true or nil},1)
             if not queued then return Busy() end
             peer.advertised=peer.advertised or {}
@@ -1541,7 +1583,9 @@ function Sync.New(options)
         end
         if kind=="raid-summary" then
             if not Text(payload.raidId,300) or not ValidateSummary(payload.summary) or not Integer(payload.offset,9007199254740991) or not Integer(payload.generation,9007199254740991) then return Reject("invalid-summary",peer.name) end
-            if payload.activeRaidId~=nil and not Text(payload.activeRaidId,300) then return Reject("invalid-active-raid",peer.name) end
+            if payload.activeRaidId~=nil and not Text(payload.activeRaidId,300)
+                or payload.drainingRaidId~=nil and not Text(payload.drainingRaidId,300)
+                or payload.activeGeneration~=nil and not Integer(payload.activeGeneration,9007199254740991) then return Reject("invalid-active-raid",peer.name) end
             if not Allowed(payload.raidId) then return true,"raid-sync-disabled" end
             for _,entry in ipairs(payload.summary.entries) do if entry.raidId~=payload.raidId then return Reject("invalid-summary",peer.name) end end
             if payload.csrSequence~=nil or payload.csrOrigin~=nil then
@@ -1568,7 +1612,7 @@ function Sync.New(options)
             if payload.transferPlan==true then peer.transferPlan=true end
             local summary={schema=self.journal.schema,entries={},raidId=payload.raidId};peer.liveSummaries[payload.raidId..":"..payload.offset]=summary
             cursor.offset=cursor.offset+Count(payload.summary.entries)
-            peer.activeRaidId=Allowed(payload.activeRaidId) and payload.activeRaidId or nil
+            self:ReadActiveAdvertisement(peer,payload)
 
             payload.summary.generation=payload.generation
             peer.urgentRanges=peer.urgentRanges or {}
@@ -1623,7 +1667,9 @@ function Sync.New(options)
             if request.payload.type~="summary-request" or not ValidateSummary(payload.summary) then return Reject("invalid-summary",peer.name) end
             if payload.summary.nextOffset and (payload.summary.nextOffset<=request.payload.offset
                 or payload.summary.nextOffset>payload.summary.total or Count(payload.summary.entries)==0) then return Reject("invalid-summary-cursor",peer.name) end
-            if payload.activeRaidId~=nil and not Text(payload.activeRaidId,300) then return Reject("invalid-active-raid",peer.name) end
+            if payload.activeRaidId~=nil and not Text(payload.activeRaidId,300)
+                or payload.drainingRaidId~=nil and not Text(payload.drainingRaidId,300)
+                or payload.activeGeneration~=nil and not Integer(payload.activeGeneration,9007199254740991) then return Reject("invalid-active-raid",peer.name) end
             if not Integer(payload.generation,9007199254740991) then return Reject("invalid-summary-generation",peer.name) end
             if request.payload.offset>0 and tostring(payload.generation)~=request.generation then
                 peer.needsSummary=true;peer.offset=0;peer.inventory=nil;peer.summary=nil;DropRequest(request)
@@ -1639,9 +1685,7 @@ function Sync.New(options)
             peer.summary=payload.summary;peer.needsSummary=false;DropRequest(request)
             local observed,failure=ObserveInventory(peer,payload.summary,request.payload.offset,nil,labels)
             if not observed then return Reject(failure,peer.name) end
-            local activeRaidId=Allowed(payload.activeRaidId) and payload.activeRaidId or nil
-            if peer.activeSessionCheckUntil or peer.activeRaidId~=activeRaidId then self.statusDirty=true end
-            peer.activeRaidId=activeRaidId;peer.activeSessionCheckUntil=nil
+            self:ReadActiveAdvertisement(peer,payload)
             self:CompletePeerRecovery(peer)
             return true
         elseif kind=="operation" then
@@ -2079,8 +2123,9 @@ function Sync.New(options)
             local status=paused and "Checking officer access" or not authorized and "No officer access" or stoppedHere and "Sync turned off" or blockedHere and "Blocked" or interruptedHere and "Sync interrupted" or connecting and "Connecting" or peer.unavailable and "Unavailable" or stale and "Possibly stale"
                 or activity and "Synchronizing" or received and "Received changes" or "Available"
             local syncState=stoppedHere and "stopped" or blockedHere and "error" or interruptedHere and "interrupted" or paused and "pending" or connecting and "pending" or not fresh and "offline" or activity and "pending" or "synced"
-            table.insert(peers,{name=name,status=status,syncState=syncState,activeRaidId=peer.activeRaidId,available=fresh,compatible=true,lastSeen=peer.seen,confirmed=received,activity=activity,requestedRaidCount=requestedRaidCount,
-                 activeRaidName=InventoryRaidLabel(peer,peer.activeRaidId),
+            local drainingId=not raidId and not peer.activeRaidId and DrainingRaid(peer) or nil
+            table.insert(peers,{name=name,status=status,syncState=syncState,activeRaidId=peer.activeRaidId,drainingRaidId=drainingId,available=fresh,compatible=true,lastSeen=peer.seen,confirmed=received,activity=activity,requestedRaidCount=requestedRaidCount,
+                 activeRaidName=InventoryRaidLabel(peer,peer.activeRaidId or drainingId),
                  inCurrentGroup=not raidId and fresh and not paused and options.isGroupMember and options.isGroupMember(name) or nil,
                  activeSessionPending=fresh and not paused and peer.activeSessionCheckUntil and Now()<peer.activeSessionCheckUntil and true or nil,
                  rtt=authorized and RoundTripSummary(peer) or nil,reasonLabel=stoppedHere and "Sync turned off" or interruptedHere and authorized and not paused and peer.interruptedLabel or nil,
@@ -2273,18 +2318,25 @@ function Sync.New(options)
         self.generation=self.generation+1;self.announce=true;self.statusDirty=true
         return true
     end
-    function self:NotifyChanged(raidId)
+    function self:NotifyChanged(raidId,leaving)
         local ready,reason=Ready()
         if not ready and reason~="directory-not-ready" then return false end
         if raidId and not Allowed(raidId) then return true end
         self.overallCache=nil
+        if leaving and options.backgroundAllowed and not Value(options.backgroundAllowed) then
+            -- The editor closes before the next network tick. Keep the last
+            -- group session eligible long enough to finish its publication.
+            self.drainingRaidId=raidId;self.drainUntil=Now()+4*Sync.limits.timeout
+        elseif ActiveRaid() and ActiveRaid()~=self.drainingRaidId then self.drainingRaidId=nil end
         local csrOperation
         if raidId and self.journal.GetLatestOperation then
             local operation=self.journal.GetLatestOperation(self.db,raidId)
             if operation and raidId~=self:CSRRulesId() and operation.author==self.actor and self.lastSharedOperation~=operation.id then
                 local csr=self:IsCSROperation(operation)
                 if csr then csrOperation=operation end
-                local queued=GroupAllows(raidId) and QueueShared({type="operation",operation=operation,raidId=raidId},(csr or Priority(raidId)==1) and 0 or Priority(raidId),nil,csr)
+                local deletion=self:IsEmptySessionDeletion(operation)
+                local queued=(deletion or GroupAllows(raidId)) and QueueShared({type="operation",operation=operation,raidId=raidId},
+                    (deletion or csr or Priority(raidId)==1) and 0 or Priority(raidId),nil,deletion or csr)
                 if queued then self.lastSharedOperation=operation.id end
             end
         end
@@ -2309,6 +2361,7 @@ function Sync.New(options)
     end
     function self:RefreshSchedulingPolicy()
         self.overallCache=nil
+        if options.backgroundAllowed and Value(options.backgroundAllowed) then self.drainingRaidId=nil end
         if self.deferredOffers then self.deferredOffers=nil;self.generation=self.generation+1;self.announce=true end
         return true
     end
@@ -2409,7 +2462,7 @@ function Sync.New(options)
             end
             local returning=peer.unavailable or not peer.connected
             if returning then
-                peer.failureKey=nil;peer.activeRaidId=nil
+                peer.failureKey=nil;peer.activeRaidId=nil;peer.drainingRaidId=nil;peer.activeGeneration=nil
                 peer.activeSessionCheckUntil=Now()+Sync.limits.timeout
                 self.statusDirty=true
             end
@@ -3209,6 +3262,7 @@ function Sync.New(options)
             local operation=message.payload.type=="operation" and message.payload.operation
             if operation and not Allowed(operation.raidId) then return end
             self.encoding={messageKind=message.payload.type,transferKind=message.transferKind,stateToken=message.payload.type=="state-page" and message.payload.token or nil,audience=message.payload.audience,wireAudience=message.payload.audience,target=message.target,priority=message.priority,raidId=message.payload.raidId or operation and operation.raidId,responseRequest=message.payload.request,job=self.codec.BeginEncode(message.payload),
+                sessionDeletion=self:IsEmptySessionDeletion(operation),
                 requestId=FindRequest(message.target,message.payload.request) and message.payload==FindRequest(message.target,message.payload.request).payload and message.payload.request or nil,
                 advertisement=(message.payload.type=="summary" or message.payload.type=="raid-summary") and {generation=message.payload.generation,entries=message.payload.summary.entries} or nil,
                 receipt=operation and {audience=message.payload.audience and CopyAudience(message.payload.audience) or nil,peer=message.target,peerSession=self.peers[message.target] and self.peers[message.target].session,
@@ -3222,14 +3276,15 @@ function Sync.New(options)
         if failure then Reject(failure,encoding.target,"encode");return end
         self.sequence=self.sequence+1
         local recipient=self.peers[encoding.target]
-        local ackPeer=encoding.audience and Primary(encoding.audience)
+        local preferGroup=encoding.priority==0 and options.backgroundAllowed and not Value(options.backgroundAllowed)
+        local ackPeer=encoding.audience and Primary(encoding.audience,nil,preferGroup)
         if encoding.audience and not ackPeer or not encoding.audience and (not recipient or recipient.unavailable or recipient.blocked) then return end
         local session=self.session..":"..(encoding.audience and "*" or recipient.session)
         local size=math.min(160,Sync.limits.packet-string.len(encoding.target)-string.len(session)-44-(ackPeer and string.len(ackPeer)+1 or 0))
         if size<32 then Reject("chunk-envelope-limit",encoding.target,"encode");return end
         local total=math.ceil(string.len(text)/size)
         if total>16384 then Reject("chunk-count-limit",encoding.target,"encode");return end
-        self.outgoing={messageKind=encoding.messageKind,transferKind=encoding.transferKind,stateToken=encoding.stateToken,audience=encoding.audience,wireAudience=encoding.wireAudience,ackPeer=ackPeer,raidId=encoding.raidId,target=encoding.target,session=session,id=tostring(self.sequence),priority=encoding.priority,text=text,size=size,total=total,ack=0,sent=0,activity=Now(),attempts=0,requestId=encoding.requestId,responseRequest=encoding.responseRequest,advertisement=encoding.advertisement}
+        self.outgoing={messageKind=encoding.messageKind,transferKind=encoding.transferKind,stateToken=encoding.stateToken,audience=encoding.audience,wireAudience=encoding.wireAudience,ackPeer=ackPeer,raidId=encoding.raidId,target=encoding.target,session=session,id=tostring(self.sequence),priority=encoding.priority,text=text,size=size,total=total,ack=0,sent=0,activity=Now(),attempts=0,requestId=encoding.requestId,responseRequest=encoding.responseRequest,advertisement=encoding.advertisement,sessionDeletion=encoding.sessionDeletion}
         if encoding.receipt then
             if CountMap(self.sentOperations)>=128 then
                 local oldest
@@ -3271,6 +3326,7 @@ function Sync.New(options)
         end
         local now=Now()
         self:UpdateThroughput(now)
+        if self.drainingRaidId and now>=self.drainUntil then self.drainingRaidId=nil;self.statusDirty=true end
         RefreshPauses()
         self.turbo:Tick(now)
         self:RefillTokens(now)
@@ -3279,6 +3335,7 @@ function Sync.New(options)
             if peer.activeSessionCheckUntil and now>=peer.activeSessionCheckUntil then
                 peer.activeSessionCheckUntil=nil;self.statusDirty=true
             end
+            if peer.drainingRaidId and now>=peer.drainUntil then peer.drainingRaidId=nil;self.statusDirty=true end
             for id,progress in pairs(peer.advertised or emptyValues) do
                 if progress.transferring and Serving(name,id) then progress.activity=now end
                 local snapshotExpired=progress.transferKind=="snapshot" and progress.snapshotToken and not (self.stateCache and self.stateCache[progress.snapshotToken])
@@ -3335,7 +3392,8 @@ function Sync.New(options)
                             if offset==0 and not (peer.inventory and peer.inventory.raids[id]) then self:AttachSummaryLabels(summary) end
                             self.sequence=self.sequence+1
                             local delta={type="raid-summary",request=self.sequence,raidId=id,offset=offset,summary=summary,generation=snapshot.generation,
-                                activeRaidId=ActiveRaid(),transferPlan=self.transferPlanning}
+                                activeRaidId=ActiveRaid(),activeGeneration=snapshot.generation~=self.generation and self.generation or nil,
+                                drainingRaidId=self:LocalDrainingRaid(),transferPlan=self.transferPlanning}
                             local tip=peer.csrTips and peer.csrTips[id]
                             if tip then
                                 for _,entry in ipairs(summary.entries) do
@@ -3386,7 +3444,8 @@ function Sync.New(options)
                 if done then
                     local id=type(payload)=="table" and (payload.raidId or type(payload.operation)=="table" and payload.operation.raidId)
                     local rank=id and (self:IsCSROperation(payload.operation) and 0 or Priority(id))
-                    if not failure and type(payload)=="table" and (payload.type=="operation" or payload.type=="state-page") and rank and not Runnable(rank,id) then
+                    if not failure and type(payload)=="table" and (payload.type=="operation" or payload.type=="state-page") and rank
+                        and not self:IsEmptySessionDeletion(payload.operation) and not Runnable(rank,id) then
                         decode.payload=payload;decode.job=nil;decode.priority=rank;decode.raidId=id;break
                     end
                     held=not failure and not self:DecodeReady(decode,payload)
@@ -3519,7 +3578,7 @@ function Sync.New(options)
         if self.backgroundOutgoing and Runnable(self.backgroundOutgoing.priority,self:DataRaid(self.backgroundOutgoing)) then return true end
         if self.backgroundEncoding and Runnable(self.backgroundEncoding.priority,self:DataRaid(self.backgroundEncoding)) then return true end
         if self.backgroundRequest and Runnable(self.backgroundRequest.priority,self.backgroundRequest.payload.raidId) then return true end
-        if Count(self.controls)>0 or self.announce or self.discoveryAt or self.pathAnnouncementAt or self.deltaAt or self:GetRecoveryWake() then return true end
+        if Count(self.controls)>0 or self.announce or self.discoveryAt or self.pathAnnouncementAt or self.deltaAt or self.drainingRaidId or self:GetRecoveryWake() then return true end
         if self.request and Runnable(self.request.priority,self.request.payload.raidId) then return true end
         for _,transfer in pairs(self.incoming) do if Runnable(transfer.priority,transfer.raidId) then return true end end
         if self.outgoing and Runnable(self.outgoing.priority,self:DataRaid(self.outgoing)) then return true end
@@ -3532,7 +3591,7 @@ function Sync.New(options)
         end
         for _,peer in pairs(self.peers) do
             if peer.connected and not peer.blocked and not peer.unavailable then
-                if peer.activeSessionCheckUntil then return true end
+                if peer.activeSessionCheckUntil or peer.drainingRaidId then return true end
                 if next(peer.completionPending or emptyValues) then return true end
                 for id,progress in pairs(peer.advertised or emptyValues) do if progress.transferring and progress.sent and Runnable(Priority(id),id) then return true end end
             end
@@ -3610,6 +3669,7 @@ function Sync.New(options)
         for _,entry in ipairs(self.exports) do if Runnable(entry.priority,entry.raidId or entry.operation and entry.operation.raidId) and Count(self.outbox)<Sync.limits.outbox then return now end end
         if not self.outgoing then for _,entry in ipairs(self.outbox) do if Runnable(entry.priority,entry.raidId or self:DataRaid(entry)) then return now end end end
         local wake=self.discoveryAt
+        if self.drainingRaidId and (not wake or self.drainUntil<wake) then wake=self.drainUntil end
         if self.throughputAt and (not wake or self.throughputAt<wake) then wake=self.throughputAt end
         local turboWake=self.turbo:NextWake(now)
         local turboReady=self.turbo:PacketReady(now)
@@ -3650,6 +3710,7 @@ function Sync.New(options)
             if peer.connected and not peer.blocked and not peer.unavailable then
                 local checkUntil=peer.activeSessionCheckUntil
                 if checkUntil and (not wake or checkUntil<wake) then wake=checkUntil end
+                if peer.drainingRaidId and (not wake or peer.drainUntil<wake) then wake=peer.drainUntil end
                 if next(peer.completionPending or emptyValues) and Count(self.outbox)<Sync.limits.outbox then return now end
                 for id,progress in pairs(peer.advertised or emptyValues) do
                     if progress.transferring and progress.sent and Runnable(Priority(id),id) then local deadline=progress.activity+Sync.limits.timeout;if not wake or deadline<wake then wake=deadline end end
