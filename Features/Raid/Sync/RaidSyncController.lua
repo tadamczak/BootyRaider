@@ -5,6 +5,7 @@ local runtime,nextWake,changed,statusChanged,registered,rosterAt,rosterRetry,las
 local statusRefreshAt
 local lootRefresh,lootRefreshAt={},nil
 local onlineOfficers,worldReadyPending,worldInstance
+local groupMembers,groupChanged={},nil
 local transferStarts,transferStartCount,transferOrder={},0,0
 local transferLogLimit=100
 
@@ -93,18 +94,31 @@ end
 function SyncRuntime.WantsDirectory()
     return Raider.active and type(SendAddonMessage)=="function" and Raider.Database.GetSetting("raidSyncEnabled")~=false
 end
+local function GroupSize()
+    local raid=type(GetNumRaidMembers)=="function" and GetNumRaidMembers() or 0
+    if raid>0 then return raid,true end
+    return type(GetNumPartyMembers)=="function" and GetNumPartyMembers() or 0,false
+end
+local function RefreshGroupMembers()
+    for name in pairs(groupMembers) do groupMembers[name]=nil end
+    local count,raid=GroupSize()
+    local token=raid and "raid" or "party"
+    for index=1,count do
+        local name=UnitName(token..index)
+        if name then groupMembers[name]=true end
+    end
+end
 function SyncRuntime.CanJoinRaid(id)
     if not runtime or not runtime.replica then return true end
-    local raidCount=type(GetNumRaidMembers)=="function" and GetNumRaidMembers() or 0
-    local partyCount=type(GetNumPartyMembers)=="function" and GetNumPartyMembers() or 0
-    if raidCount==0 and partyCount==0 then return true end
+    local count,raid=GroupSize()
+    if count==0 then return true end
     local own=runtime.replica.GetJoinedRaidId()
     if own and own~=id then return false,"An active session already exists. Join it from Active raid sessions." end
     local peers=runtime.replica.GetStatus().peers
     if table.getn(peers)==0 then return true end
-    for index=1,(raidCount>0 and raidCount or partyCount) do
+    for index=1,count do
         local name
-        if raidCount>0 then name=GetRaidRosterInfo(index) else name=UnitName("party"..index) end
+        if raid then name=GetRaidRosterInfo(index) else name=UnitName("party"..index) end
         for _,peer in ipairs(peers) do
             if not id and peer.available and peer.name==name and peer.syncState=="pending" then return false,"Checking the active session with "..name.."." end
             if peer.available and peer.name==name and peer.activeRaidId and peer.activeRaidId~=id then
@@ -122,7 +136,7 @@ local function MaintenanceReady()
         and (not runtime.raidSync or not runtime.raidSync:HasWork())
 end
 local function HasWork()
-    return changed or statusChanged or lootRefreshAt or rosterAt or MaintenanceReady() or runtime and runtime.replica and runtime.replica.HasWork()
+    return changed or statusChanged or lootRefreshAt or rosterAt or groupChanged or MaintenanceReady() or runtime and runtime.replica and runtime.replica.HasWork()
         or runtime and runtime.raidSync and runtime.raidSync:HasWork()
 end
 local function QueueMaintenance(id,initial)
@@ -189,6 +203,11 @@ function SyncRuntime.Tick()
     -- Wake clears the deadline when client events add work. Until then, avoid
     -- walking peers, queues and maintenance state on every rendered frame.
     if not HasWork() then this:SetScript("OnUpdate",nil);nextWake=nil;return end
+    if groupChanged then
+        groupChanged=nil
+        RefreshGroupMembers()
+        if runtime.raidSync then runtime.raidSync:RefreshSchedulingPolicy() end
+    end
     -- Local projection and history maintenance can run while transport sleeps.
     if runtime.raidSync and runtime.raidSync:HasWork() then runtime.raidSync:Tick() end
     if rosterAt and now>=rosterAt then
@@ -239,11 +258,14 @@ function SyncRuntime.QueueLootRefresh(id,names)
     lootRefreshAt=lootRefreshAt or Now()+0.05
     SyncRuntime.Wake()
 end
+function SyncRuntime.OnGroupChanged()
+    if runtime and runtime.raidSync and SyncRuntime.WantsDirectory() then groupChanged=true end
+    SyncRuntime.Wake()
+end
 function SyncRuntime.OnRosterUpdate()
-    if runtime and runtime.raidSync then runtime.raidSync:RefreshSchedulingPolicy() end
     if HiddenRecording() then rosterAt=Now()+0.25
     elseif not rosterRetry then rosterAt=nil end
-    SyncRuntime.Wake()
+    SyncRuntime.OnGroupChanged()
 end
 function SyncRuntime.OnWorldReady(areaChanged)
     if not runtime or not runtime.replica or not SyncRuntime.WantsDirectory() then return false end
@@ -347,6 +369,7 @@ function SyncRuntime.RefreshAuthority()
         worldReadyPending=nil;ForgetTransfers();SyncRuntime.Wake();return false
     end
     if not runtime.raidSync then
+        RefreshGroupMembers()
         runtime.raidSync=Raider.Services.RaidSync.Create({db=Raider.Database.Ensure(),journal=Raider.Services.RaidJournal,
             codec=Raider.Services.RaidSyncCodec,now=Now,actor=function() return UnitName("player") end,scope=Scope,authorize=Authority,
             rttClock=type(GetTime)=="function" and GetTime or nil,authorizeNotice=NoticeAuthority,
@@ -355,6 +378,7 @@ function SyncRuntime.RefreshAuthority()
             presenceRevision=BootyLib.GuildDirectory.GetGeneration,
             send=function(prefix,text,channel) return SendAddonMessage(prefix,text,channel) end,
             activeRaidId=function() return runtime.replica.GetJoinedRaidId() end,
+            isGroupMember=function(name) return groupMembers[name]==true end,
             raidLabel=function(id) return runtime.replica.GetSyncRaidLabel(id) or "with name pending" end,
             describeTransfer=runtime.replica.DescribeSyncTransfer,
             isRaidEnabled=function(id) return runtime.replica.IsRaidSyncEnabled(id) end,
@@ -421,6 +445,7 @@ function SyncRuntime.RefreshAuthority()
     if added then transport:Discover() end
     if worldReadyPending then
         worldReadyPending=nil
+        RefreshGroupMembers()
         transport:RefreshSchedulingPolicy();transport:RefreshPeerPath()
     end
     SyncRuntime.Wake();return ok,reason
@@ -443,6 +468,7 @@ function SyncRuntime.Stop()
     end
     onlineOfficers=nil;worldReadyPending=nil;worldInstance=nil;registered=nil;nextWake=nil;rosterAt=nil;rosterRetry=nil;changed=nil;statusChanged=nil;statusRefreshAt=nil;maintenanceArmed=false;lastRosterFailure=nil
     lootRefresh={};lootRefreshAt=nil
+    groupMembers={};groupChanged=nil
     maintenanceJob=nil;maintenanceSeed=nil;maintenanceCursor=nil
     maintenance={};waitingConfirmation={};compactedAt={};ForgetTransfers()
     if Raider.Modules.RaidSync then Raider.Modules.RaidSync.Close() end

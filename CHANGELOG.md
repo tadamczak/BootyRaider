@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1-dev.1 — 2026-12-17
+
+- Let the current group's shared raid finish syncing and appear in Active Raids while unrelated history is paused.
+
 ## 2.1.0 — 2026-12-14
 
 - Add raid and dialog backgrounds, Settings profile import and protected factory settings.

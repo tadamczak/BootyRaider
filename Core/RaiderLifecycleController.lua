@@ -475,6 +475,7 @@ local function Dispatch()
     if event=="PARTY_MEMBERS_CHANGED" or event=="PARTY_LEADER_CHANGED" then
         local view=Runtime.views.raid
         if view and view.OnGroupChanged then view:OnGroupChanged() end
+        Raider.Modules.RaidSyncRuntime.OnGroupChanged()
     elseif event=="CHAT_MSG_LOOT" then
         local recording,attendance=Runtime.CanRecordRaid()
         if not recording then return end

@@ -365,7 +365,15 @@ function Sync.New(options)
     end
     local function Priority(raidId)
         if raidId and raidId==ActiveRaid() then return 1 end
-        for _,peer in pairs(self.peers) do if peer.connected and peer.activeRaidId==raidId then return 2 end end
+        local shared
+        for _,peer in pairs(self.peers) do
+            if raidId and peer.activeRaidId==raidId and peer.connected and not peer.unavailable and not peer.blocked then
+                -- A group officer may need to download the session before they can join it.
+                if options.isGroupMember and options.isGroupMember(peer.name) then return 1 end
+                shared=true
+            end
+        end
+        if shared then return 2 end
         local priority=options.priority and options.priority(raidId) or 3
         return priority==1 and 1 or priority==2 and 2 or 3
     end
@@ -2846,7 +2854,6 @@ function Sync.New(options)
     end
     local function Schedule()
         local importing=self.stateImport
-        local activeRaid=importing and ActiveRaid()
         if importing then importing.priority=Priority(importing.raidId) end
         if self.request and self.request.priority==0 then return end
         local now=Now()
@@ -2885,7 +2892,7 @@ function Sync.New(options)
                         local rank=Priority(candidate.raidId)
                         local parked=self.backgroundRequest and self.backgroundRequest.payload
                         local duplicate=parked and parked.raidId==candidate.raidId and parked.origin==candidate.origin and parked.first==candidate.first
-                        local activePreempts=importing and candidate.raidId==activeRaid and rank<importing.priority
+                        local activePreempts=importing and rank==1 and importing.priority>1
                         if not duplicate and not (importing and importing.raidId==candidate.raidId)
                             and (activePreempts or not (StateEnabled() and importing and NeedsState(peer,candidate)))
                             and self:RequestRunnable(peer,rank,candidate.raidId) and not (dependencyId and priority<=rank) and Better(peer,rank,chosen,priority) then
@@ -2943,13 +2950,13 @@ function Sync.New(options)
         if chosen and priority<=1 or not inventory and chosen and not self.backgroundRequest then
             if dependencyId then Request(chosen,{type="operation-request",id=dependencyId,urgent=priority==0 or nil},priority)
             else
-                local activePreempts=importing and range.raidId==activeRaid and priority<importing.priority
+                local activePreempts=importing and priority==1 and importing.priority>1
                 local canRequestState=priority~=0 and not range.history and StateEnabled() and (not importing or activePreempts) and not StateDeclined(chosen,range.raidId)
                 local stateWanted=canRequestState and NeedsState(chosen,range)
                 if stateWanted then
                     if activePreempts then
-                        -- Only a selected snapshot for the joined raid needs the
-                        -- single staging slot. A live delta can use its own request.
+                        -- A current raid can take the staging slot from paused
+                        -- background work. A live delta can use its own request.
                         for _,field in ipairs(requestFields) do local request=self[field]
                             if request and request.payload.type=="state-request" and request.payload.raidId==importing.raidId then
                                 Control(table.concat({"C",request.peer,self.session,tostring(request.id)},"~"));DropRequest(request)
