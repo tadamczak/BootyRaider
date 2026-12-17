@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1-dev.3 — 2026-12-17
+
+- Synchronize only the deletion markers for unsaved removed sessions and clear obsolete transfers for their old rosters.
+- Describe retired sessions as deletion markers in the sync log.
+
 ## 2.1.1-dev.2 — 2026-12-17
 
 - Apply local raid-type auto-loot presets when joining an active session.

@@ -1137,6 +1137,7 @@ end
 local HistoryRaidInventory=Journal.GetRaidSyncInventory
 local HistorySummary=Journal.GetSyncSummary
 local HistoryMissing=Journal.GetMissingRanges
+local SkipDeletedPrefix
 function Journal.GetHistorySyncInventory(db,priorityRaidId,includeRaid,policyRevision)
     local page,reason=HistorySummary(db,0,1,priorityRaidId,includeRaid,policyRevision)
     if not page then return nil,reason end
@@ -1150,11 +1151,13 @@ function Journal.GetHistoryMissingRanges(db,summary,limit)
     for position in pairs(summary.entries) do if not Integer(position) or position<1 or position>table.getn(summary.entries) then return nil,"invalid-summary" end end
     for position,entry in ipairs(summary.entries) do
         if type(entry)~="table" or not Text(entry.raidId,300) or not Text(entry.origin,256) or not Integer(entry.first) or entry.first<1 or not Integer(entry.last) or entry.last<entry.first then return nil,"invalid-summary" end
-        if state.raids[entry.raidId] and state.raids[entry.raidId].tombstone then
+        local first=state.raids[entry.raidId] and state.raids[entry.raidId].tombstone and entry.last+1 or SkipDeletedPrefix(db,entry)
+        if first~=entry.first then
             if not filtered then
                 filtered={schema=summary.schema,entries={}}
                 for index=1,position-1 do table.insert(filtered.entries,summary.entries[index]) end
             end
+            if first<=entry.last then table.insert(filtered.entries,{raidId=entry.raidId,origin=entry.origin,first=first,last=entry.last}) end
         elseif filtered then table.insert(filtered.entries,entry) end
     end
     return HistoryMissing(db,filtered or summary,limit)
@@ -1226,6 +1229,84 @@ function Journal.GetSyncInventory(db,priorityRaidId,includeRaid,policyRevision)
     index.logicalInventory={actual=actual,priority=priorityRaidId,filter=includeRaid,policy=policyRevision,entries=entries}
     return entries
 end
+
+local deletionInventories=setmetatable({}, {__mode="k"})
+local function CollectDeletionRanges(db,state,id,raid)
+    local deletions
+    for key,record in pairs(raid.records) do
+        if not record.deleted then
+            if string.find(key,"^saved:") or string.find(key,"^archive:saved:")
+                or string.find(key,"^merge:") or key=="raid:alias-decision" then return nil end
+            if string.find(key,"^raid:session%-deleted:") then
+                local value=record.value
+                local operation=record.revision and Operation(state,record.revision)
+                local change=operation and operation.changes[1]
+                if type(value)~="table" or value.snapshot or value.statistic or not operation or operation.compacted
+                    or operation.kind~="raid.session.delete" or table.getn(operation.changes)~=1
+                    or change.key~=key or change.base or change.bases then return nil end
+                deletions=deletions or {}
+                table.insert(deletions,{raidId=id,origin=operation.origin,first=operation.sequence,last=operation.sequence,
+                    high=operation.sequence,state=false,historyComplete=false})
+            end
+        end
+    end
+    if not deletions then return nil end
+    for _,field in ipairs({"softReserveHistory","raidStatistics"}) do
+        for _,saved in pairs(db[field] and db[field].raids or emptyInventory) do
+            if saved.syncRaidId==id then return nil end
+        end
+    end
+    table.sort(deletions,function(a,b) if a.origin==b.origin then return a.first<b.first end return a.origin<b.origin end)
+    return deletions
+end
+local function DeletionInventory(db,id)
+    local state=db.raidJournal
+    local raid=state.raids[id]
+    local conflicts=Raider.Services.RaidConflict
+    if not raid or raid.tombstone or next(raid.conflicts or emptyInventory)
+        or conflicts and (conflicts.GetSessionDeleted(state,raid)==false or conflicts.IsReconciling(state,raid)) then return nil end
+    local cached=deletionInventories[raid]
+    if not cached or cached.records~=raid.records or cached.revision~=raid.stateRevision
+        or cached.snapshots~=db.softReserveHistory or cached.statistics~=db.raidStatistics then
+        cached={records=raid.records,revision=raid.stateRevision,snapshots=db.softReserveHistory,statistics=db.raidStatistics,
+            entries=CollectDeletionRanges(db,state,id,raid)}
+        deletionInventories[raid]=cached
+    end
+    return cached.entries
+end
+
+SkipDeletedPrefix=function(db,entry)
+    local first=entry.first
+    -- Same-origin data preceding a verified unsaved deletion cannot recover
+    -- that session. Other officers can still deliver independent saved data.
+    for _,deletion in ipairs(DeletionInventory(db,entry.raidId) or emptyInventory) do
+        if deletion.origin==entry.origin then first=math.max(first,deletion.first) end
+    end
+    return first
+end
+
+-- Advertise standalone deletions without offering an obsolete roster or
+-- changing local history, coverage, or the retirement deadline.
+function Journal.GetAdvertisedInventory(db,entries)
+    local result,checked=nil,{}
+    for index,entry in ipairs(entries) do
+        local id=entry.raidId
+        if checked[id]==nil then
+            local deletions=DeletionInventory(db,id)
+            checked[id]=deletions~=nil
+            if deletions then
+                if not result then
+                    result={}
+                    for prior=1,index-1 do table.insert(result,entries[prior]) end
+                end
+                for _,deletion in ipairs(deletions) do table.insert(result,deletion) end
+            end
+        end
+        if result and not checked[id] then table.insert(result,entry) end
+    end
+    return result or entries
+end
+
 function Journal.GetSyncSummary(db,offset,limit,priorityRaidId,includeRaid,policyRevision)
     local entries,reason=Journal.GetSyncInventory(db,priorityRaidId,includeRaid,policyRevision);if not entries then return nil,reason end
     offset=PageNumber(offset,0,0);limit=PageNumber(limit,8,1,32)
@@ -1249,18 +1330,23 @@ function Journal.GetMissingRanges(db,summary,limit)
     local result={};limit=PageNumber(limit,16,1,64)
     for _,entry in ipairs(summary.entries) do
         if type(entry)~="table" or not Text(entry.raidId,300) or not Text(entry.origin,256) or not Integer(entry.first) or entry.first<1 or not Integer(entry.last) or entry.last<entry.first then return nil,"invalid-summary" end
-        local known=Journal.GetRaidSyncInventory(db,entry.raidId);local cursor=entry.first
-        if state.raids[entry.raidId] and state.raids[entry.raidId].tombstone then cursor=entry.last+1 end
-        for _,range in ipairs(known) do if range.origin==entry.origin then
-            if range.first>cursor then
-                table.insert(result,{raidId=entry.raidId,origin=entry.origin,first=cursor,last=math.min(entry.last,range.first-1)})
+        local cursor=state.raids[entry.raidId] and state.raids[entry.raidId].tombstone and entry.last+1 or SkipDeletedPrefix(db,entry)
+        if cursor<=entry.last then
+            for _,range in ipairs(Journal.GetRaidSyncInventory(db,entry.raidId)) do if range.origin==entry.origin then
+                if range.first>cursor then
+                    local missing={raidId=entry.raidId,origin=entry.origin,first=cursor,last=math.min(entry.last,range.first-1)}
+                    if entry.state==false then missing.state=false end
+                    table.insert(result,missing)
+                    if table.getn(result)>=limit then return result end
+                end
+                cursor=math.max(cursor,range.last+1);if cursor>entry.last then break end
+            end end
+            if cursor<=entry.last then
+                local missing={raidId=entry.raidId,origin=entry.origin,first=cursor,last=entry.last}
+                if entry.state==false then missing.state=false end
+                table.insert(result,missing)
                 if table.getn(result)>=limit then return result end
             end
-            cursor=math.max(cursor,range.last+1);if cursor>entry.last then break end
-        end end
-        if cursor<=entry.last then
-            table.insert(result,{raidId=entry.raidId,origin=entry.origin,first=cursor,last=entry.last})
-            if table.getn(result)>=limit then return result end
         end
     end
     return result

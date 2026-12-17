@@ -363,6 +363,10 @@ function Sync.New(options)
     local function Summary(offset,limit,priority)
         return self.journal.GetSyncSummary(self.db,offset,limit,priority,Allowed,self.db.raidSyncPolicyRevision or 0)
     end
+    function self:AdvertisedInventory(entries)
+        if self.journal.GetAdvertisedInventory then return self.journal.GetAdvertisedInventory(self.db,entries) end
+        return entries
+    end
     local function Priority(raidId)
         if raidId and raidId==ActiveRaid() then return 1 end
         local shared
@@ -605,6 +609,7 @@ function Sync.New(options)
         return inventory and inventory.transferSnapshot==tostring(inventory.generation or peer.generation)
     end
     local function NeedsState(peer, range)
+        if range.state==false then return false end
         if peer.transferPlan and self.transferPlanning then
             return RequestedSnapshot(peer,range.raidId) or not self.journal.HasRaidMetadata(self.db,range.raidId)
         end
@@ -1123,7 +1128,8 @@ function Sync.New(options)
             if not Integer(key,Count(summary.entries)) or key<1 or type(entry)~="table" or not Text(entry.raidId,300)
                 or not Text(entry.origin,256) or not Integer(entry.first,9007199254740991) or entry.first<1
                 or not Integer(entry.last,9007199254740991) or entry.last<entry.first
-                or not Integer(entry.high,9007199254740991) or entry.high<entry.last then return false end
+                or not Integer(entry.high,9007199254740991) or entry.high<entry.last
+                or entry.state~=nil and type(entry.state)~="boolean" then return false end
         end
         return true
     end
@@ -1416,7 +1422,7 @@ function Sync.New(options)
             if payload.offset==0 or not peer.snapshot then
                 local entries,failure=self.journal.GetSyncInventory(self.db,ActiveRaid(),Allowed,self.db.raidSyncPolicyRevision or 0)
                 if not entries then return Reject(failure,peer.name) end
-                peer.snapshot={entries=entries,generation=self.generation}
+                peer.snapshot={entries=self:AdvertisedInventory(entries),generation=self.generation}
             end
             local snapshot=peer.snapshot
             local summary={schema=self.journal.schema,entries={},total=Count(snapshot.entries)}
@@ -2643,7 +2649,7 @@ function Sync.New(options)
         end
         if first>last then return nil end
         if first==candidate.first and last==candidate.last then return candidate end
-        return {raidId=candidate.raidId,origin=candidate.origin,first=first,last=last}
+        return {raidId=candidate.raidId,origin=candidate.origin,first=first,last=last,state=candidate.state}
     end
     local function Eligible(peer,now)
         return peer and peer.connected and not peer.blocked and not peer.unavailable and (not peer.cooldown or peer.cooldown<=now)
@@ -2951,7 +2957,8 @@ function Sync.New(options)
             if dependencyId then Request(chosen,{type="operation-request",id=dependencyId,urgent=priority==0 or nil},priority)
             else
                 local activePreempts=importing and priority==1 and importing.priority>1
-                local canRequestState=priority~=0 and not range.history and StateEnabled() and (not importing or activePreempts) and not StateDeclined(chosen,range.raidId)
+                local canRequestState=priority~=0 and range.state~=false and not range.history and StateEnabled()
+                    and (not importing or activePreempts) and not StateDeclined(chosen,range.raidId)
                 local stateWanted=canRequestState and NeedsState(chosen,range)
                 if stateWanted then
                     if activePreempts then
@@ -3210,7 +3217,7 @@ function Sync.New(options)
                         local snapshot=peer.deltaSnapshots[id]
                         if not snapshot then
                             local entries=self.journal.GetRaidSyncInventory(self.db,id)
-                            if entries then snapshot={entries=entries,generation=self.generation};peer.deltaSnapshots[id]=snapshot end
+                            if entries then snapshot={entries=self:AdvertisedInventory(entries),generation=self.generation};peer.deltaSnapshots[id]=snapshot end
                         end
                         local summary=snapshot and {schema=self.journal.schema,entries={},total=Count(snapshot.entries)}
                         if summary then

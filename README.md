@@ -46,6 +46,7 @@ Configure the native Raid tab in **Settings → BootyRaider → Integrated UI �
 - Choose **Turbo 1.5×** or **Turbo 2×** to the right of the progress bar. Each officer opts in on their own client. The connection uses the lower chosen limit, and other officers can stay on **Normal**. Hover over the picker to see the agreed rates. Your choice lasts up to five minutes. Choose **Normal** to end it early.
 - After seven unchanged days, completed raids use smaller technical history; saved raids, SR/CSR and officer actions remain available.
 - Deleted unsaved sessions keep a small permanent deletion marker. Cleanup runs outside raids and combat.
+- Updated officers exchange deletion updates for removed unsaved sessions without downloading their old rosters. Saved raids still synchronize.
 - Recover current raid data first; earlier actions download in the background outside raids.
 - Catch-up chooses between sending missing changes and transferring the current raid snapshot.
 - Live changes take priority and are shared with connected officers without a separate payload copy per recipient.

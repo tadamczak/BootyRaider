@@ -218,6 +218,8 @@ function Replica.Create(options)
     function api.DescribeSyncTransfer(id,kind)
         local scope=transferScopes[kind]
         if not scope then return nil end
+        local raid=kind=="snapshot" and Raid(id)
+        if raid and raid.tombstone then return "raid deletion marker" end
         local label=api.GetSyncRaidLabel(id)
         return label and "raid "..label.." ("..scope[1]..")" or scope[2]
     end
