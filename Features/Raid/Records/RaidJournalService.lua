@@ -1235,6 +1235,42 @@ function Journal.GetSyncInventory(db,priorityRaidId,includeRaid,policyRevision)
 end
 
 local deletionInventories=setmetatable({}, {__mode="k"})
+local function HasLocalSavedCopy(db,id)
+    for _,field in ipairs({"softReserveHistory","raidStatistics"}) do
+        for _,saved in pairs(db[field] and db[field].raids or emptyInventory) do
+            if saved.syncRaidId==id then return true end
+        end
+    end
+    return false
+end
+local function CollectEndedRemovals(state,id,raid)
+    local lifecycle=raid.records["raid:lifecycle"]
+    if not lifecycle or lifecycle.deleted or lifecycle.value~="ended" or lifecycle.conflicted then return nil end
+    local removals={}
+    for _,key in ipairs({"saved:snapshot","saved:statistic"}) do
+        local record=raid.records[key]
+        if record then
+            if record.conflicted or record.pendingCheckpoint or not record.deleted and record.value~=false then return nil end
+            local operation=record.revision and Operation(state,record.revision)
+            if not operation or operation.compacted then return nil end
+            for _,change in ipairs(operation.changes) do
+                -- A false flag created with the raid has nothing to remove.
+                if change.key==key and (change.deleted or change.base or change.bases) then
+                    table.insert(removals,{raidId=id,origin=operation.origin,first=operation.sequence,last=operation.sequence,
+                        high=operation.sequence,state=false,historyComplete=false})
+                end
+            end
+        end
+    end
+    if not removals[1] then return nil end
+    for key,record in pairs(raid.records) do
+        if not record.deleted and (string.find(key,"^archive:saved:") or string.find(key,"^raid:session%-deleted:")
+            or string.find(key,"^merge:") or key=="raid:alias-decision") then return nil end
+    end
+    if removals[2] and removals[1].origin==removals[2].origin and removals[1].first==removals[2].first then removals[2]=nil end
+    table.sort(removals,function(a,b) if a.origin==b.origin then return a.first<b.first end return a.origin<b.origin end)
+    return removals
+end
 local function CollectDeletionRanges(db,state,id,raid)
     local deletions
     for key,record in pairs(raid.records) do
@@ -1254,49 +1290,54 @@ local function CollectDeletionRanges(db,state,id,raid)
             end
         end
     end
-    if not deletions then return nil end
-    for _,field in ipairs({"softReserveHistory","raidStatistics"}) do
-        for _,saved in pairs(db[field] and db[field].raids or emptyInventory) do
-            if saved.syncRaidId==id then return nil end
-        end
-    end
+    if not deletions or HasLocalSavedCopy(db,id) then return nil end
     table.sort(deletions,function(a,b) if a.origin==b.origin then return a.first<b.first end return a.origin<b.origin end)
     return deletions
 end
-local function DeletionInventory(db,id)
+local function CachedDeletionInventory(db,id)
     local state=db.raidJournal
     local raid=state.raids[id]
     local conflicts=Raider.Services.RaidConflict
     if not raid or raid.tombstone or next(raid.conflicts or emptyInventory)
-        or conflicts and (conflicts.GetSessionDeleted(state,raid)==false or conflicts.IsReconciling(state,raid)) then return nil end
+        or conflicts and conflicts.IsReconciling(state,raid) then return nil end
     local cached=deletionInventories[raid]
     if not cached or cached.records~=raid.records or cached.revision~=raid.stateRevision
         or cached.snapshots~=db.softReserveHistory or cached.statistics~=db.raidStatistics then
-        cached={records=raid.records,revision=raid.stateRevision,snapshots=db.softReserveHistory,statistics=db.raidStatistics,
-            entries=CollectDeletionRanges(db,state,id,raid)}
+        cached={records=raid.records,revision=raid.stateRevision,snapshots=db.softReserveHistory,statistics=db.raidStatistics}
+        if not conflicts or conflicts.GetSessionDeleted(state,raid)~=false then cached.entries=CollectDeletionRanges(db,state,id,raid) end
+        if not cached.entries then
+            local ended=CollectEndedRemovals(state,id,raid)
+            if ended and not HasLocalSavedCopy(db,id) then cached.ended=ended end
+        end
         deletionInventories[raid]=cached
     end
-    return cached.entries
+    return cached
+end
+function Journal.GetEndedRemovalInventory(db,id)
+    local cached=CachedDeletionInventory(db,id)
+    return cached and cached.ended
 end
 
 SkipDeletedPrefix=function(db,entry)
     local first=entry.first
-    -- Same-origin data preceding a verified unsaved deletion cannot recover
-    -- that session. Other officers can still deliver independent saved data.
-    for _,deletion in ipairs(DeletionInventory(db,entry.raidId) or emptyInventory) do
+    -- Same-origin ranges before a known removal cannot recover that copy.
+    -- Other officers can still deliver independent saved data.
+    local cached=CachedDeletionInventory(db,entry.raidId)
+    for _,deletion in ipairs(cached and (cached.entries or cached.ended) or emptyInventory) do
         if deletion.origin==entry.origin then first=math.max(first,deletion.first) end
     end
     return first
 end
 
--- Advertise standalone deletions without offering an obsolete roster or
+-- Advertise removal operations without offering an obsolete roster or
 -- changing local history, coverage, or the retirement deadline.
 function Journal.GetAdvertisedInventory(db,entries)
     local result,checked=nil,{}
     for index,entry in ipairs(entries) do
         local id=entry.raidId
         if checked[id]==nil then
-            local deletions=DeletionInventory(db,id)
+            local cached=CachedDeletionInventory(db,id)
+            local deletions=cached and (cached.entries or cached.ended)
             checked[id]=deletions~=nil
             if deletions then
                 if not result then

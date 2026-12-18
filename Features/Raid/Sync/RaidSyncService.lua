@@ -643,6 +643,12 @@ function Sync.New(options)
         if not Queue(peer.name,{type="deferred",request=payload.request,raidId=payload.raidId},1) then return self:ReplyBusy(peer,payload.request) end
         return true,"source-deferred"
     end
+    function self:ReplyRemovedRange(peer,payload)
+        Dirty(peer,payload.raidId)
+        Hello(peer.name)
+        if not Queue(peer.name,{type="done",request=payload.request,raidId=payload.raidId,missing=true},1) then return self:ReplyBusy(peer,payload.request) end
+        return true,"raid-history-removed"
+    end
     local function QueueShared(payload,priority,recipients,allowSingle)
         local limit=Sync.limits.outbox+(self:IsEmptySessionDeletion(payload.operation) and Sync.limits.controlOutbox or 0)
         if Count(self.outbox)>=limit then return false,"outbox-backpressure" end
@@ -1372,6 +1378,12 @@ function Sync.New(options)
         if not StateEnabled() or not Text(payload.raidId,300) or not Integer(payload.offset,131072) then return Reject("invalid-state-request",peer.name) end
         if payload.token~=nil and not Text(payload.token,300) then return Reject("invalid-state-token",peer.name) end
         if not Allowed(payload.raidId) then Queue(peer.name,{type="done",request=payload.request,missing=true},1);return true end
+        if self.journal.GetEndedRemovalInventory and self.journal.GetEndedRemovalInventory(self.db,payload.raidId) then
+            Dirty(peer,payload.raidId)
+            Hello(peer.name)
+            if not Queue(peer.name,{type="state-reset",request=payload.request,raidId=payload.raidId},1) then return self:ReplyBusy(peer,payload.request) end
+            return true,"snapshot-removed"
+        end
         self:AcceptReceiveProgress(peer,payload)
         local priority=Priority(payload.raidId)
         if not Runnable(priority,payload.raidId) then return self:ReplyDeferred(peer,payload) end
@@ -1547,6 +1559,14 @@ function Sync.New(options)
             if payload.planLast~=nil and (not Integer(payload.planLast,9007199254740991) or payload.planLast<payload.last
                 or payload.urgent==true or payload.history==true) then return Reject("invalid-transfer-plan",peer.name) end
             if not Allowed(payload.raidId) then Queue(peer.name,{type="done",request=payload.request,missing=true},1);return true,"raid-sync-disabled" end
+            local removals=self.journal.GetEndedRemovalInventory and self.journal.GetEndedRemovalInventory(self.db,payload.raidId)
+            if removals then
+                local matched
+                for _,removal in ipairs(removals) do
+                    if removal.origin==payload.origin and payload.first==removal.first and payload.last==removal.last then matched=true;break end
+                end
+                if not matched or payload.history or payload.planLast then return self:ReplyRemovedRange(peer,payload) end
+            end
             if not payload.history then self:AcceptReceiveProgress(peer,payload) end
             if not Runnable(payload.history==true and 3 or payload.urgent==true and 0 or Priority(payload.raidId),payload.history==true and nil or payload.raidId) then
                 return self:ReplyDeferred(peer,payload)
@@ -1962,6 +1982,24 @@ function Sync.New(options)
             end
         end
     end
+    function self:ResolveSendRecipients(status,available)
+        if status.state~="syncing" or status.phase~="sending" and status.phase~="exchanging" then return end
+        local stream=self.outgoing
+        if stream and stream.everSent and WorkKind(stream) and Runnable(stream.priority,self:DataRaid(stream)) then
+            if stream.audience then
+                local names={}
+                for name,session in pairs(stream.audience) do
+                    if available[name] and self.peers[name].session==session then table.insert(names,name) end
+                end
+                if names[1] then
+                    table.sort(names)
+                    status.sendRecipient=names[1]
+                    status.sendRecipientCount=Count(names)
+                    status.sendRecipients=table.concat(names,", ")
+                end
+            elseif available[stream.target] then status.sendRecipient=stream.target end
+        elseif status.transfer and status.transfer.direction=="send" then status.sendRecipient=status.transfer.peer end
+    end
     function self:GetOverallStatus()
         local now=Now()
         local directory=DirectoryReady()
@@ -2051,6 +2089,7 @@ function Sync.New(options)
             self:ResolveOverallPhase(status,work)
             self:ResolveOverallProgress(status,work,run,pendingReceive)
             self:ResolveSnapshotProgress(status,work,activities)
+            self:ResolveSendRecipients(status,work.available)
         end
         self.overallCache={revision=self.revision,directory=directory,combat=combat,background=background,
             presenceRevision=presenceRevision,expires=expires,status=status,activities=activities}

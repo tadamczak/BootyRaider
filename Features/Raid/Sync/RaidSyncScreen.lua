@@ -258,6 +258,11 @@ local function SetProgressBar(bar,status,name,kind,sent,received)
         if unit then counter=counter.." · "..done.."/"..total.." "..unit end
     end
     if kind=="history" and (progress.phase=="sending" or progress.phase=="receiving") then caption=caption.." history" end
+    if progress.sendRecipient then
+        if progress.phase~="sending" then caption=caption.." · Sending" end
+        caption=caption.." to "..progress.sendRecipient
+        if (progress.sendRecipientCount or 0)>1 then caption=caption.." +"..(progress.sendRecipientCount-1) end
+    end
     if name then caption=caption.." · "..name
     elseif kind=="snapshot" and progress.state=="syncing" then caption=caption.." · Raid snapshot" end
     if sent or received then caption=FormatRate((sent or 0)+(received or 0)).." · "..caption end
@@ -421,6 +426,8 @@ local function StatusChanged(self,status)
     local progressChanged=diagnosticsChanged or sent~=oldSent or received~=oldReceived
         or progress.state~=oldProgress.state or progress.phase~=oldProgress.phase or progress.done~=oldProgress.done or progress.total~=oldProgress.total
         or progress.kind~=oldProgress.kind or progress.pauseReason~=oldProgress.pauseReason
+        or progress.sendRecipient~=oldProgress.sendRecipient or progress.sendRecipients~=oldProgress.sendRecipients
+        or progress.sendRecipientCount~=oldProgress.sendRecipientCount
         or done~=oldDone or total~=oldTotal or unit~=oldUnit or name~=oldName or kind~=oldKind
         or not progress.state and StableSyncStatus(status)~=StableSyncStatus(previous)
     local statuses={}
@@ -442,6 +449,7 @@ local function RefreshProgress(self,status)
     local lines={}
     if scope and not IsGroupSyncLimited(progress) then table.insert(lines,scope) end
     if name then table.insert(lines,name) end
+    if progress.sendRecipient then table.insert(lines,"Sending to "..(progress.sendRecipients or progress.sendRecipient)) end
     local pause=pauseLabels[progress.pauseReason]
     if pause then table.insert(lines,pause) end
     local sent,received=ReadThroughput(status)

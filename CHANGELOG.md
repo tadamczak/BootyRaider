@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.2-dev.7 — 2026-12-18
+
+- Show sync recipients and send removal updates for deleted completed raids instead of their full snapshots.
+
 ## 2.2.2-dev.6 — 2026-12-18
 
 - Name the shared raid session in the join prompt.
