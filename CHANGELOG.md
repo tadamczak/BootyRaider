@@ -1,35 +1,11 @@
 # Changelog
 
-## 2.2.2-dev.7 — 2026-12-18
+## 2.2.2 — 2026-12-18
 
-- Show sync recipients and send removal updates for deleted completed raids instead of their full snapshots.
-
-## 2.2.2-dev.6 — 2026-12-18
-
-- Name the shared raid session in the join prompt.
-
-## 2.2.2-dev.5 — 2026-12-18
-
-- Rejoin downloaded active sessions during sync, finish first sync after leaving, and share unsaved session deletions while grouped.
-
-## 2.2.2-dev.4 — 2026-12-18
-
-- Approve selected SR loot-rights exceptions in Fix SR and toggle them by clicking the checkbox or label.
-- Keep only the header artwork and frame visible in minimized Loot Master Mode.
-
-## 2.2.2-dev.3 — 2026-12-18
-
-- Keep removed manual SR out of the unassigned import list.
-- Clarify active raid sync and show transfer speed only during transfers.
-
-## 2.2.2-dev.2 — 2026-12-17
-
-- Keep offline reservers eligible and exclude them from SR wins.
-- Show active sync transfers ahead of paused work.
-
-## 2.2.2-dev.1 — 2026-12-17
-
-- Treat Silverback Bank as Silverback and use Officer's Note to choose an officer's loot rank, with Chimp as the fallback.
+- Fix active raid rejoining, first sync after leaving, and shared deletions. Show the session name when joining and the recipient during sync. Skip obsolete snapshots for deleted raids.
+- Approve selected loot-rights exceptions in Fix SR, clear obsolete SR import warnings, and exclude offline players from SR wins.
+- Apply banker rank aliases and read Officer Wukong's loot rank from Officer's Note, with Chimp as the fallback.
+- Clarify grouped sync status and keep minimized Loot Master Mode to its header.
 
 ## 2.2.1 — 2026-12-17
 
