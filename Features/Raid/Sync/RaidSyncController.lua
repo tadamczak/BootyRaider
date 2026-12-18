@@ -126,7 +126,11 @@ function SyncRuntime.CanJoinRaid(id)
                 if peer.activeRaidId and peer.activeRaidId~=id then
                     local status=runtime.replica.GetStatus(peer.activeRaidId)
                     if not status.lifecycle then receiving=receiving or name
-                    elseif status.lifecycle~="ended" and status.lifecycle~="deleted" then return false,"Join the active raid session shared by "..name.."." end
+                    elseif status.lifecycle~="ended" and status.lifecycle~="deleted" then
+                        local raidName=status.raidName or peer.activeRaidName
+                        local sessionName=raidName and ' "'..raidName..'"' or ""
+                        return false,"Join the active raid session"..sessionName.." shared by "..name.."."
+                    end
                 end
                 if not id and peer.activeSessionPending then checking=checking or name end
             end

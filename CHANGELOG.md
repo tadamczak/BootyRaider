@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.2-dev.6 — 2026-12-18
+
+- Name the shared raid session in the join prompt.
+
 ## 2.2.2-dev.5 — 2026-12-18
 
 - Rejoin downloaded active sessions during sync, finish first sync after leaving, and share unsaved session deletions while grouped.
