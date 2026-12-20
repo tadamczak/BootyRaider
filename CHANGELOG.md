@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.3-dev.1 — 2026-12-20
+
+- Fix item-name hover and click targets in CSR without ClassicAPI.
+
 ## 2.2.2 — 2026-12-18
 
 - Fix active raid rejoining, first sync after leaving, and shared deletions. Show the session name when joining and the recipient during sync. Skip obsolete snapshots for deleted raids.

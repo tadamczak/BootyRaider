@@ -10,7 +10,7 @@ Raid and loot management for **WoW 1.12**, standalone or in **BootySuite**.
 - View Raid Stats and CSR. Raid Synchronization shows who is receiving data. Officers sync their group's active raid and guild CSR rules while raiding. Sync for other raids resumes after leaving the raid group.
 - Replace the built-in Raid tab with BootyRaider's group view.
 
-Install **BootyRaider** and [BootyLib](https://github.com/tadamczak/BootyLib) 1.1.0 or later in `Interface/AddOns`. Use `/br` for commands or `/br config` for settings.
+Install **BootyRaider** and [BootyLib](https://github.com/tadamczak/BootyLib) 1.1.0 or later in `Interface/AddOns`. ClassicAPI is optional. Use `/br` for commands or `/br config` for settings.
 
 To reset the local database, close WoW and move `BootyRaider.lua` and `BootyRaider.lua.bak` out of `WTF/Account/<account>/SavedVariables`. Enabled synchronization can repopulate shared data.
 

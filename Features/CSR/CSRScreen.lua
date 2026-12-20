@@ -14,7 +14,7 @@ end
 local function FitItemHit(hit, label)
     hit:ClearAllPoints(); hit:SetPoint("LEFT", label, "LEFT", 0, 0)
     hit:SetWidth(math.max(1, math.min(label:GetWidth(), math.ceil(label:GetStringWidth()))))
-    hit:SetHeight(math.max(1, math.min(24, math.ceil(label:GetStringHeight()))))
+    hit:SetHeight(math.max(1, math.min(24, math.ceil(UI.MeasureTextHeight(label)))))
 end
 
 local CSR = Raider.Modules.CSR
