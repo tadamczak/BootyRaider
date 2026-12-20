@@ -81,6 +81,15 @@ end
 local function DirectoryReady()
     return BootyLib.GuildDirectory and BootyLib.GuildDirectory.GetSnapshot()~=nil
 end
+local function ConnectionPresence(name)
+    if not DirectoryReady() then return nil end
+    local member=BootyLib.GuildDirectory.Find(name)
+    return member ~= nil and member.online ~= false
+end
+local function ConnectionActivityChanged()
+    local sync=Raider.Modules.RaidSync
+    if sync and sync.ConnectionsVisible and sync.ConnectionsVisible() then statusChanged=true;SyncRuntime.Wake() end
+end
 local function NoticeAuthority(name,scope)
     if not Raider.active or not runtime or scope~=Scope() then return false end
     return Raider.Services.RankPolicy.HasOfficerAuthority(name)
@@ -318,6 +327,7 @@ function SyncRuntime.Initialize(owner)
     Raider.Services.RaidJournal.SetReferenceDependencies(database,Raider.Services.RaidAudit.GetSavedReferenceDependencies)
     if not runtime.replica then
         runtime.replica=Raider.Services.RaidReplica.Create({deferReconciliation=true,db=Raider.Database.Ensure(),authorize=LocalAuthority,wake=SyncRuntime.Wake,
+            connectionScope=Scope,connectionPresence=ConnectionPresence,connectionPlayer=function() return UnitName("player") end,
             isSyncEnabled=function() return Raider.Database.GetSetting("raidSyncEnabled")~=false end,
             setSyncEnabled=function(enabled) return Raider.Database.SetSetting("raidSyncEnabled",enabled) end,
             recorderAvailable=function(name,id,peers)
@@ -383,11 +393,15 @@ function SyncRuntime.RefreshAuthority()
     end
     if not runtime.raidSync then
         RefreshGroupMembers()
+        local connections=Raider.Services.RaidSyncConnections
+        local database=Raider.Database.Ensure()
         runtime.raidSync=Raider.Services.RaidSync.Create({db=Raider.Database.Ensure(),journal=Raider.Services.RaidJournal,
             codec=Raider.Services.RaidSyncCodec,now=Now,actor=function() return UnitName("player") end,scope=Scope,authorize=Authority,
             rttClock=type(GetTime)=="function" and GetTime or nil,authorizeNotice=NoticeAuthority,
             isDirectoryReady=DirectoryReady,
-            isOnline=function(name) local member=BootyLib.GuildDirectory.Find(name);return member and member.online~=false end,
+            isOnline=ConnectionPresence,
+            raiderVersion=connections.Version(Raider.version),libVersion=connections.Version(BootyLib.version),
+            connections=connections.Track(database,Now,time,ConnectionActivityChanged),
             presenceRevision=BootyLib.GuildDirectory.GetGeneration,
             send=function(prefix,text,channel) return SendAddonMessage(prefix,text,channel) end,
             activeRaidId=function() return runtime.replica.GetJoinedRaidId() end,

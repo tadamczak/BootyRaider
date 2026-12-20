@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0-dev.2 — 2026-12-20
+
+- Add raid sync connections, current transfer partners, and remembered addon versions.
+
 ## 2.3.0-dev.1 — 2026-12-20
 
 - Add Boss only LM, PuG loot rules for new raids, and four Edge of Madness exclusions to ZG.

@@ -624,6 +624,18 @@ function Replica.Create(options)
         return Operations.CommitPreparedLocal(db,api,id,kind,changes,detail,audit)
     end
     function api.SetTransport(transport) state.transport=transport end
+    function api.GetConnections(status)
+        if not options.connectionScope then return {} end
+        local scope=options.connectionScope()
+        local traffic, now
+        if state.transport and state.transport.scope==scope and state.transport.GetConnectionTraffic then
+            traffic,now=state.transport:GetConnectionTraffic()
+        else status=nil end
+        local peers=status and status.peers
+        if not peers and state.transport and state.transport.scope==scope then peers=state.transport:GetStatus().peers end
+        return Raider.Services.RaidSyncConnections.List(db,scope,peers,options.connectionPresence,
+            options.connectionPlayer(),traffic,now)
+    end
     function api.IsSyncEnabled()
         return not options.isSyncEnabled or options.isSyncEnabled()
     end

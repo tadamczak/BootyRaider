@@ -4,6 +4,7 @@ local Sync = {}
 Raider.Modules.RaidSync = Sync
 
 local current
+function Sync.ConnectionsVisible() return current and current.tab=="connections" and current:IsVisible() and not current.private end
 function Sync.Open(record,owner)
     if not Raider.Runtime or not Raider.Runtime.replica then return false,"Raid synchronization is unavailable." end
     local id=type(record)=="table" and record.syncRaidId or record
@@ -23,8 +24,9 @@ function Sync.RefreshVisible()
             if progressChanged then current:RefreshProgress(status) end
             if controlsChanged then current:RefreshSyncControls(status) end
             current.renderedStatus=status
+            if Sync.ConnectionsVisible() then current:RefreshConnections(status) end
         end
         current:RefreshPendingDetails()
-    end
+    elseif Sync.ConnectionsVisible() then current:RefreshConnections(status) end
 end
 function Sync.Close() if current then current:Close();current.api=nil end end

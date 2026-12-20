@@ -631,6 +631,9 @@ function Sync.New(options)
         if not peer or peer.unavailable or peer.blocked then return false,"handshake-pending" end
         payload.scope=self.scope
         payload.recipientSession=peer.session
+        if payload.type=="summary-request" and payload.offset==0 then
+            payload.raiderVersion,payload.libVersion=options.raiderVersion,options.libVersion
+        end
         table.insert(self.outbox,{target=target,payload=payload,priority=priority or 1,transferKind=transferKind})
         return true
     end
@@ -1154,6 +1157,7 @@ function Sync.New(options)
         if reason~="incompatible-peer" and not (reason=="peer-session-changed" and peer and peer.stopped) then Failure(reason,name) end
         if peer then Disconnect(peer,reason,true) end
         ClearPeerWork(name);self.peers[name]=nil
+        if options.connections then options.connections.Forget(name) end
         if self.recoveryPeer==name then self.recoveryPeer=nil end
         local receipts=self.receipts[name]
         for _,raid in pairs(receipts or emptyValues) do for _,ranges in pairs(raid) do self.receiptRanges=self.receiptRanges-Count(ranges) end end
@@ -1530,8 +1534,11 @@ function Sync.New(options)
                 activeGeneration=snapshot.generation~=self.generation and self.generation or nil,
                 drainingRaidId=self:LocalDrainingRaid(),generation=snapshot.generation,
                 transferPlan=self.transferPlanning,historyProgressVersion=StateEnabled() and 1 or nil,
-                csrRules=self:CSRRulesId() and true or nil},1)
+                csrRules=self:CSRRulesId() and true or nil,
+                raiderVersion=payload.offset==0 and options.raiderVersion or nil,
+                libVersion=payload.offset==0 and options.libVersion or nil},1)
             if not queued then return Busy() end
+            if payload.offset==0 and options.connections then options.connections.Remember(self.scope,peer.name,payload) end
             peer.advertised=peer.advertised or {}
             for _,entry in ipairs(summary.entries) do
                 if not peer.advertised[entry.raidId] and CountMap(peer.advertised)>=Sync.limits.progressRaids then return Reject("progress-raid-limit",peer.name) end
@@ -1705,6 +1712,7 @@ function Sync.New(options)
             peer.summary=payload.summary;peer.needsSummary=false;DropRequest(request)
             local observed,failure=ObserveInventory(peer,payload.summary,request.payload.offset,nil,labels)
             if not observed then return Reject(failure,peer.name) end
+            if request.payload.offset==0 and options.connections then options.connections.Remember(self.scope,peer.name,payload) end
             self:ReadActiveAdvertisement(peer,payload)
             self:CompletePeerRecovery(peer)
             return true
@@ -2278,6 +2286,7 @@ function Sync.New(options)
         Status("discovering");return true
     end
     function self:Stop(reason)
+        if options.connections then options.connections.Reset() end
         self.enabled=false;self.peers={};self.incompatiblePeers={};self.outbox={};self.controls={};self.incoming={};self.completed={};self.decodes={};self.exports={}
         self.turbo:Reset();self.budgetRate=nil;self.lastServedNormal=nil
         self.dependencies={};self.sentOperations={};self.receipts={};self.receiptRanges=0;self.outgoing=nil;self.encoding=nil;self.request=nil;self.backgroundRequest=nil;self.backgroundOutgoing=nil;self.backgroundEncoding=nil;self.bufferBytes=0;self.discoveryAt=nil;self.announce=nil;self.deltaAt=nil;self.pausedAt=nil;self.pauseReason=nil;self.catchupCandidates={};self.importCounts=nil
@@ -2447,20 +2456,36 @@ function Sync.New(options)
             -- GUILD transports share a single sender budget. Valid chunks to
             -- another recipient prove a selected source is working, not offline.
             local peer=self.peers[sender]
+            local index,total=tonumber(fields[5]),tonumber(fields[6])
             if peer and fields[1]=="D" and Count(fields)==8 and string.sub(fields[3],1,string.len(peer.session)+1)==peer.session..":"
-                and Integer(tonumber(fields[5]),16384) and Integer(tonumber(fields[6]),16384) then
+                and Integer(index,16384) and Integer(total,16384) then
                 peer.seen=Now()
                 for _,progress in pairs(peer.advertised or emptyValues) do progress.activity=Now() end
                 if self.request and self.request.peer==sender then self.request.activity=Now() end
                 if self.backgroundRequest and self.backgroundRequest.peer==sender then self.backgroundRequest.activity=Now() end
+                local other=options.connections and self.peers[fields[2]]
+                if peer.connected and not peer.unavailable and not peer.blocked and other and other.connected and not other.unavailable and not other.blocked
+                    and string.sub(fields[3],string.len(peer.session)+2)==other.session and index>=1 and index<=total
+                    and Text(fields[4],20) and Integer(tonumber(fields[7]),3) and string.len(fields[8])>0 and Authority(other.name) then
+                    options.connections.Observe(sender,other.name,fields[4],total)
+                end
+            elseif options.connections and fields[1]=="A" and Count(fields)==5 then
+                local other=self.peers[fields[2]]
+                if other and fields[3]==other.session then
+                    options.connections.Acknowledge(other.name,sender,fields[4],index)
+                end
             end
             return false,"other-recipient"
         end
         self.stats.receivedBytes=self.stats.receivedBytes+string.len(text)+string.len(Sync.PREFIX);self.revision=self.revision+1
         if fields[1]=="H" then
+            local scope=DecodeScope(fields[8])
             if Count(fields)~=8 or not Session(fields[3]) or tonumber(fields[4])~=Sync.protocol
                 or tonumber(fields[5])~=self.journal.schema or tonumber(fields[6])~=Sync.policy
-                or not Integer(tonumber(fields[7]),9007199254740991) or DecodeScope(fields[8])~=self.scope then
+                or not Integer(tonumber(fields[7]),9007199254740991) or scope~=self.scope then
+                if options.connections and scope==self.scope and Count(fields)==8 and Session(fields[3]) then
+                    options.connections.Remember(self.scope,sender)
+                end
                 if self.peers[sender] then RemovePeer(sender,"incompatible-peer") end
                 local incompatible=self.incompatiblePeers[sender]
                 if incompatible then incompatible.seen=Now()
@@ -2487,6 +2512,7 @@ function Sync.New(options)
                         ClearPeerWork(oldest)
                         for _,raid in pairs(self.receipts[oldest] or emptyValues) do for _,ranges in pairs(raid) do self.receiptRanges=self.receiptRanges-Count(ranges) end end
                         self.peers[oldest]=nil;self.receipts[oldest]=nil
+                        if options.connections then options.connections.Forget(oldest) end
                     else return Reject("peer-limit",sender) end
                 end
                 peer={name=sender,offset=0};self.peers[sender]=peer
@@ -2511,6 +2537,7 @@ function Sync.New(options)
             local completedRecovery=self:CompletePeerRecovery(peer)
             if not completedRecovery and (connected or not peer.connected) and options.onConnected then options.onConnected(sender) end
             peer.connected=true
+            if options.connections then options.connections.Remember(self.scope,sender) end
             -- Suppress echo bursts only after addressed traffic proves the
             -- peer knows us. Retry the greeting if our first reply was lost.
             if fields[2]=="*" and (connected or returning or not peer.contactConfirmed) then Hello(sender) end
@@ -2636,6 +2663,12 @@ function Sync.New(options)
             if Count(fields)~=8 or not Text(fields[4],20) or not Integer(index,16384) or index<1
                 or not Integer(total,16384) or total<index or not Integer(priority,3) or priority<0
                 or string.len(fields[8])==0 then return Reject("invalid-chunk",sender) end
+            if options.connections and multicast and ackPeer~=self.actor then
+                local primary=self.peers[ackPeer]
+                if primary and primary.connected and not primary.unavailable and not primary.blocked and Authority(ackPeer) then
+                    options.connections.Observe(sender,ackPeer,fields[4],total)
+                end
+            end
             local key=sender..":"..fields[3]..":"..fields[4]
             local completed=self.completed[key]
             if completed and completed.cancelledLocally then return true,"cancelled-local-transfer" end
@@ -2736,6 +2769,10 @@ function Sync.New(options)
             if options.onConnected then options.onConnected(sender) end
         end
         return accepted,reason
+    end
+
+    function self:GetConnectionTraffic()
+        if options.connections then return options.connections.Traffic() end
     end
 
     function self:RefreshPresence()

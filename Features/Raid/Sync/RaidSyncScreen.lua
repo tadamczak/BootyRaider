@@ -787,13 +787,13 @@ function Sync.Create(parent,api)
     SetSyncActionIcon(controller.retry,"refresh")
     UI.SetButtonEnabled(controller.retry,false);controller.retryEnabled=false
     controller.tabs={}
-    for index,value in ipairs({{"sessions","Raid status"},{"log","Sync log"}}) do
+    for index,value in ipairs({{"sessions","Raid status","refresh"},{"log","Sync log","rules"},{"connections","Connections","raids"}}) do
         local key=value[1]
-        controller.tabs[key]=Button(frame,value[2],10+(index-1)*98,-82,92,function() controller:SelectTab(key) end)
+        controller.tabs[key]=Button(frame,value[2],10+(index-1)*98,-82,key=="connections" and 112 or 92,function() controller:SelectTab(key) end)
         controller.tabs[key].bootyClassicKeepNormalSurface=true
         controller.tabs[key].bootyHoverTextColor={1,0.82,0.28}
         UI.AttachGoldHoverBorder(controller.tabs[key],0.35,0.35,0.35,1)
-        UI.SetClassicButtonIcon(controller.tabs[key],key=="log" and "rules" or "refresh",13,7,0)
+        UI.SetClassicButtonIcon(controller.tabs[key],value[3],13,7,0)
     end
     for _,button in pairs(controller.tabs) do button.bootyCaptionBottomInset=0;button.bootyLabelInsets={22,4};UI.ApplyButtonCaptionBaseline(button) end
     controller.officers=Label(frame,"",360,-36,470,36)
@@ -1243,6 +1243,14 @@ function Sync.Create(parent,api)
             if tooltip and tooltip.RefreshTooltip then tooltip:RefreshTooltip() end
         end
     end
+    function controller:RefreshConnections(status)
+        if not self.connections then
+            self.connections=Sync.CreateConnections(frame,"BootyRaiderConnectionsScroll"..id,function() self:RefreshConnections() end)
+        end
+        local data,expiry
+        if self.api.GetConnections then data,expiry=self.api.GetConnections(not self.raidId and status or nil) end
+        self.connections:Show(data or {},expiry)
+    end
     function controller:Refresh(status,statuses)
         if not self:IsVisible() then return end
         self.refreshing=true
@@ -1255,10 +1263,11 @@ function Sync.Create(parent,api)
         if retryEnabled~=self.retryEnabled then
             self.retryEnabled=retryEnabled;UI.SetButtonEnabled(self.retry,retryEnabled)
         end
-        for _,widget in ipairs({self.toolbarDivider,self.officers,self.tabs.sessions,self.tabs.log,self.previous,self.next,self.count,
+        for _,widget in ipairs({self.toolbarDivider,self.officers,self.tabs.sessions,self.tabs.log,self.tabs.connections,self.previous,self.next,self.count,
             self.progressBar}) do SetVisible(widget,not self.private) end
         if self.officersTooltip then SetVisible(self.officersTooltip,not self.private) end
         if self.private then
+            if self.connections then self.connections:Hide() end
             self.officersText=nil;self.renderedStatus=nil
             for _,widget in ipairs({self.message,self.messageTooltip,self.empty,self.selection,self.inspect,self.recover,self.raidStatusDescription,
                 self.progress,self.progressTooltip}) do SetVisible(widget,false) end
@@ -1275,6 +1284,17 @@ function Sync.Create(parent,api)
         local gold=UI.Theme.colors.goldText
         self:RefreshOfficers(status)
         self:RefreshProgress(status)
+        if self.tab=="connections" then
+            for _,widget in ipairs({self.message,self.messageTooltip,self.empty,self.selection,self.inspect,self.recover,self.raidStatusDescription,
+                self.previous,self.next,self.count}) do SetVisible(widget,false) end
+            for _,row in ipairs(self.rows) do row.entry=nil;SetVisible(row,false) end
+            for _,heading in ipairs(self.headings) do SetVisible(heading,false) end
+            for key,button in pairs(self.tabs) do UI.SetClassicButtonSelected(button,key==self.tab) end
+            self:RefreshConnections(status)
+            frame:LayoutContent(frame:GetWidth(),frame:GetHeight())
+            self.renderedStatus=status;self.refreshing=false
+            return
+        elseif self.connections and self.connections.pane:IsShown() then self.connections:Hide() end
         frame:LayoutContent(frame:GetWidth(),frame:GetHeight())
         local visiblePageSize=self.visiblePageSize
         self.offset=math.floor(self.offset/visiblePageSize)*visiblePageSize
@@ -1376,14 +1396,19 @@ function Sync.Create(parent,api)
         local tabsTop=-separatorY+dividerHeight+progressGap
         LayoutPoint(controller.tabs.sessions,"TOPLEFT",self,"TOPLEFT",10,-tabsTop)
         LayoutPoint(controller.tabs.log,"LEFT",controller.tabs.sessions,"RIGHT",6,0)
-        LayoutPoint(controller.inspect,"LEFT",controller.tabs.log,"RIGHT",6,0)
+        LayoutPoint(controller.tabs.connections,"LEFT",controller.tabs.log,"RIGHT",6,0)
+        LayoutPoint(controller.inspect,"LEFT",controller.tabs.connections,"RIGHT",6,0)
         local tabsHeight=controller.tabs.sessions:GetHeight()
-        local navWidth=10+controller.tabs.sessions:GetWidth()+6+controller.tabs.log:GetWidth()
+        local navWidth=10+controller.tabs.sessions:GetWidth()+6+controller.tabs.log:GetWidth()+6+controller.tabs.connections:GetWidth()
         if controller.inspect:IsShown() then navWidth=navWidth+6+controller.inspect:GetWidth() end
         LayoutPoint(controller.officers,"TOPRIGHT",self,"TOPRIGHT",-14,-tabsTop)
         LayoutWidth(controller.officers,w-navWidth-24)
         LayoutHeight(controller.officers,tabsHeight)
         if Raider.Artwork then Raider.Artwork.AttachWindow(self, nil, tabsTop + tabsHeight + progressGap) end
+        if controller.tab=="connections" then
+            if controller.connections then controller.connections:Layout(w,h,tabsTop+tabsHeight+progressGap) end
+            return
+        end
         local tableY=tabsTop+tabsHeight+15
         local previous=controller.visiblePageSize
         local sameLayout=previous and controller.pageWidth==w and controller.pageHeight==h
@@ -1497,7 +1522,8 @@ function Sync.Create(parent,api)
     function controller:Open(raidId,tab)
         if conflict then conflict:Hide() end
         if comparison then comparison:Hide() end
-        self.raidId=raidId;self.conflictTotal=nil;self.raidName=nil;self.offset=0;self.tab=tab=="log" and "log" or "sessions";self.expanded=nil
+        self.raidId=raidId;self.conflictTotal=nil;self.raidName=nil;self.offset=0
+        self.tab=(tab=="log" or tab=="connections") and tab or "sessions";self.expanded=nil
         self.visiblePageSize=nil;self.pageCapacitySettled=nil;self.pageRowCount=nil
         Message(self,"");frame:Show();self:Refresh()
         if tab=="conflicts" then self:ShowNextConflict() end
@@ -1506,6 +1532,7 @@ function Sync.Create(parent,api)
     function controller:IsVisible() return frame:IsVisible() end
     function controller:Close() frame:Hide() end
     frame:SetScript("OnHide",function()
+        if controller.connections then controller.connections:Hide() end
         if controller.turboPanel then SetVisible(controller.turboPanel,false) end
         if controller.reopenDialog then controller.reopenDialog:Hide() end
         if conflict then conflict:Hide() end
