@@ -327,6 +327,17 @@ function Loot.CreateAutoLootControls(page, view)
     local function Apply()
         if Raider.Modules.MasterLootWindow and Raider.Modules.MasterLootWindow.ApplyAutoLootSetting then Raider.Modules.MasterLootWindow.ApplyAutoLootSetting() end
     end
+    local bossLabel = UI.CreateComponentLabel(panel, "Boss only LM", "white")
+    local bossOnly = UI.CreateCheckButton(nil, panel, "UICheckButtonTemplate")
+    bossOnly:SetWidth(22); bossOnly:SetHeight(22)
+    bossOnly:SetPoint("TOPLEFT", panel, "TOPLEFT", 142, -34)
+    bossLabel:SetPoint("LEFT", panel, "TOPLEFT", 8, -45)
+    bossOnly:SetScript("OnClick", function()
+        local checked = bossOnly:GetChecked()
+        Raider.Database.SetSetting("lmBossOnlyLoot", checked == 1 or checked == true)
+    end)
+    UI.AttachTooltip(bossOnly, "Boss only LM", "The raid leader targets a boss to use Master Loot. Group Loot is used between bosses.")
+    view.lmBossOnlyLoot = bossOnly
     local modeLabel, mode = UI.CreateChoiceField({ parent = panel, x = 8, y = -34,
         label = "LM Auto Loot:", buttonOffset = 134, width = 184, height = 76,
         initialText = "Off", firstY = -8, step = 20,
@@ -406,7 +417,8 @@ function Loot.CreateAutoLootControls(page, view)
     local font, size, flags = mode.label:GetFont()
     modeLabel:SetFont(font, size, flags); label:SetFont(font, size, flags); exceptionsLabel:SetFont(font, size, flags)
     inclusionsLabel:SetFont(font, size, flags)
-    view.lmConfigLabels = { modeLabel, label, exceptionsLabel, inclusionsLabel }
+    bossLabel:SetFont(font, size, flags)
+    view.lmConfigLabels = { modeLabel, label, bossLabel, exceptionsLabel, inclusionsLabel }
     local presetLabel = UI.CreateComponentLabel(panel, "Add Exclusion Preset:", "white")
     presetLabel:SetFont(font, size, flags); table.insert(view.lmConfigLabels, presetLabel)
     presetLabel:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 8, 34)
@@ -434,22 +446,23 @@ function Loot.CreateAutoLootControls(page, view)
     end
     local function LayoutConfig()
         local width = math.max(94, panel:GetWidth() - 150)
-        mode:ClearAllPoints(); mode:SetPoint("TOPLEFT", panel, "TOPLEFT", 142, -34)
+        mode:ClearAllPoints(); mode:SetPoint("TOPLEFT", panel, "TOPLEFT", 142, -60)
+        rarity:ClearAllPoints(); rarity:SetPoint("TOPLEFT", panel, "TOPLEFT", 142, -90)
         mode:SetWidth(width); rarity:SetWidth(width); presets:SetWidth(width)
-        presets:ClearAllPoints(); presets:SetPoint("TOPLEFT", panel, "TOPLEFT", 160, -94); presets:SetWidth(math.max(84,panel:GetWidth()-168))
-        local areaHeight = math.max(64, (panel:GetHeight() - 218) / 2)
-        inclusionPresets:ClearAllPoints();inclusionPresets:SetPoint("TOPLEFT",panel,"TOPLEFT",160,-154-areaHeight)
+        presets:ClearAllPoints(); presets:SetPoint("TOPLEFT", panel, "TOPLEFT", 160, -120); presets:SetWidth(math.max(84,panel:GetWidth()-168))
+        local areaHeight = math.max(64, (panel:GetHeight() - 244) / 2)
+        inclusionPresets:ClearAllPoints();inclusionPresets:SetPoint("TOPLEFT",panel,"TOPLEFT",160,-180-areaHeight)
         inclusionPresets:SetWidth(math.max(84,panel:GetWidth()-168))
         for _, pair in ipairs({{modeLabel,mode},{label,rarity},{presetLabel,presets},{inclusionPresetLabel,inclusionPresets}}) do
             local caption,field=pair[1],pair[2]
             caption:ClearAllPoints();caption:SetPoint("RIGHT",field,"LEFT",-8,0)
             caption:SetWidth((pair[1]==presetLabel or pair[1]==inclusionPresetLabel) and 144 or 126);caption:SetHeight(field:GetHeight());caption:SetJustifyH("LEFT");caption:SetJustifyV("MIDDLE")
         end
-        exceptionsLabel:ClearAllPoints(); exceptionsLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -124)
-        exclusionsArea:ClearAllPoints(); exclusionsArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -144)
+        exceptionsLabel:ClearAllPoints(); exceptionsLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -150)
+        exclusionsArea:ClearAllPoints(); exclusionsArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -170)
         exclusionsArea:SetWidth(math.max(1,panel:GetWidth()-16)); exclusionsArea:SetHeight(areaHeight)
-        inclusionsLabel:ClearAllPoints(); inclusionsLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -184-areaHeight)
-        inclusionsArea:ClearAllPoints(); inclusionsArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -204-areaHeight)
+        inclusionsLabel:ClearAllPoints(); inclusionsLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -210-areaHeight)
+        inclusionsArea:ClearAllPoints(); inclusionsArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -230-areaHeight)
         inclusionsArea:SetWidth(math.max(1,panel:GetWidth()-16)); inclusionsArea:SetHeight(areaHeight)
         exceptions.LayoutScroll(); inclusions.LayoutScroll()
     end
@@ -497,6 +510,7 @@ function Loot.CreateAutoLootControls(page, view)
     rarity:SetScript("OnClick", function() ClearTextFocus(); presetPanel:Hide(); inclusionPresetPanel:Hide(); rarityClick() end)
     local shownPresetMask, shownExclusions, shownInclusions, shownInclusionMask, shownDefinitions, shownInclusionDefinitions
     page.RefreshAutoLootConfig = function(force)
+        bossOnly:SetChecked(Raider.Database.GetSetting("lmBossOnlyLoot") == true and 1 or nil)
         local mask=Raider.Database.GetSetting("lmAutoLootPresets")
         local text=Raider.Database.GetSetting("lmAutoLootExceptions")
         local included=Raider.Database.GetSetting("lmAutoLootInclusions")
@@ -521,6 +535,7 @@ function Loot.CreateAutoLootControls(page, view)
         LayoutConfig()
         if page.lootMasterController then page.lootMasterController.ReanchorPanels() end
         local strata, level = panel:GetFrameStrata(), panel:GetFrameLevel() + 1
+        bossOnly:SetFrameStrata(strata); bossOnly:SetFrameLevel(level)
         mode:SetFrameStrata(strata); mode:SetFrameLevel(level)
         rarity:SetFrameStrata(strata); rarity:SetFrameLevel(level)
         exceptions:SetFrameStrata(strata); exceptions:SetFrameLevel(level)

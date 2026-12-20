@@ -135,6 +135,7 @@ local function LootMasterFields()
     local path={"Addon UI","Raid","Loot Master Mode"}
     Field("lootMasterOpacity","Opacity","number",path,0,100)
     Field("outOfFocusOpacity","Out of focus opacity (%)","number",path,0,100)
+    Field("lmBossOnlyLoot","Boss only LM","checkbox",path).profileOnly=true
     local loot=Raider.Services.AutoLoot
     local mode=Field("lmAutoLootMode","LM Auto Loot","choice",path,nil,nil,loot.ModeChoices)
     mode.rollbackKeys={"lmAutoLoot"}

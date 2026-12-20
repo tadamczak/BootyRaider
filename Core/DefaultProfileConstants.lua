@@ -1,7 +1,7 @@
 -- Curated BootyRaider preferences shipped with a clean installation.
 BootyRaider.DefaultProfile = {
     name = "Default",
-    revision = 1,
+    revision = 2,
     settings = {
         chatActionLogs = false,
         csrHideSectionHeader = true,
@@ -14,11 +14,12 @@ BootyRaider.DefaultProfile = {
         csrUseClassColors = true,
         hideMinimapIcon = false,
         lmAutoLootExceptions = "Tome of Tranquilizing Shot, Recipe *, Formula *, Plans *, * Sack of *",
-        lmAutoLootExclusionPresetDefinitions = {[1]={["items"]="* Bijou *, * Coin, Razzashi Hatchling, Blood Scythe", ["name"]="ZG"}, [2]={["items"]="Formula *, Plans *, * Sack of *, Araxxna's Hatchling, Skitterweb Hatchling", ["name"]="Kara10"}, [3]={["items"]="Tome of Tranquilizing Shot, Recipe *, Formula *, Plans *, * Sack of *", ["name"]="MC"}, [4]={["items"]="Recipe *, * Sack of *, Onyxia Hide Backpack", ["name"]="Onyxia's Lair"}, [5]={["items"]="Recipe *, Head of the Broodlord Lashlayer, Formula *, Plans *, * Sack of *", ["name"]="BWL"}},
+        lmAutoLootExclusionPresetDefinitions = {[1]={["items"]="* Bijou *, * Coin, Razzashi Hatchling, Blood Scythe, Gri'lek's Blood, Hazza'rah's Dream Thread, Renataki's Tooth, Wushoolay's Mane", ["name"]="ZG"}, [2]={["items"]="Formula *, Plans *, * Sack of *, Araxxna's Hatchling, Skitterweb Hatchling", ["name"]="Kara10"}, [3]={["items"]="Tome of Tranquilizing Shot, Recipe *, Formula *, Plans *, * Sack of *", ["name"]="MC"}, [4]={["items"]="Recipe *, * Sack of *, Onyxia Hide Backpack", ["name"]="Onyxia's Lair"}, [5]={["items"]="Recipe *, Head of the Broodlord Lashlayer, Formula *, Plans *, * Sack of *", ["name"]="BWL"}},
         lmAutoLootInclusionPresetDefinitions = {[1]={["items"]="", ["name"]="ZG"}, [2]={["items"]="", ["name"]="Kara10"}, [3]={["items"]="Lava Core, Fiery Core", ["name"]="MC"}, [4]={["items"]="", ["name"]="Onyxia's Lair"}, [5]={["items"]="Elementium Ore", ["name"]="BWL"}},
         lmAutoLootInclusionPresets = 4,
         lmAutoLootInclusions = "Lava Core, Fiery Core",
         lmAutoLootMode = "auto",
+        lmBossOnlyLoot = false,
         lmAutoLootPresets = 4,
         lmAutoLootPresets1 = false,
         lmAutoLootPresets16 = false,

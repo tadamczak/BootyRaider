@@ -473,11 +473,17 @@ local function RestoreLootHook()
 end
 
 local eventNames={"PARTY_MEMBERS_CHANGED","PARTY_LEADER_CHANGED","RAID_ROSTER_UPDATE","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","CHAT_MSG_LOOT"}
+local function RefreshBossLoot(reset)
+    if Runtime.bossLoot then
+        Runtime.bossLoot.Refresh(Raider.Database.GetSetting("lmBossOnlyLoot") == true, reset)
+    end
+end
 local function Dispatch()
     if not Raider.active then return end
     Raider.Diagnostics.Count("events")
     if event=="CHAT_MSG_ADDON" then Raider.Modules.RaidSyncRuntime.Receive(arg1,arg2,arg3,arg4);return end
     if event=="PLAYER_REGEN_ENABLED" then if Runtime.raidSync then Runtime.raidSync:RefreshSchedulingPolicy() end;Raider.Modules.RaidSyncRuntime.Wake();return end
+    if event~="CHAT_MSG_LOOT" then RefreshBossLoot(event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA") end
     if event=="PARTY_MEMBERS_CHANGED" or event=="PARTY_LEADER_CHANGED" then
         local view=Runtime.views.raid
         if view and view.OnGroupChanged then view:OnGroupChanged() end
@@ -502,13 +508,14 @@ end
 function Runtime.Initialize(host)
     if Runtime.cleanupPending then return false,"BootyRaider cleanup is incomplete. Retry Stop before resuming." end
     if host then Runtime.host=host end
-    Raider.Database.Ensure()
+    local store=Raider.Database.Ensure()
     if Runtime.initialized then
         if not Raider.active then
             local called,result,reason=pcall(function()
                 Raider.active=true
                 for _,name in ipairs(eventNames) do Runtime.events:RegisterEvent(name) end
                 InstallLootHook()
+                RefreshBossLoot()
                 Runtime.worldContext.Update()
                 if Raider.Modules.RaidSyncRuntime then Raider.Modules.RaidSyncRuntime.Initialize(Runtime) end
                 local ready,message=Runtime.nativeRaidTab:Sync()
@@ -525,6 +532,8 @@ function Runtime.Initialize(host)
         return true
     end
     Raider.active=true
+    local migrated, result, failure = pcall(Raider.Services.AutoLoot.UpgradeZGExclusions, store)
+    if not migrated or result == false then Runtime.Print(failure or result) end
     if Raider.Diagnostics.Wrap and not Runtime.diagnosticsWrapped then
         Raider.Services.Raid.SaveRoster=Raider.Diagnostics.Wrap("Raid roster scan",Raider.Services.Raid.SaveRoster,1)
         Raider.Services.Raid.CaptureRoster=Raider.Diagnostics.Wrap("Raid roster scan",Raider.Services.Raid.CaptureRoster,2)
@@ -595,6 +604,8 @@ function Runtime.Initialize(host)
     Runtime.events=Runtime.events or UI.CreateContainer("BootyRaiderEvents",UIParent)
     for _,name in ipairs(eventNames) do Runtime.events:RegisterEvent(name) end
     Runtime.events:SetScript("OnEvent",Dispatch)
+    Runtime.bossLoot=Raider.Modules.BossLoot.Create()
+    RefreshBossLoot()
     InstallLootHook();Runtime.nativeRaidTab:Sync()
     Raider.CompleteRaidSession=Runtime.SaveSession
     Runtime.initialized=true
@@ -621,6 +632,7 @@ local function ReleaseResources()
         if not ok or result==false then table.insert(failures,CleanupMessage(reason or result)) end
     end
     Raider.active=false
+    if Runtime.bossLoot then Attempt(Runtime.bossLoot.Refresh,false) end
     if Raider.Modules.RaidSyncRuntime then Attempt(Raider.Modules.RaidSyncRuntime.Stop) end
     if Runtime.events then
         for _,name in ipairs(eventNames) do Attempt(Runtime.events.UnregisterEvent,Runtime.events,name) end
@@ -671,6 +683,7 @@ function Runtime.Stop()
 end
 local function ApplySettingChanges(keys)
     if not Runtime.initialized or not Raider.active then return end
+    if keys.lmBossOnlyLoot or keys.profile then RefreshBossLoot() end
     if (keys.profile or keys.hideMinimapIcon or keys.raidHeaderBackground)
         and Runtime.host and Runtime.host.standalone and Runtime.host.ApplySettings then Runtime.host.ApplySettings() end
     if Raider.Artwork and (keys.profile or keys.raidWindowBackground or keys.raidWindowHeaderBackground) then

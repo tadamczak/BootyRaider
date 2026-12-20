@@ -168,6 +168,9 @@ function Session:CapturePendingRaid(getPendingId, getPendingName)
         attendance.softReserveImport = { id = getPendingId(), origin = "booty", importedAt = dependencies.now(), unmatchedNames = {}, unmatchedReservations = {}, missingNames = {} }
         attendance._sessionDraft = true
         attendance.lootRules = dependencies.database.CopyLootRules(dependencies.database.GetDefaultLootRules())
+        if self.pendingRaid and self.pendingRaid.lootPreset == "pug" then
+            dependencies.raid.ApplyPuGLootRules(attendance.lootRules)
+        end
         attendance.csrPolicy = dependencies.database.GetCSRPolicy()
         attendance.saveOptions = {saveRaidStatistics = true, saveAttendance = true, saveCSR = true}
     end
@@ -175,10 +178,10 @@ function Session:CapturePendingRaid(getPendingId, getPendingName)
     return count
 end
 
-function Session:BeginPendingRaid(syncEnabled)
+function Session:BeginPendingRaid(syncEnabled, lootPreset)
     -- This reference is transient, never another durable copy of attendance.
     local database = self.dependencies.database
-    local pending = {attendance = database.GetRaidAttendance(), presets = {}, syncEnabled=syncEnabled~=false,
+    local pending = {attendance = database.GetRaidAttendance(), presets = {}, syncEnabled=syncEnabled~=false, lootPreset=lootPreset,
         offline = type(GetNumRaidMembers) == "function" and GetNumRaidMembers() == 0}
     self.pendingRaid = pending
     local index

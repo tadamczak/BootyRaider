@@ -245,7 +245,7 @@ function Screen.Create(parent, host)
         isInRaid=Runtime.IsInRaid,isSessionActive=function() return Raider.raidSessionDraft or Raider.raidScanReady or Runtime.IsTestRaid() end,
         requestRosterScan=Runtime.RequestRaidScan,saveRaidRoster=Runtime.CaptureActiveRoster,
         beginRaidSession=function() Runtime.sessionController:Begin();Runtime.worldContext.Update() end,
-        startNewRaid=function(id,name,syncEnabled) return Runtime.sessionController:StartNew(id,name,syncEnabled) end,
+        startNewRaid=function(id,name,syncEnabled,lootPreset) return Runtime.sessionController:StartNew(id,name,syncEnabled,lootPreset) end,
         saveRaidSession=Runtime.SaveSession,quitRaidSession=Runtime.QuitSession,
         handleEndedSession=Runtime.ShowEndedSessionPrompt,
         continueRaidSession=Runtime.ContinueSession,

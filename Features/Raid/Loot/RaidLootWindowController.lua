@@ -96,7 +96,7 @@ function Loot.CreateLootMasterController(options)
         end)
         grip:SetScript("OnHide", function() panel:StopMovingOrSizing(); controller.ReanchorPanels() end)
     end
-    SetupSidePanelResize(options.page.lmConfigPanel, "lmConfigWidth", "lmConfigHeight", 260, 360)
+    SetupSidePanelResize(options.page.lmConfigPanel, "lmConfigWidth", "lmConfigHeight", 260, 386)
     SetupSidePanelResize(options.page.reyCoinPanel, "reyCoinPanelWidth", "reyCoinPanelHeight", 240, 120)
     local configGrip = options.page.lmConfigPanel.resizeGrip
     configGrip:ClearAllPoints(); configGrip:SetPoint("BOTTOMRIGHT", options.page.lmConfigPanel, "BOTTOMRIGHT", 0, 0)

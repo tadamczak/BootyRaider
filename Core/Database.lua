@@ -254,6 +254,7 @@ local function InitializeDefaults(store)
         BootyRaiderDB.lmAutoLootMode = BootyRaiderDB.lmAutoLoot and "auto" or "off"
     end
     if BootyRaiderDB.lmAutoLoot == nil then BootyRaiderDB.lmAutoLoot = false end
+    if BootyRaiderDB.lmBossOnlyLoot == nil then BootyRaiderDB.lmBossOnlyLoot = false end
     if type(BootyRaiderDB.lmAutoLootRarities) ~= "number" or BootyRaiderDB.lmAutoLootRarities < 0 or BootyRaiderDB.lmAutoLootRarities > 31 then BootyRaiderDB.lmAutoLootRarities = 7 end
     if type(BootyRaiderDB.lmAutoLootPresets) ~= "number" then BootyRaiderDB.lmAutoLootPresets = 0 end
     if type(BootyRaiderDB.lmAutoLootInclusionPresets) ~= "number" then BootyRaiderDB.lmAutoLootInclusionPresets = BootyRaiderDB.lmAutoLootPresets end

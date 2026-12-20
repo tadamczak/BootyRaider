@@ -335,6 +335,20 @@ local raidNameScratch = {}
 local defaultSoftReserveRanks = { silverback = true, chimp = true, baboon = true }
 local defaultHighlyContestedRanks = { silverback = true, chimp = true }
 local defaultReyCoinRanks = { silverback = true, chimp = true, baboon = true }
+local lootRuleRanks = {
+    { "Silverback", "silverback" }, { "Chimp", "chimp" }, { "Baboon", "baboon" },
+    { "Guest", "guest" }, { "Alt", "alt" }, { "Macaque", "macaque" },
+}
+
+function RaidService.ApplyPuGLootRules(rules)
+    for _, rank in ipairs(lootRuleRanks) do
+        local key = rank[2]
+        if not rules[key] then
+            rules[key] = {csr = key == "silverback", reyCoin = defaultReyCoinRanks[key] == true}
+        end
+    end
+    for _, rule in pairs(rules) do rule.sr, rule.highlyContested = true, true end
+end
 local function GetSoftReserveRank(member)
     local rank = string.lower(member.guildRank or "")
     return Raider.Services.RankPolicy.GetMemberLootAlias(member, true) or (rank ~= "" and rank) or "guest"
@@ -1755,6 +1769,45 @@ function RaidService.IsPlayerLootMaster()
     return UnitName(unit) == UnitName("player")
 end
 
+function RaidService.CanControlBossLoot()
+    return type(IsRaidLeader) == "function" and HasRaidPermission(IsRaidLeader())
+        and type(SetLootMethod) == "function" and type(GetLootMethod) == "function"
+        and type(UnitClassification) == "function" and type(UnitCanAttack) == "function"
+        and type(UnitIsDead) == "function" and type(UnitAffectingCombat) == "function"
+        and type(GetNumRaidMembers) == "function" and GetNumRaidMembers() > 0
+end
+
+local function BossLootTarget(unit)
+    if UnitClassification(unit) ~= "worldboss" then return nil end
+    local dead = UnitIsDead(unit)
+    if dead or UnitCanAttack("player", unit) then return UnitName(unit), dead end
+end
+
+function RaidService.GetBossLootTarget()
+    local name, dead = BossLootTarget("target")
+    return name, dead, name and not dead and UnitAffectingCombat("target"), UnitAffectingCombat("player")
+end
+
+function RaidService.FindEngagedLootBoss()
+    for index = 1, GetNumRaidMembers() do
+        local unit = "raid" .. index .. "target"
+        if UnitAffectingCombat(unit) then
+            local name, dead = BossLootTarget(unit)
+            if name and not dead then return name end
+        end
+    end
+end
+
+function RaidService.ApplyBossLootMethod(master)
+    local method = GetLootMethod()
+    if master then
+        local player = UnitName("player")
+        if player and (method ~= "master" or not RaidService.IsPlayerLootMaster()) then
+            SetLootMethod("master", player)
+        end
+    elseif method and method ~= "group" then SetLootMethod("group") end
+end
+
 function RaidService.GetCurrentRoles(target)
     for name in pairs(target) do target[name]=nil end
     local count=type(GetNumRaidMembers)=="function" and GetNumRaidMembers() or 0
@@ -1818,13 +1871,9 @@ function RaidService.SendLootRules(rules)
     rules = rules or Raider.Database.GetLootRules()
     local sent, errorMessage = RaidService.SendLootMessage("RulesHeader")
     if not sent then return false, errorMessage end
-    local ranks = {
-        { "Silverback", "silverback" }, { "Chimp", "chimp" }, { "Baboon", "baboon" },
-        { "Guest", "guest" }, { "Alt", "alt" }, { "Macaque", "macaque" },
-    }
     local index
-    for index = 1, table.getn(ranks) do
-        local rankName, rankKey = ranks[index][1], ranks[index][2]
+    for index = 1, table.getn(lootRuleRanks) do
+        local rankName, rankKey = lootRuleRanks[index][1], lootRuleRanks[index][2]
         local rule = rules[rankKey]
         local hasSR = rule and rule.sr or (not rule and defaultSoftReserveRanks[rankKey])
         local hasContested = hasSR and (rule and rule.highlyContested or (not rule and defaultHighlyContestedRanks[rankKey]))

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0-dev.1 — 2026-12-20
+
+- Add Boss only LM, PuG loot rules for new raids, and four Edge of Madness exclusions to ZG.
+- Label the New Raid synchronization checkbox Enable Raid Sync.
+
 ## 2.2.3-dev.1 — 2026-12-20
 
 - Fix item-name hover and click targets in CSR without ClassicAPI.

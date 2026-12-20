@@ -3,8 +3,9 @@ local Session = Raider.Modules.RaidSession
 
 function Session.CreateStartDialog(options, controls)
     local UI = Raider.UI.ComponentsAPI
-    local inset, width, baseHeight, raidTypeWidth = 9, 300, 148, 144
+    local inset, width, baseHeight, raidTypeWidth = 9, 300, 176, 144
     local selectedRaidName = "Molten Core"
+    local selectedLootPreset = "main"
     local failedCancellationId, failedCancellationToken, failedOperationReason, failedCancellationMessage
     local function CleanupMessage(reason)
         return failedOperationReason .. " Cleanup failed: " .. (reason or "Unable to cancel the pending scan. Please try again.")
@@ -43,7 +44,7 @@ function Session.CreateStartDialog(options, controls)
         if options.raidIdExists(value) then return ShowFailure("This raid ID already exists.") end
         local priorPendingId = Raider.pendingRaidSessionId
         local checked = newRaidDialog.raidSync:GetChecked()
-        local started, startFailure = options.startNewRaid(value, selectedRaidName, checked == 1 or checked == true)
+        local started, startFailure = options.startNewRaid(value, selectedRaidName, checked == 1 or checked == true, selectedLootPreset)
         if started == false then
             local message = startFailure or "Finish the current session or scan first."
             if not priorPendingId and Raider.pendingRaidSessionId == value then
@@ -82,14 +83,16 @@ function Session.CreateStartDialog(options, controls)
 
     newRaidDialog.raidLabel = UI.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
     newRaidDialog.raidLabel:SetText("Raid Type")
-    local labelColumnWidth = math.max(newRaidDialog.label:GetStringWidth(), newRaidDialog.raidLabel:GetStringWidth()) + 8
+    local syncLabel = UI.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
+    syncLabel:SetText("Enable Raid Sync")
+    local labelColumnWidth = math.max(newRaidDialog.label:GetStringWidth(), newRaidDialog.raidLabel:GetStringWidth(), syncLabel:GetStringWidth()) + 8
     newRaidDialog.label:ClearAllPoints()
     newRaidDialog.label:SetPoint("LEFT", newRaidDialog, "TOPLEFT", inset, -44)
     newRaidDialog.edit:ClearAllPoints()
     newRaidDialog.edit:SetPoint("TOPRIGHT", newRaidDialog, "TOPRIGHT", -inset, -34)
     newRaidDialog.edit:SetWidth(width - inset * 2 - labelColumnWidth)
     newRaidDialog.message:ClearAllPoints()
-    newRaidDialog.message:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset, -114)
+    newRaidDialog.message:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset, -142)
     newRaidDialog.message:SetWidth(width - inset * 2)
     newRaidDialog.accept:ClearAllPoints()
     newRaidDialog.accept:SetPoint("BOTTOMRIGHT", newRaidDialog, "BOTTOMRIGHT", -inset, 8)
@@ -98,26 +101,28 @@ function Session.CreateStartDialog(options, controls)
 
     newRaidDialog:SetScript("OnHide", function()
         newRaidDialog.raidPanel:Hide()
+        newRaidDialog.lootRulesSelect.panel:Hide()
         local cleaned, message = RetryFailedCancellation()
         if cleaned == false then ShowFailure(message) end
     end)
     local openNewRaidDialog = newRaidDialog.Open
     newRaidDialog.Open = function(self)
         self.raidSync:SetChecked(1)
+        selectedLootPreset = "main"
+        self.lootRulesSelect:SetText("Main raid")
         openNewRaidDialog(self)
         ShowFailure(failedCancellationMessage)
     end
     newRaidDialog.raidSync = UI.CreateCheckButton(nil, newRaidDialog, "UICheckButtonTemplate")
     newRaidDialog.raidSync:SetWidth(22)
     newRaidDialog.raidSync:SetHeight(22)
-    newRaidDialog.raidSync:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset, -88)
+    newRaidDialog.raidSync:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset + labelColumnWidth, -116)
     newRaidDialog.raidSync:SetChecked(1)
-    newRaidDialog.raidSync.label = UI.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
-    newRaidDialog.raidSync.label:SetPoint("LEFT", newRaidDialog.raidSync, "RIGHT", 3, 0)
-    newRaidDialog.raidSync.label:SetText("Raid sync")
+    newRaidDialog.raidSync.label = syncLabel
+    syncLabel:SetPoint("LEFT", newRaidDialog.raidSync, "LEFT", -labelColumnWidth, 0)
     local syncDescription = "Share this raid and its CSR data with authorized officers. Uncheck to keep it local. You can enable synchronization later."
-    UI.AttachTooltip(newRaidDialog.raidSync, "Raid sync", syncDescription, nil, true)
-    newRaidDialog.raidSync.labelTooltip = UI.AttachLabelTooltip(newRaidDialog, newRaidDialog.raidSync.label, "Raid sync", syncDescription, {live=true})
+    UI.AttachTooltip(newRaidDialog.raidSync, "Enable Raid Sync", syncDescription, nil, true)
+    newRaidDialog.raidSync.labelTooltip = UI.AttachLabelTooltip(newRaidDialog, syncLabel, "Enable Raid Sync", syncDescription, {live=true})
     if UI.WindowStack then UI.WindowStack.SetOwner(newRaidDialog, options.page) end
     newRaidDialog.raidSelect = UI.CreateDropdownButton(newRaidDialog, nil, selectedRaidName, raidTypeWidth)
     newRaidDialog.raidSelect:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset + labelColumnWidth, -60)
@@ -130,6 +135,20 @@ function Session.CreateStartDialog(options, controls)
         option:SetPoint("TOPLEFT", newRaidDialog.raidPanel, "TOPLEFT", 8, -8 - ((raidNameIndex - 1) * 22)); option.raidName = raidNames[raidNameIndex]
         option:SetScript("OnClick", function() selectedRaidName = this.raidName; newRaidDialog.raidSelect:SetText(selectedRaidName); newRaidDialog.raidPanel:Hide() end)
     end
-    newRaidDialog.raidSelect:SetScript("OnClick", function() if newRaidDialog.raidPanel:IsVisible() then newRaidDialog.raidPanel:Hide() else newRaidDialog.raidPanel:Show() end end)
+    local lootRulesLabel, lootRulesSelect = UI.CreateChoiceField({parent=newRaidDialog, x=inset, y=-88,
+        label="Loot Rules", buttonOffset=labelColumnWidth, width=raidTypeWidth, height=50, firstY=-5, step=22, initialText="Main raid",
+        choices={{text="Main raid", value="main"}, {text="PuG", value="pug"}},
+        getValue=function() return selectedLootPreset end,
+        onSelect=function(value) selectedLootPreset = value end,
+    })
+    newRaidDialog.lootRulesSelect = lootRulesSelect
+    lootRulesLabel:ClearAllPoints()
+    lootRulesLabel:SetPoint("LEFT", lootRulesSelect, "LEFT", -labelColumnWidth, 0)
+    local lootRulesClick = lootRulesSelect:GetScript("OnClick")
+    lootRulesSelect:SetScript("OnClick", function() newRaidDialog.raidPanel:Hide(); lootRulesClick() end)
+    newRaidDialog.raidSelect:SetScript("OnClick", function()
+        lootRulesSelect.panel:Hide()
+        if newRaidDialog.raidPanel:IsVisible() then newRaidDialog.raidPanel:Hide() else newRaidDialog.raidPanel:Show() end
+    end)
     return newRaidDialog
 end

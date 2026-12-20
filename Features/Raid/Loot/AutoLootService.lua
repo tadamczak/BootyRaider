@@ -45,6 +45,7 @@ AutoLoot.RarityNames = {"Poor","Common","Uncommon","Rare","Epic"}
 AutoLoot.MaximumPresets = 30
 local raidPresetMasks = { ["Zul'Gurub"]=1, ["Karazhan10"]=2, ["Lower Karazhan Halls"]=2,
     ["Molten Core"]=4, ["Onyxia's Lair"]=8, ["Blackwing Lair"]=16 }
+local zgMadnessItems = {"Gri'lek's Blood", "Hazza'rah's Dream Thread", "Renataki's Tooth", "Wushoolay's Mane"}
 local presets = {
     { "* Bijou *", "* Coin", "Razzashi Hatchling", "Blood Scythe" },
     { "Formula *", "Plans *", "* Sack of *", "Araxxna's Hatchling", "Skitterweb Hatchling" },
@@ -52,6 +53,7 @@ local presets = {
     { "Recipe *", "* Sack of *", "Onyxia Hide Backpack" },
     { "Recipe *", "Head of the Broodlord Lashlayer", "Formula *", "Plans *", "* Sack of *" },
 }
+for _, item in ipairs(zgMadnessItems) do table.insert(presets[1], item) end
 local inclusionPresets = { {}, {}, { "Lava Core", "Fiery Core" }, {}, { "Elementium Ore" } }
 local checkedDefinitions=setmetatable({},{__mode="k"})
 local registryKeys={exclusions="lmAutoLootExclusionPresetDefinitions",inclusions="lmAutoLootInclusionPresetDefinitions"}
@@ -194,6 +196,32 @@ local function ApplyPresetEntries(text, mask, entriesByRaid, previous)
 end
 function AutoLoot.ApplyPresets(text, mask, store) return ApplyPresetEntries(text, mask, Entries(AutoLoot.GetDefinitions(store,"exclusions"))) end
 function AutoLoot.ApplyInclusionPresets(text, mask, store) return ApplyPresetEntries(text, mask, Entries(AutoLoot.GetDefinitions(store,"inclusions"))) end
+
+local function AddZGItems(text)
+    text = text or ""
+    local present = {}
+    for entry in string.gfind(text, "[^,]+") do present[Normalize(entry)] = true end
+    for _, item in ipairs(zgMadnessItems) do
+        if not present[Normalize(item)] then
+            text = text == "" and item or text .. ", " .. item
+        end
+    end
+    return text
+end
+
+function AutoLoot.UpgradeZGExclusions(store)
+    if store.lmZGExclusionsVersion == 1 then return true end
+    local definitions = AutoLoot.GetDefinitions(store, "exclusions")
+    local items = AddZGItems(definitions[1].items)
+    if string.len(items) > 2048 then return false, "The ZG exclusion preset is too long to add the four Edge of Madness items." end
+    local selected = math.mod(store.lmAutoLootPresets or 0, 2) == 1
+    local active = selected and AddZGItems(store.lmAutoLootExceptions)
+    if active and string.len(active) > 2048 then return false, "The active Auto Loot exclusion list is too long to add the four Edge of Madness items." end
+    definitions[1].items = items
+    if active then store.lmAutoLootExceptions = active end
+    store.lmZGExclusionsVersion = 1
+    return true
+end
 
 function AutoLoot.SavePreset(store,kind,index,name,items)
     local key=RegistryKey(kind)
