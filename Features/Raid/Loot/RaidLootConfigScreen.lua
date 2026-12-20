@@ -336,7 +336,7 @@ function Loot.CreateAutoLootControls(page, view)
         local checked = bossOnly:GetChecked()
         Raider.Database.SetSetting("lmBossOnlyLoot", checked == 1 or checked == true)
     end)
-    UI.AttachTooltip(bossOnly, "Boss only LM", "The raid leader targets a boss to use Master Loot. Group Loot is used between bosses.")
+    UI.AttachTooltip(bossOnly, "Boss only LM", "Master Loot starts when a boss enters combat. Group Loot resumes after all boss loot is distributed.")
     view.lmBossOnlyLoot = bossOnly
     local modeLabel, mode = UI.CreateChoiceField({ parent = panel, x = 8, y = -34,
         label = "LM Auto Loot:", buttonOffset = 134, width = 184, height = 76,

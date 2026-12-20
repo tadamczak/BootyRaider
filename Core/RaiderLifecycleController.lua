@@ -450,13 +450,18 @@ local function ShowTransitionPrompt(contextKey)
     end)
 end
 
+local function OpenMasterLoot()
+    if Runtime.bossLoot then Runtime.bossLoot.OnLootOpened() end
+    return Raider.Modules.MasterLootWindow.Open()
+end
+
 local function InstallLootHook()
     if Runtime.lootBinding then Runtime.lootBinding.active=true;return end
     if type(LootFrame_OnEvent)~="function" then return end
     local binding={active=true,original=LootFrame_OnEvent}
     binding.wrapper=function(lootEvent)
         if binding.active and Raider.active and lootEvent=="LOOT_OPENED" and Raider.Services.Raid.IsPlayerLootMaster() then
-            local ok,message=pcall(Raider.Modules.MasterLootWindow.Open)
+            local ok,message=pcall(OpenMasterLoot)
             if ok then return end
             Runtime.Print("Master Loot: "..tostring(message))
         end

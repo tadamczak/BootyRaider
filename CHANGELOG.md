@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0-dev.3 — 2026-12-20
+
+- Switch to Master Loot on boss combat and keep it through the last boss loot slot.
+
 ## 2.3.0-dev.2 — 2026-12-20
 
 - Add raid sync connections, current transfer partners, and remembered addon versions.

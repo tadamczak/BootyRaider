@@ -2076,18 +2076,8 @@ function MasterLootWindow.Open()
     for failedSlot in pairs(autoLootFailedSlots) do autoLootFailedSlots[failedSlot] = nil end
     firstSlot = 1; firstResult = 1; firstLiveResult = 1; expandedHistoryKey = nil
     tracker:Hide(); candidateMenu:Hide(); restorePicker:Hide()
-    local sourceGuid
     local lootCount = GetNumLootItems() or 0
-    if type(GetLootSourceInfo) == "function" then
-        local slot
-        for slot = 1, lootCount do
-            if LootSlotIsItem(slot) then
-                local ok, guid = pcall(GetLootSourceInfo, slot)
-                if ok and type(guid) == "string" and guid ~= "" then sourceGuid = guid end
-                break
-            end
-        end
-    end
+    local sourceGuid = RaidService.GetLootSourceGuid(lootCount)
     currentSessionHasGuid = sourceGuid and true or false
     if sourceGuid then currentLootSession = "corpse:" .. sourceGuid
     else

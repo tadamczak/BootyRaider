@@ -1777,6 +1777,17 @@ function RaidService.CanControlBossLoot()
         and type(GetNumRaidMembers) == "function" and GetNumRaidMembers() > 0
 end
 
+local function BossLootGuid(unit)
+    if type(UnitGUID) == "function" then
+        local guid = UnitGUID(unit)
+        if type(guid) == "string" and guid ~= "" then return guid end
+    end
+    if type(UnitExists) == "function" then
+        local _, guid = UnitExists(unit)
+        if type(guid) == "string" and guid ~= "" then return guid end
+    end
+end
+
 local function BossLootTarget(unit)
     if UnitClassification(unit) ~= "worldboss" then return nil end
     local dead = UnitIsDead(unit)
@@ -1785,17 +1796,45 @@ end
 
 function RaidService.GetBossLootTarget()
     local name, dead = BossLootTarget("target")
-    return name, dead, name and not dead and UnitAffectingCombat("target"), UnitAffectingCombat("player")
+    local fighting = name and not dead and UnitAffectingCombat("target")
+    return name, dead, fighting, fighting and BossLootGuid("target"), fighting and UnitAffectingCombat("player")
 end
 
 function RaidService.FindEngagedLootBoss()
     for index = 1, GetNumRaidMembers() do
-        local unit = "raid" .. index .. "target"
-        if UnitAffectingCombat(unit) then
-            local name, dead = BossLootTarget(unit)
-            if name and not dead then return name end
+        local member = "raid" .. index
+        if UnitAffectingCombat(member) then
+            local unit = member .. "target"
+            if UnitAffectingCombat(unit) then
+                local name, dead = BossLootTarget(unit)
+                if name and not dead then return name, BossLootGuid(unit) end
+            end
         end
     end
+end
+
+function RaidService.GetLootSourceGuid(count)
+    if type(GetLootSourceInfo) ~= "function" then return nil end
+    for slot = 1, count do
+        if LootSlotIsItem(slot) then
+            local ok, guid = pcall(GetLootSourceInfo, slot)
+            if ok and type(guid) == "string" and guid ~= "" then return guid end
+            break
+        end
+    end
+end
+
+function RaidService.ReadBossLootSlots(slots)
+    if type(GetNumLootItems) ~= "function" or type(LootSlotIsItem) ~= "function" or type(LootSlotIsCoin) ~= "function" then return nil end
+    if type(IsFishingLoot) == "function" and IsFishingLoot() then return nil end
+    local count = GetNumLootItems()
+    if type(count) ~= "number" then return nil end
+    for slot = 1, count do
+        if LootSlotIsItem(slot) or LootSlotIsCoin(slot) then slots[slot] = true end
+    end
+    local corpse = UnitIsDead("mouseover") and UnitName("mouseover")
+    if not corpse and UnitIsDead("target") then corpse = UnitName("target") end
+    return true, corpse, RaidService.GetLootSourceGuid(count)
 end
 
 function RaidService.ApplyBossLootMethod(master)
