@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0-dev.4 — 2026-12-20
+
+- Recognize Renataki and Master Blacksmith Rolfen in Boss only LM.
+
 ## 2.3.0-dev.3 — 2026-12-20
 
 - Switch to Master Loot on boss combat and keep it through the last boss loot slot.

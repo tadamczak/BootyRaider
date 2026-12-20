@@ -1788,8 +1788,28 @@ local function BossLootGuid(unit)
     end
 end
 
+local bossLootEliteNpcIds = {
+    [15084] = true, -- Renataki, Zul'Gurub
+    [61319] = true, -- Master Blacksmith Rolfen, Lower Karazhan Halls
+}
+
+local function BossLootNpcId(unit)
+    if type(UnitCreatureID) == "function" then
+        local npcId = UnitCreatureID(unit)
+        if npcId then return npcId end
+    end
+    local guid = BossLootGuid(unit)
+    if guid then
+        -- The six hex digits after the creature type encode the Vanilla NPC entry.
+        local _, _, entry = string.find(guid, "^0[xX][fF]130(%x%x%x%x%x%x)%x%x%x%x%x%x$")
+        if entry then return tonumber(entry, 16) end
+    end
+end
+
 local function BossLootTarget(unit)
-    if UnitClassification(unit) ~= "worldboss" then return nil end
+    local classification = UnitClassification(unit)
+    if classification ~= "worldboss"
+        and (classification ~= "elite" or not bossLootEliteNpcIds[BossLootNpcId(unit)]) then return nil end
     local dead = UnitIsDead(unit)
     if dead or UnitCanAttack("player", unit) then return UnitName(unit), dead end
 end
