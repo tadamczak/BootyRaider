@@ -7,7 +7,7 @@ Raid and loot management for **WoW 1.12**, standalone or in **BootySuite**.
 - Use **New Raid** to start a separate session, up to 10 active sessions. Join a shared session by name from **Active Raids** after its first sync. Downloaded sessions can be reopened while updates are pending.
 - Run loot rolls and Master Loot with raid-specific rules and presets. SR winners must be online when the roll ends.
 - Use **Boss only LM** in **LM Config** to assign the raid leader as loot master on a boss pull and return to Group Loot after the last boss loot is distributed. This includes Renataki and Master Blacksmith Rolfen when the client provides their NPC IDs.
-- In **New Raid**, choose **Main raid** for default loot rules or **PuG** to allow SR and HCI for all ranks.
+- Choose **Main Raid** for default loot rules or **PuG** for SR and HCI only. Switch presets during a session in **Set Loot Rules** and click **Save**.
 - Silverback Bank uses Silverback loot rules. Officer Wukong uses the loot rank in Officer's Note and defaults to Chimp.
 - View Raid Stats and CSR. Raid Synchronization shows who is receiving data. Officers sync their group's active raid and guild CSR rules while raiding. Sync for other raids resumes after leaving the raid group.
 - Replace the built-in Raid tab with BootyRaider's group view.

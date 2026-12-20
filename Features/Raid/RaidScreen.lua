@@ -233,6 +233,11 @@ function Screen.Create(parent, host)
             Raider.raidScanReady=true
         end,
         setHistoricalLoaded=function(value) Runtime.historicalLoaded=value and true or false end,getRules=Rules,
+        getPresetRules=function(preset)
+            local rules = Raider.Database.CopyLootRules(Raider.Database.GetDefaultLootRules())
+            if preset == "pug" then Raider.Services.Raid.ApplyPuGLootRules(rules) end
+            return rules
+        end,
         saveRules=function(rules)
             if Runtime.IsTestRaid() then return Raider.Services.TestRaid.SaveLootRules(rules) else return Raider.Database.SaveLootRules(rules) end
         end,

@@ -85,12 +85,19 @@ function Session.CreateStartDialog(options, controls)
     newRaidDialog.raidLabel:SetText("Raid Type")
     local syncLabel = UI.CreateLabel(newRaidDialog, nil, "OVERLAY", "GameFontHighlightSmall")
     syncLabel:SetText("Enable Raid Sync")
+    for _, label in ipairs({newRaidDialog.label, newRaidDialog.raidLabel, syncLabel}) do
+        UI.ApplyTextSizeDelta(label, newRaidDialog)
+    end
     local labelColumnWidth = math.max(newRaidDialog.label:GetStringWidth(), newRaidDialog.raidLabel:GetStringWidth(), syncLabel:GetStringWidth()) + 8
+    local controlLeft = inset + labelColumnWidth
+    -- InputBoxTemplate's border extends left of the edit box, while the
+    -- 22-unit native checkbox texture has padding inside its frame.
+    local inputBorderOutset, checkboxPadding = 5, 3
     newRaidDialog.label:ClearAllPoints()
     newRaidDialog.label:SetPoint("LEFT", newRaidDialog, "TOPLEFT", inset, -44)
     newRaidDialog.edit:ClearAllPoints()
-    newRaidDialog.edit:SetPoint("TOPRIGHT", newRaidDialog, "TOPRIGHT", -inset, -34)
-    newRaidDialog.edit:SetWidth(width - inset * 2 - labelColumnWidth)
+    newRaidDialog.edit:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", controlLeft + inputBorderOutset, -34)
+    newRaidDialog.edit:SetWidth(width - inset - controlLeft - inputBorderOutset)
     newRaidDialog.message:ClearAllPoints()
     newRaidDialog.message:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset, -142)
     newRaidDialog.message:SetWidth(width - inset * 2)
@@ -116,17 +123,17 @@ function Session.CreateStartDialog(options, controls)
     newRaidDialog.raidSync = UI.CreateCheckButton(nil, newRaidDialog, "UICheckButtonTemplate")
     newRaidDialog.raidSync:SetWidth(22)
     newRaidDialog.raidSync:SetHeight(22)
-    newRaidDialog.raidSync:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset + labelColumnWidth, -116)
+    newRaidDialog.raidSync:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", controlLeft - checkboxPadding, -116)
     newRaidDialog.raidSync:SetChecked(1)
     newRaidDialog.raidSync.label = syncLabel
-    syncLabel:SetPoint("LEFT", newRaidDialog.raidSync, "LEFT", -labelColumnWidth, 0)
+    syncLabel:SetPoint("LEFT", newRaidDialog, "TOPLEFT", inset, -127)
     local syncDescription = "Share this raid and its CSR data with authorized officers. Uncheck to keep it local. You can enable synchronization later."
     UI.AttachTooltip(newRaidDialog.raidSync, "Enable Raid Sync", syncDescription, nil, true)
     newRaidDialog.raidSync.labelTooltip = UI.AttachLabelTooltip(newRaidDialog, syncLabel, "Enable Raid Sync", syncDescription, {live=true})
     if UI.WindowStack then UI.WindowStack.SetOwner(newRaidDialog, options.page) end
     newRaidDialog.raidSelect = UI.CreateDropdownButton(newRaidDialog, nil, selectedRaidName, raidTypeWidth)
-    newRaidDialog.raidSelect:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", inset + labelColumnWidth, -60)
-    newRaidDialog.raidLabel:SetPoint("LEFT", newRaidDialog.raidSelect, "LEFT", -labelColumnWidth, 0)
+    newRaidDialog.raidSelect:SetPoint("TOPLEFT", newRaidDialog, "TOPLEFT", controlLeft, -60)
+    newRaidDialog.raidLabel:SetPoint("LEFT", newRaidDialog, "TOPLEFT", inset, -72)
     local raidNames = Raider.Services.RaidStatistics.GetRaidNames()
     newRaidDialog.raidPanel = UI.CreateDropdownPanel(newRaidDialog, newRaidDialog.raidSelect, raidTypeWidth, 16 + table.getn(raidNames) * 22, 10)
     local raidNameIndex
@@ -136,14 +143,14 @@ function Session.CreateStartDialog(options, controls)
         option:SetScript("OnClick", function() selectedRaidName = this.raidName; newRaidDialog.raidSelect:SetText(selectedRaidName); newRaidDialog.raidPanel:Hide() end)
     end
     local lootRulesLabel, lootRulesSelect = UI.CreateChoiceField({parent=newRaidDialog, x=inset, y=-88,
-        label="Loot Rules", buttonOffset=labelColumnWidth, width=raidTypeWidth, height=50, firstY=-5, step=22, initialText="Main raid",
+        label="Loot Rules", font=GameFontHighlightSmall, buttonOffset=labelColumnWidth, width=raidTypeWidth, height=50, firstY=-5, step=22, initialText="Main raid",
         choices={{text="Main raid", value="main"}, {text="PuG", value="pug"}},
         getValue=function() return selectedLootPreset end,
         onSelect=function(value) selectedLootPreset = value end,
     })
     newRaidDialog.lootRulesSelect = lootRulesSelect
     lootRulesLabel:ClearAllPoints()
-    lootRulesLabel:SetPoint("LEFT", lootRulesSelect, "LEFT", -labelColumnWidth, 0)
+    lootRulesLabel:SetPoint("LEFT", newRaidDialog, "TOPLEFT", inset, -100)
     local lootRulesClick = lootRulesSelect:GetScript("OnClick")
     lootRulesSelect:SetScript("OnClick", function() newRaidDialog.raidPanel:Hide(); lootRulesClick() end)
     newRaidDialog.raidSelect:SetScript("OnClick", function()

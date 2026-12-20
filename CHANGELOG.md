@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0-dev.5 — 2026-12-20
+
+- Align New Raid fields and add a loot rules preset selector to active raids.
+- Enable SR and HCI only in the PuG preset.
+
 ## 2.3.0-dev.4 — 2026-12-20
 
 - Recognize Renataki and Master Blacksmith Rolfen in Boss only LM.

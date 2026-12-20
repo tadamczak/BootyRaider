@@ -1,10 +1,17 @@
 local Raider = BootyRaider
 
 local Loot = Raider.Modules.RaidLoot
+local defaultRules = {
+    baboon = { sr = true, reyCoin = true },
+    chimp = { sr = true, reyCoin = true, highlyContested = true },
+    silverback = { sr = true, reyCoin = true, csr = true, highlyContested = true },
+}
 
 function Loot.CreateLootRulesDialog(options)
     local frame = Raider.UI.ComponentsAPI.CreateContainer(options.name or "BootyRaiderLootRulesDialog", UIParent)
     local inset, rowTop, rowHeight, rowStep, footerHeight = 8, 56, 24, 27, 22
+    local presetRowHeight = options.getPresetRules and 29 or 0
+    rowTop = rowTop + presetRowHeight
     local ranks = {
         {index = "silverback", name = "Silverback"}, {index = "chimp", name = "Chimp"}, {index = "baboon", name = "Baboon"},
         {index = "alt", name = "Alt"}, {index = "guest", name = "Guest"}, {index = "macaque", name = "Macaque"},
@@ -24,30 +31,77 @@ function Loot.CreateLootRulesDialog(options)
     if Raider.Artwork then Raider.Artwork.AttachWindow(frame) end
     frame.minimize:SetScript("OnClick", function()
         frame.minimized = not frame.minimized
-        if frame.minimized then content:Hide(); frame.projectDivider:Hide(); frame:SetHeight(UI.Window.MinimizedHeight); UI.SetWindowButtonAction(frame.minimize, "maximize")
+        if frame.minimized then
+            if frame.preset then frame.preset.panel:Hide() end
+            content:Hide(); frame.projectDivider:Hide(); frame:SetHeight(UI.Window.MinimizedHeight); UI.SetWindowButtonAction(frame.minimize, "maximize")
         else frame:SetHeight(expandedHeight); content:Show(); frame.projectDivider:Show(); UI.SetWindowButtonAction(frame.minimize, "minimize") end
     end)
     local headers = { { "Guild rank", 8, 190 }, { "SR", 224, 66 }, { "Reycoin", 310, 92 }, { "CSR", 422, 66 }, { "Highly Contested Items", 508, 158 } }
     local index
     for index = 1, table.getn(headers) do
-        local header = Raider.UI.ComponentsAPI.CreateColumnLabel(content, "", "orange"); header:SetPoint("TOPLEFT", frame, "TOPLEFT", headers[index][2], -37); header:SetWidth(headers[index][3]); header:SetJustifyH(index == 1 and "LEFT" or "CENTER"); header:SetText(headers[index][1])
+        local header = Raider.UI.ComponentsAPI.CreateColumnLabel(content, "", "orange"); header:SetPoint("TOPLEFT", frame, "TOPLEFT", headers[index][2], -37 - presetRowHeight); header:SetWidth(headers[index][3]); header:SetJustifyH(index == 1 and "LEFT" or "CENTER"); header:SetText(headers[index][1])
     end
     frame.rows = {}; frame.working = {}
     local keys = { "sr", "reyCoin", "csr", "highlyContested" }
     local checkX = { 257, 356, 455, 587 }
+    local mainRules, pugRules, selectedPreset
+    local function CopyVisibleRules(saved)
+        local rules = {}
+        for _, rank in ipairs(ranks) do
+            local source = saved[rank.index] or defaultRules[rank.index]
+            local rule = {}
+            for _, key in ipairs(keys) do rule[key] = source and source[key] and true or false end
+            rules[rank.index] = rule
+        end
+        return rules
+    end
+    local function ShowRules(saved)
+        frame.working = CopyVisibleRules(saved)
+        for rowIndex, row in ipairs(frame.rows) do
+            local rule = frame.working[ranks[rowIndex].index]
+            for keyIndex, key in ipairs(keys) do row.checks[keyIndex]:SetChecked(rule[key] and 1 or nil) end
+        end
+    end
+    local function RefreshPreset()
+        if not frame.preset then return end
+        local equal = Raider.Services.RaidJournal.Equal
+        if equal(frame.working, mainRules) then selectedPreset = "main"
+        elseif equal(frame.working, pugRules) then selectedPreset = "pug"
+        else selectedPreset = nil end
+        frame.preset:RefreshChoiceValues()
+    end
     for index = 1, table.getn(ranks) do
         local row = Raider.UI.ComponentsAPI.CreateContainer(nil, content); row:SetPoint("TOPLEFT", frame, "TOPLEFT", inset, -rowTop - (index - 1) * rowStep); row:SetWidth(690 - 2 * inset); row:SetHeight(rowHeight)
         Raider.UI.ComponentsAPI.ApplyInsetSurface(row, "ruleRow")
         Raider.UI.ComponentsAPI.SetAlternatingRowColor(row, {0.085, 0.085, 0.085, 1}, index, 4.92)
         row.rank = Raider.UI.ComponentsAPI.CreateLabel(row, nil, "OVERLAY", "GameFontHighlightSmall"); row.rank:SetPoint("LEFT", row, "LEFT", 5, 0); row.rank:SetWidth(190); row.rank:SetJustifyH("LEFT")
+        row.rankIndex = ranks[index].index; row.rank:SetText(ranks[index].name)
         row.checks = {}
         local keyIndex
         for keyIndex = 1, 4 do
             local check = Raider.UI.ComponentsAPI.CreateCheckButton(nil, row, "UICheckButtonTemplate"); check:SetWidth(22); check:SetHeight(22); check:SetPoint("CENTER", frame, "TOPLEFT", checkX[keyIndex], -rowTop - (index - 1) * rowStep - rowHeight / 2); check.ruleKey = keys[keyIndex]; check.ownerRow = row
-            check:SetScript("OnClick", function() if this.ownerRow.rankIndex then frame.working[this.ownerRow.rankIndex][this.ruleKey] = this:GetChecked() and true or false end end)
+            check:SetScript("OnClick", function()
+                frame.working[this.ownerRow.rankIndex][this.ruleKey] = this:GetChecked() and true or false
+                RefreshPreset()
+            end)
             row.checks[keyIndex] = check
         end
         frame.rows[index] = row
+    end
+    if options.getPresetRules then
+        local label, preset = UI.CreateChoiceField({parent=content, x=inset, y=-34,
+            label="Preset", font=GameFontHighlightSmall, buttonOffset=55, width=120, height=50, firstY=-5, step=22,
+            initialText="Custom", choices={{text="Main Raid", value="main"}, {text="PuG", value="pug"}},
+            getValue=function() return selectedPreset end,
+            onSelect=function(value)
+                if value == selectedPreset then return end
+                selectedPreset = value
+                ShowRules(value == "main" and mainRules or pugRules)
+            end,
+        })
+        label:ClearAllPoints()
+        label:SetPoint("LEFT", content, "TOPLEFT", inset, -46)
+        frame.preset = preset
     end
     frame.contestedItems = Raider.UI.ComponentsAPI.CreateButton(content, nil, "Set Highly Contested Items", 154, footerHeight)
     frame.contestedItems:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", inset, inset)
@@ -55,35 +109,29 @@ function Loot.CreateLootRulesDialog(options)
     else frame.contestedItems:Hide() end
     frame.save = Raider.UI.ComponentsAPI.CreateButton(content, nil, "Save", 78, footerHeight); frame.save:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, inset)
     frame.cancel = Raider.UI.ComponentsAPI.CreateButton(content, nil, "Cancel", 78, footerHeight); frame.cancel:SetPoint("RIGHT", frame.save, "LEFT", -inset, 0)
-    local function Close() frame:Hide() end
+    local function Close()
+        if frame.preset then frame.preset.panel:Hide() end
+        frame:Hide()
+    end
     frame.Close = Close
     frame.close:SetScript("OnClick", Close); frame.cancel:SetScript("OnClick", Close)
     frame.save:SetScript("OnClick", function()
         local ok,reason=options.saveRules(frame.working)
         if ok==false then Raider.Runtime.Print(reason or "Loot rules could not be saved.");return end
-        frame:Hide()
+        Close()
         options.refresh()
         options.printMessage(options.isTestRaid and options.isTestRaid() and "Loot rules saved for this Test Raid session." or "Loot rules saved.")
     end)
     frame.Open = function(self)
         self.minimized = false; self:SetHeight(expandedHeight)
         content:Show(); self.projectDivider:Show(); UI.SetWindowButtonAction(self.minimize, "minimize")
-        local saved = options.getRules(); self.working = {}
-        for index,rank in ipairs(ranks) do
-            local row = self.rows[index]
-            row.rankIndex = rank.index; row.rank:SetText(rank.name); self.working[rank.index] = {}
-            local savedRule = saved[rank.index]
-            if not savedRule then
-                if rank.index == "baboon" then savedRule = { sr = true, reyCoin = true }
-                elseif rank.index == "chimp" then savedRule = { sr = true, reyCoin = true, highlyContested = true }
-                elseif rank.index == "silverback" then savedRule = { sr = true, reyCoin = true, csr = true, highlyContested = true }
-                else savedRule = {} end
-            end
-            for keyIndex,key in ipairs(keys) do
-                local enabled = savedRule[key] and true or false
-                self.working[rank.index][key] = enabled; row.checks[keyIndex]:SetChecked(enabled and 1 or nil)
-            end
+        if self.preset then
+            self.preset.panel:Hide()
+            mainRules = CopyVisibleRules(options.getPresetRules("main"))
+            pugRules = CopyVisibleRules(options.getPresetRules("pug"))
         end
+        ShowRules(options.getRules())
+        RefreshPreset()
         self:Show()
     end
     if UI.WindowStack and UI.WindowStack.SetOwner then UI.WindowStack.SetOwner(frame, options.page) end

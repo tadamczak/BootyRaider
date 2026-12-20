@@ -343,11 +343,12 @@ local lootRuleRanks = {
 function RaidService.ApplyPuGLootRules(rules)
     for _, rank in ipairs(lootRuleRanks) do
         local key = rank[2]
-        if not rules[key] then
-            rules[key] = {csr = key == "silverback", reyCoin = defaultReyCoinRanks[key] == true}
-        end
+        rules[key] = rules[key] or {}
     end
-    for _, rule in pairs(rules) do rule.sr, rule.highlyContested = true, true end
+    for _, rule in pairs(rules) do
+        rule.sr, rule.highlyContested = true, true
+        rule.csr, rule.reyCoin = false, false
+    end
 end
 local function GetSoftReserveRank(member)
     local rank = string.lower(member.guildRank or "")
