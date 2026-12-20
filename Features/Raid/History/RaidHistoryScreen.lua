@@ -6,6 +6,7 @@ local listInset, rowInset = 8, 4
 local titleOffset, headingsOffset, rowsOffset = 38, 62, 82
 local activeRaidLimit = 10
 local ActiveSessions
+local sessionSwitcher
 local function ShortRaid(name) return Raider.Services.RaidRes.ShortRaidName(name) end
 local function Stamp(value) return value and date("%Y-%m-%d %H:%M",value) or "Not saved yet" end
 
@@ -14,6 +15,21 @@ function Session.CheckActiveRaidLimit(replica)
         return false, "You have too many active raids (maximum 10). End or remove one before starting another."
     end
     return true
+end
+
+local function UpdatePendingActiveRaids(controls,replica,status)
+    if not replica or not status then return end
+    local pending=replica.ListPendingActiveRaids(status.peers)
+    local previous=controls.pendingActiveRaids
+    local changed=not previous or table.getn(previous)~=table.getn(pending)
+    if not changed then
+        for index,entry in ipairs(pending) do
+            local old=previous[index]
+            if old.id~=entry.id or old.name~=entry.name or old.officer~=entry.officer then changed=true;break end
+        end
+    end
+    if changed then controls.pendingActiveRaids=pending end
+    return changed
 end
 
 function Session.RefreshSyncStatus(page, layoutInProgress)
@@ -32,22 +48,9 @@ function Session.RefreshSyncStatus(page, layoutInProgress)
         else controls.scan.limitTooltip:Show() end
     end
     UI.SetButtonEnabled(controls.scan,allowed)
-    if controls.raidListTab=="active" and replica and status then
-        local pending=replica.ListPendingActiveRaids(status.peers)
-        local previous=controls.pendingActiveRaids
-        local changed=not previous or table.getn(previous)~=table.getn(pending)
-        if not changed then
-            for index,entry in ipairs(pending) do
-                local old=previous[index]
-                if old.id~=entry.id or old.name~=entry.name or old.officer~=entry.officer then changed=true;break end
-            end
-        end
-        if changed then
-            controls.pendingActiveRaids=pending
-            if not layoutInProgress and controls.activeScroll and controls.activeScroll:IsShown() then
-                ActiveSessions(page,controls,controls.activeWidth,controls.activeTop,controls.activeBottom)
-            end
-        end
+    if controls.raidListTab=="active" and UpdatePendingActiveRaids(controls,replica,status)
+        and not layoutInProgress and controls.activeScroll and controls.activeScroll:IsShown() then
+        ActiveSessions(page,controls,controls.activeWidth,controls.activeTop,controls.activeBottom)
     end
 end
 
@@ -221,13 +224,19 @@ end
 ActiveSessions=function(page,controls,width,y,bottomY)
     local api=Raider.Runtime and Raider.Runtime.replica
     if not api or not api.ListActiveRaids then return end
+    local joinOnly=controls.joinOnly
+    local headingsY=y-(joinOnly and 0 or headingsOffset)
+    local rowsY=y-(joinOnly and 20 or rowsOffset)
     controls.activeWidth,controls.activeTop,controls.activeBottom=width,y,bottomY
-    if not controls.activeTitle then
-        controls.activeTitle=UI.CreateLabel(page,nil,"OVERLAY","GameFontNormal")
-        controls.activeTitle:SetText("Active raid sessions");UI.SetHeadingIcon(controls.activeTitle,"ping")
+    if not controls.activeScroll then
+        if not joinOnly then
+            controls.activeTitle=UI.CreateLabel(page,nil,"OVERLAY","GameFontNormal")
+            controls.activeTitle:SetText("Active raid sessions");UI.SetHeadingIcon(controls.activeTitle,"ping")
+        end
+        local scrollName=joinOnly and "BootyRaiderSwitchSessionScroll" or "BootyRaiderActiveRaidsScroll"
         controls.activeRows={};controls.activeHeaders={}
-        controls.activeScroll=UI.CreateScrollFrame("BootyRaiderActiveRaidsScroll",page,"UIPanelScrollFrameTemplate")
-        controls.activeBar=getglobal("BootyRaiderActiveRaidsScrollScrollBar")
+        controls.activeScroll=UI.CreateScrollFrame(scrollName,page,"UIPanelScrollFrameTemplate")
+        controls.activeBar=getglobal(scrollName.."ScrollBar")
         UI.RegisterSkinnedScrollBar(controls.activeBar)
         controls.activeCanvas=UI.CreateContainer(nil,controls.activeScroll)
         controls.activeCanvas:SetWidth(1);controls.activeCanvas:SetHeight(1)
@@ -249,45 +258,52 @@ ActiveSessions=function(page,controls,width,y,bottomY)
             row.storage=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall");row.lastSaved=UI.CreateLabel(row,nil,"OVERLAY","GameFontHighlightSmall")
             row.join=UI.CreateGoldToolbarButton(row,"start");row.join:SetWidth(24);row.join:SetHeight(24)
             UI.AttachTooltip(row.join,"Join session",function()
+                if row.current then return "This session is already open." end
                 return row.pending and "Available when the raid has synchronized." or "Continue this shared raid session."
             end)
             row.join:SetScript("OnClick",function()
                 local raidId=row.raidId
-                if not raidId or row.pending then return end
+                if not raidId or row.pending or row.current then return end
                 local allowed,reason=Raider.Runtime.JoinActiveRaid(raidId,function(ok,failure)
-                    if not ok then Raider.Runtime.Print(failure) end
+                    if not ok then Raider.Runtime.Print(failure)
+                    elseif joinOnly then page:Hide() end
                     Raider.Runtime.RefreshViews()
                 end)
                 if not allowed then Raider.Runtime.Print(reason) end
                 Raider.Runtime.RefreshViews()
             end)
-            row.sync=UI.CreateGoldToolbarButton(row,"refresh");row.sync:SetWidth(24);row.sync:SetHeight(24)
-            AttachSyncTooltip(row.sync)
-            row.sync:SetScript("OnClick",function() Session.ToggleRaidSync(row.raidId) end)
-            row.delete=UI.CreateGoldToolbarButton(row,"trash");row.delete:SetWidth(24);row.delete:SetHeight(24)
-            UI.AttachTooltip(row.delete,"Delete active session","Remove this active session for synchronizing officers. Saved snapshots are preserved.")
-            row.delete:SetScript("OnClick",function()
-                local api=Raider.Runtime.replica;local id=row.raidId
-                if not id or not Raider.Services.RankPolicy.CanDeleteActiveRaid() then return end
-                local token=api.GetDeleteSessionToken(id)
-                ConfirmRaidDeletion(controls,page,true,"Delete '"..tostring(row.name:GetText())..
-                    "' for all synchronizing officers? Unsaved session changes will be discarded. Saved snapshots will stay.",
-                    function() return api.DeleteSession(id,token) end,Raider.Runtime.RefreshViews)
-            end)
+            if not joinOnly then
+                row.sync=UI.CreateGoldToolbarButton(row,"refresh");row.sync:SetWidth(24);row.sync:SetHeight(24)
+                AttachSyncTooltip(row.sync)
+                row.sync:SetScript("OnClick",function() Session.ToggleRaidSync(row.raidId) end)
+                row.delete=UI.CreateGoldToolbarButton(row,"trash");row.delete:SetWidth(24);row.delete:SetHeight(24)
+                UI.AttachTooltip(row.delete,"Delete active session","Remove this active session for synchronizing officers. Saved snapshots are preserved.")
+                row.delete:SetScript("OnClick",function()
+                    local api=Raider.Runtime.replica;local id=row.raidId
+                    if not id or not Raider.Services.RankPolicy.CanDeleteActiveRaid() then return end
+                    local token=api.GetDeleteSessionToken(id)
+                    ConfirmRaidDeletion(controls,page,true,"Delete '"..tostring(row.name:GetText())..
+                        "' for all synchronizing officers? Unsaved session changes will be discarded. Saved snapshots will stay.",
+                        function() return api.DeleteSession(id,token) end,Raider.Runtime.RefreshViews)
+                end)
+            end
             UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false)
             AttachRowHover(row,{row.join,row.sync,row.delete})
             controls.activeRows[index]=row
         end
         controls.activeEmpty=UI.CreateLabel(page,nil,"OVERLAY","GameFontHighlightSmall");controls.activeEmpty:SetText("No active raid sessions")
     end
-    controls.activeTitle:SetFont(controls.historyTitle:GetFont())
+    if controls.activeTitle then
+        controls.activeTitle:SetFont(controls.historyTitle:GetFont())
+        controls.activeTitle:ClearAllPoints();controls.activeTitle:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-titleOffset);controls.activeTitle:Show()
+    end
+    local currentId=joinOnly and api.GetJoinedRaidId()
     local list=api.ListActiveRaids(0,activeRaidLimit)
     for index,entry in ipairs(controls.pendingActiveRaids or {}) do
         if index>activeRaidLimit then break end
         table.insert(list,index,entry)
         list[activeRaidLimit+1]=nil
     end
-    controls.activeTitle:ClearAllPoints();controls.activeTitle:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-titleOffset);controls.activeTitle:Show()
     local values={}
     for index,entry in ipairs(list) do
         if entry.pending then
@@ -301,17 +317,17 @@ ActiveSessions=function(page,controls,width,y,bottomY)
         end
     end
     local function Measure(contentWidth)
-        local actionWidth = 84
+        local actionWidth = joinOnly and 58 or 84
         local reservedFadeWidth = math.min(40, math.max(1, math.floor(contentWidth * 0.055)))
         local columnsWidth = math.max(actionWidth + 1, contentWidth - reservedFadeWidth)
         local widths,dataWidth=FitRaidListColumns(page,controls,controls.activeHeaders,values,columnsWidth,actionWidth)
         local rowWidth = dataWidth + actionWidth
         local x=listInset
-        for index,label in ipairs(controls.activeHeaders) do label:ClearAllPoints();label:SetPoint("TOPLEFT",page,"TOPLEFT",x,y-headingsOffset);label:SetWidth(widths[index]-6);label:SetJustifyH("LEFT");label:Show();x=x+widths[index] end
+        for index,label in ipairs(controls.activeHeaders) do label:ClearAllPoints();label:SetPoint("TOPLEFT",page,"TOPLEFT",x,headingsY);label:SetWidth(widths[index]-6);label:SetJustifyH("LEFT");label:Show();x=x+widths[index] end
         local rowY=0
         for index,row in ipairs(controls.activeRows) do
             local entry=list[index]
-            row.raidId=nil;row.pending=nil
+            row.raidId=nil;row.pending=nil;row.current=nil
             if entry then
                 row:ClearAllPoints();row:SetPoint("TOPLEFT",controls.activeCanvas,"TOPLEFT",0,rowY);row:SetWidth(rowWidth)
                 local labels={row.number,row.name,row.raidType,row.members,row.created,row.storage,row.lastSaved}
@@ -327,14 +343,17 @@ ActiveSessions=function(page,controls,width,y,bottomY)
                     rowHeight=math.max(rowHeight,UI.MeasureTextHeight(label,cellWidth,true)+10);cellX=cellX+widths[column]
                 end
                 row.raidId=entry.id;row.pending=entry.pending
+                row.current=entry.id==currentId
                 row.join:ClearAllPoints();row.join:SetPoint("LEFT",row,"RIGHT",rowInset-actionWidth,0)
-                UI.SetButtonEnabled(row.join,not row.pending)
-                row.sync:ClearAllPoints();row.sync:SetPoint("LEFT",row.join,"RIGHT",2,0)
-                row.delete:ClearAllPoints();row.delete:SetPoint("LEFT",row.sync,"RIGHT",2,0)
-                if row.pending then row.sync:Hide();row.delete:Hide()
-                else
-                    SyncButtonState(row.sync,api.IsRaidSyncEnabled(entry.id));row.sync:Show()
-                    UI.SetButtonEnabled(row.delete,Raider.Services.RankPolicy.CanDeleteActiveRaid());row.delete:Show()
+                UI.SetButtonEnabled(row.join,not row.pending and not row.current)
+                if row.sync then
+                    row.sync:ClearAllPoints();row.sync:SetPoint("LEFT",row.join,"RIGHT",2,0)
+                    row.delete:ClearAllPoints();row.delete:SetPoint("LEFT",row.sync,"RIGHT",2,0)
+                    if row.pending then row.sync:Hide();row.delete:Hide()
+                    else
+                        SyncButtonState(row.sync,api.IsRaidSyncEnabled(entry.id));row.sync:Show()
+                        UI.SetButtonEnabled(row.delete,Raider.Services.RankPolicy.CanDeleteActiveRaid());row.delete:Show()
+                    end
                 end
                 UI.StyleSelectableTableRow(row,math.mod(index,2)==0,false);UI.SetAlternatingRowColor(row,nil,index)
                 UpdateRowFade(row,contentWidth-rowWidth)
@@ -344,19 +363,56 @@ ActiveSessions=function(page,controls,width,y,bottomY)
         end
         return -rowY
     end
-    local viewportHeight=math.max(1,y-rowsOffset-bottomY)
+    local viewportHeight=math.max(1,rowsY-bottomY)
     local contentWidth,contentHeight,_,maximum=UI.ResolveScrollLayout(width,viewportHeight,UI.ScrollGutter,Measure)
     local scroll=controls.activeScroll
-    scroll:ClearAllPoints();scroll:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-rowsOffset)
+    scroll:ClearAllPoints();scroll:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,rowsY)
     scroll:SetWidth(contentWidth);scroll:SetHeight(viewportHeight)
     controls.activeCanvas:SetWidth(contentWidth);controls.activeCanvas:SetHeight(math.max(1,contentHeight))
     scroll.bootyActiveMaximum=maximum
     scroll:Show()
-    UI.LayoutScrollBar(controls.activeBar,page,listInset+contentWidth+3,y-rowsOffset-12,viewportHeight-24)
+    UI.LayoutScrollBar(controls.activeBar,page,listInset+contentWidth+3,rowsY-12,viewportHeight-24)
     if scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
     UI.ApplyScrollRange(scroll,controls.activeBar,maximum)
-    controls.activeEmpty:ClearAllPoints();controls.activeEmpty:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,y-rowsOffset-rowInset)
+    controls.activeEmpty:ClearAllPoints();controls.activeEmpty:SetPoint("TOPLEFT",page,"TOPLEFT",listInset,rowsY-rowInset)
     if list[1] then controls.activeEmpty:Hide() else controls.activeEmpty:Show() end
+end
+
+function Session.RefreshSessionSwitcher(pendingOnly)
+    local frame=sessionSwitcher
+    if not frame or not frame:IsVisible() then return end
+    local replica=Raider.Runtime.replica
+    local changed=UpdatePendingActiveRaids(frame.controls,replica,replica and replica.GetStatus())
+    if not pendingOnly or changed then frame:LayoutContent(frame:GetWidth(),frame:GetHeight()) end
+end
+
+function Session.OpenSessionSwitcher(owner)
+    if not sessionSwitcher then
+        local frame=UI.CreateContainer("BootyRaiderSwitchSessionDialog",UIParent)
+        frame:Hide()
+        frame:SetWidth(680);frame:SetHeight(315);frame:SetPoint("CENTER",UIParent,"CENTER",0,0)
+        if frame.SetClampedToScreen then frame:SetClampedToScreen(true) end
+        frame.controls={joinOnly=true}
+        frame.title=UI.CreateHeading(frame,"Switch Session",3,"gold","ping")
+        frame.close=UI.CreateWindowButton(frame,nil,"close")
+        UI.Window.StyleProjectDialog(frame,"ping")
+        UI.RegisterEscapeDialog(frame)
+        frame.close:SetScript("OnClick",function() frame:Hide() end)
+        function frame:LayoutContent(width,height)
+            if self:IsVisible() then ActiveSessions(self,self.controls,width-2*listInset,-36,-height+listInset) end
+        end
+        UI.Window.MakeResizable(frame,{minWidth=480,minHeight=160})
+        sessionSwitcher=frame
+    end
+    local frame=sessionSwitcher
+    if UI.WindowStack then UI.WindowStack.SetOwner(frame,owner) end
+    frame:Show()
+    Session.RefreshSessionSwitcher()
+    return frame
+end
+
+function Session.CloseSessionSwitcher()
+    if sessionSwitcher then sessionSwitcher:Hide() end
 end
 
 local function HideActiveSessions(controls)

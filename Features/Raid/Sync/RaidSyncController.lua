@@ -261,6 +261,8 @@ function SyncRuntime.Tick()
         if refresh then
             lootRefresh={};lootRefreshAt=nil
             runtime.RefreshViews()
+        elseif Raider.Modules.RaidSession.RefreshSessionSwitcher then
+            Raider.Modules.RaidSession.RefreshSessionSwitcher(true)
         end
         if Raider.Modules.RaidSync then Raider.Modules.RaidSync.RefreshVisible() end
     end

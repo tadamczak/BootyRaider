@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0-dev.7 — 2026-12-21
+
+- Show the Active Raids table with just the join action in Switch Session.
+- Close LM Config preset menus when clicking outside them.
+
 ## 2.3.0-dev.6 — 2026-12-20
 
 - Switch between active raids without resuming recording or leaving the current session first.

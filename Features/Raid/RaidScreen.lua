@@ -267,8 +267,8 @@ function Screen.Create(parent, host)
     })
     Raid.AttachResizeHandler(page,Refresh);Roster.List.AttachListScroll(page,Refresh)
     function controller:Show() if not Raider.active then return end;SizePage();lifecycle:Show() end
-    function controller:Hide() Session.CloseRaidDeletion(page.refreshControls);page:Hide();lifecycle:Hide() end
-    function controller:Refresh() Refresh() end
+    function controller:Hide() Session.CloseSessionSwitcher();Session.CloseRaidDeletion(page.refreshControls);page:Hide();lifecycle:Hide() end
+    function controller:Refresh() Refresh();Session.RefreshSessionSwitcher() end
     function controller:RefreshLoot(names)
         if page:IsVisible() then Roster.List.RefreshLootRows(list.rows, names, Refresh) end
         if page.lootMasterController then page.lootMasterController.RefreshLoot(names) end
@@ -288,6 +288,7 @@ function Screen.Create(parent, host)
     function controller:OnRosterUpdate() self:OnGroupChanged();lifecycle:OnRosterUpdate() end
     function controller:SyncTrackingSetting(skipRefresh) lifecycle:SyncTrackingSetting(skipRefresh) end
     function controller:Stop()
+        Session.CloseSessionSwitcher()
         page.CancelSessionSave()
         if Raider.Modules.RaidLog then Raider.Modules.RaidLog.Close() end
         if page.lootMasterController then page.lootMasterController.Stop() end

@@ -404,6 +404,11 @@ function Loot.CreateAutoLootControls(page, view)
     local function ClearTextFocus() exceptions:ClearFocus(); inclusions:ClearFocus(); focusDismiss:Hide() end
     focusDismiss:SetScript("OnMouseDown", ClearTextFocus)
     panel:SetScript("OnMouseDown", ClearTextFocus)
+    UI.InstallControlInput(panel)
+    UI.InstallControlInput(exceptions)
+    UI.InstallControlInput(inclusions)
+    if exceptions.scrollBar then UI.InstallControlInput(exceptions.scrollBar) end
+    if inclusions.scrollBar then UI.InstallControlInput(inclusions.scrollBar) end
     tooltipHit:SetScript("OnMouseDown", ClearTextFocus); inclusionTooltip:SetScript("OnMouseDown", ClearTextFocus)
     local function FocusText()
         focusDismiss:Show()

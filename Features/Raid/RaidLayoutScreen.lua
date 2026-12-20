@@ -292,8 +292,7 @@ function RaidManagement.CreateActionControls(page)
     controls.raidSync:Hide();page.raidSyncButton=controls.raidSync
     controls.switchSession = UI.CreateButton(page, nil, "Switch Session", 118, 22)
     controls.switchSession:SetScript("OnClick", function()
-        local ok,reason=Raider.Modules.RaidSync.Open(nil,page,true)
-        if not ok then Raider.Runtime.Print(reason) end
+        Session.OpenSessionSwitcher(page)
     end)
     controls.switchSession:Hide()
     controls.raidInfo = Raider.UI.ComponentsAPI.CreateIconButton(page, nil, "Interface\\AddOns\\BootyLib\\Assets\\Skins\\Classic\\Icons\\info.tga", 26, 6, Raider.UI.ComponentsAPI.Theme.colors.goldIcon)

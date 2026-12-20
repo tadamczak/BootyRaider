@@ -5,12 +5,12 @@ Raider.Modules.RaidSync = Sync
 
 local current
 function Sync.ConnectionsVisible() return current and current.tab=="connections" and current:IsVisible() and not current.private end
-function Sync.Open(record,owner,switchSessions)
+function Sync.Open(record,owner)
     if not Raider.Runtime or not Raider.Runtime.replica then return false,"Raid synchronization is unavailable." end
     local id=type(record)=="table" and record.syncRaidId or record
     if not current then current=Sync.Create(owner) else current.api=Raider.Runtime.replica end
     if UI.WindowStack then UI.WindowStack.SetOwner(current.frame,owner) end
-    current:Open(id,nil,switchSessions);return true,current
+    current:Open(id);return true,current
 end
 function Sync.RefreshVisible()
     if not current or not current:IsVisible() then return end

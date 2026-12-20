@@ -830,13 +830,13 @@ function Sync.Create(parent,api)
             local ok,reason=controller.api.SetRaidSyncEnabled(entry.id,false);if not ok then Message(controller,reason) end
         elseif kind=="join" then
             local raidId=entry.id
-            local ok,reason=Raider.Runtime.JoinActiveRaid(raidId,function(joined,failure)
-                if not controller.switchSessions or not controller:IsVisible() then
-                    if not joined then Raider.Runtime.Print(failure) end
-                    return
+            local recover=controller.api.BeginRecover or function(id,viewEnded,complete) local ok,reason=controller.api.Recover(id,viewEnded);complete(ok,reason);return ok,reason end
+            local ok,reason=recover(raidId,false,function(joined,failure,joinedId)
+                if joined then
+                    controller.raidId=joinedId or raidId
+                    if Raider.Runtime and controller.api==Raider.Runtime.replica then Raider.Runtime.OnRaidJoined(controller.raidId) end
                 end
-                if joined then controller:Close()
-                else Message(controller,failure);controller:Refresh() end
+                Message(controller,joined and "Joined raid session. Updates synchronize automatically." or failure);controller:Refresh()
             end)
             if not ok then Message(controller,reason) elseif reason=="pending" then Message(controller,"Preparing raid session…") end
         elseif kind=="reopen" then
@@ -1310,14 +1310,12 @@ function Sync.Create(parent,api)
         elseif self.expanded then
             local conflicts;conflicts,total=self.api.ListConflicts(self.expanded,self.offset,visiblePageSize)
             for _,item in ipairs(conflicts or {}) do table.insert(all,{name=item.subject or item.id,conflictId=item.id,id=self.expanded,conflict=true,kind=item.kind,source=item.source}) end
-        elseif self.switchSessions then all,total=self.api.ListActiveRaids(self.offset,visiblePageSize)
         else all,total=self.api.ListRaids(self.offset,visiblePageSize) end
         self.total=total
         local maximum=math.max(0,math.floor(math.max(0,total-1)/visiblePageSize)*visiblePageSize)
         if self.offset>maximum then self.offset=maximum;return self:Refresh(status,statuses) end
         SetVisible(self.inspect,self.expanded and self.tab~="log")
         self.pageRowCount=table.getn(all)
-        local joinedId=self.switchSessions and self.api.GetJoinedRaidId()
         for index=table.getn(self.rows)+1,table.getn(all) do CreateRow(index) end
         for index,row in ipairs(self.rows) do
             local entry=all[index];row.entry=entry
@@ -1335,7 +1333,6 @@ function Sync.Create(parent,api)
                 if entry and not entry.log then
                     if entry.conflict then show=kind=="resolve"
                     elseif kind=="conflicts" then show=(entry.conflicts or 0)>0
-                    elseif kind=="join" then show=self.switchSessions and entry.recoverable and entry.id~=joinedId
                     elseif not entry.sessionRemoved and self.raidId then
                         show=kind=="compare" and self.raidId~=entry.id or kind=="stop" and self.raidId==entry.id
                             and (not self.api.IsRaidSyncEnabled or self.api.IsRaidSyncEnabled(entry.id))
@@ -1345,8 +1342,7 @@ function Sync.Create(parent,api)
             end
             SetVisible(row,entry)
         end
-        self.empty:SetText(self.tab=="log" and "No synchronization events yet." or self.expanded and "No unresolved conflicts for this raid."
-            or self.switchSessions and "No active raid sessions." or "No shared raid sessions or saved snapshots.")
+        self.empty:SetText(self.tab=="log" and "No synchronization events yet." or self.expanded and "No unresolved conflicts for this raid." or "No shared raid sessions or saved snapshots.")
         SetVisible(self.empty,total==0)
         local pages=math.ceil(total/visiblePageSize)
         self.count:SetText(pages==0 and "0/0" or (math.floor(self.offset/visiblePageSize)+1).."/"..pages)
@@ -1523,13 +1519,10 @@ function Sync.Create(parent,api)
             if previous~=capacity then controller:Refresh() else controller.pageCapacitySettled=true end
         end
     end
-    function controller:Open(raidId,tab,switchSessions)
+    function controller:Open(raidId,tab)
         if conflict then conflict:Hide() end
         if comparison then comparison:Hide() end
         self.raidId=raidId;self.conflictTotal=nil;self.raidName=nil;self.offset=0
-        self.switchSessions=switchSessions
-        frame.title:SetText(switchSessions and "Switch Session" or "Raid synchronization")
-        self.raidStatusDescription:SetText(switchSessions and "Join another active raid. Recording stays paused until you resume it." or raidStatusDescription)
         self.tab=(tab=="log" or tab=="connections") and tab or "sessions";self.expanded=nil
         self.visiblePageSize=nil;self.pageCapacitySettled=nil;self.pageRowCount=nil
         Message(self,"");frame:Show();self:Refresh()
