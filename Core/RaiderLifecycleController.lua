@@ -327,6 +327,15 @@ function Runtime.OnRaidJoined(id)
     local view=Runtime.views.raid
     if view and view.page:IsVisible() then view:Refresh() end
 end
+function Runtime.JoinActiveRaid(id,onComplete)
+    if Raider.pendingRaidSessionId or Runtime.session.loadingSnapshot then
+        return false,"Finish or cancel the current raid scan or load first."
+    end
+    return Runtime.replica.BeginRecover(id,false,function(ok,reason,joinedId)
+        if ok then Runtime.OnRaidJoined(joinedId or id) end
+        onComplete(ok,reason,joinedId)
+    end,true)
+end
 function Runtime.ContinueSession(contextKey)
     Runtime.sessionController:Continue(contextKey)
     if contextKey=="outside-raid-context" and not Raider.Services.Raid.IsInRaid() then

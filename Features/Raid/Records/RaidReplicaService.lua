@@ -2040,22 +2040,28 @@ function Replica.Create(options)
         state.deletedSessions[id]=nil;state.raidInfo[id]=nil;prepared[id]=nil;jobs[id]=nil;state.aliasInputs[id]=nil
         ReindexAndQueue();Queue(id);if options.wake then options.wake() end
     end
+    -- Physical receipts cannot be replayed. Keep their local fallback until
+    -- Save has successfully included them in the journal projection.
+    local function HasLocalRecoveryFacts(attendance)
+        if not attendance then return false end
+        if attendance.syncLocalAuditFailure then return true end
+        for _,members in ipairs({attendance.members or {},attendance.departedMembers or {}}) do
+            for _,member in ipairs(members) do
+                if member.entitlementAuditFailure then return true end
+                for _,loot in ipairs(member.loot or {}) do if loot.auditFailure then return true end end
+            end
+        end
+        return false
+    end
+    local recoveryLocalFactsMessage="Save the current raid successfully before recovering a session. Confirmed loot or loot-right changes are still recorded only locally."
+    local recoveryBusyMessage="Save or end your current session before recovering another raid."
     function api.RecoverSync(id,viewEnded)
         local allowed,reason=Authorized();if not allowed then return false,reason end
         id=Canonical(id)
         if api.IsSessionDeleted(id) then return false,"This active session was deleted. Load its saved snapshot to start a new session." end
         local active=db.raidAttendance
-        -- Physical receipts cannot be replayed. Preserve their local fallback
-        -- until Save has successfully included them in the journal projection.
-        local localFacts=active and active.syncLocalAuditFailure
-        for _,members in ipairs({active and active.members or {},active and active.departedMembers or {}}) do
-            for _,member in ipairs(members) do
-                if member.entitlementAuditFailure then localFacts=true end
-                for _,loot in ipairs(member.loot or {}) do if loot.auditFailure then localFacts=true end end
-            end
-        end
-        if localFacts then return false,"Save the current raid successfully before recovering a session. Confirmed loot or loot-right changes are still recorded only locally." end
-        if active and active.syncRaidId and Canonical(active.syncRaidId)~=id then return false,"Save or end your current session before recovering another raid." end
+        if HasLocalRecoveryFacts(active) then return false,recoveryLocalFactsMessage end
+        if active and active.syncRaidId and Canonical(active.syncRaidId)~=id then return false,recoveryBusyMessage end
         local attendance,failure=Build(id);if not attendance then return false,failure end
         if CatchingUp(id) then attendance.syncRecoveryNotice="Recovered partial agreed data. Synchronization is incomplete; later updates may change this session." end
         if Record(id,"raid:lifecycle")=="ended" and not viewEnded then return false,"This raid was explicitly ended. Its history is still available." end
@@ -2071,12 +2077,20 @@ function Replica.Create(options)
         local allowed,reason=Authorized()
         if not allowed then return false,reason end
         local active=db.raidAttendance
-        if localFacts or active and active.syncLocalAuditFailure then return false,"Save the current raid successfully before recovering a session. Confirmed loot or loot-right changes are still recorded only locally." end
-        if active and active.syncRaidId and Canonical(active.syncRaidId)~=id then return false,"Save or end your current session before recovering another raid." end
+        local previous
+        if request.switchFrom then
+            if not active or Canonical(active.syncRaidId)~=Canonical(request.switchFrom) then
+                return false,"The current raid changed while preparing this session. Try joining again."
+            end
+            if Canonical(active.syncRaidId)~=id then previous=active end
+        elseif active and (active.syncRaidId or request.switchSession) and Canonical(active.syncRaidId)~=id then
+            return false,recoveryBusyMessage
+        end
+        if localFacts or active and active.syncLocalAuditFailure or HasLocalRecoveryFacts(previous) then return false,recoveryLocalFactsMessage end
         if api.IsSessionDeleted(id) then return false,"This active session was deleted. Load its saved snapshot to start a new session." end
         if (attendance.syncEnded or Raw({records=Raid(id).records},"raid:lifecycle")=="ended") and not request.viewEnded then return false,"This raid was explicitly ended. Its history is still available." end
         if CatchingUp(id) then attendance.syncRecoveryNotice="Recovered partial agreed data. Synchronization is incomplete; later updates may change this session." end
-        if options.restore then local ok,message=options.restore(attendance);if ok==false then return false,message end
+        if options.restore then local ok,message=options.restore(attendance,previous);if ok==false then return false,message end
         else db.raidAttendance=attendance end
         db.syncJoinedRaidId=id;state.revision=state.revision+1
         if state.transport and state.transport.NotifyChanged then state.transport:NotifyChanged() end
@@ -2100,7 +2114,7 @@ function Replica.Create(options)
         end
         return true
     end
-    function api.BeginRecover(id,viewEnded,onComplete)
+    function api.BeginRecover(id,viewEnded,onComplete,switchSession)
         local allowed,reason=Authorized();if not allowed then return false,reason end
         id=Canonical(id)
         if api.IsSessionDeleted(id) then return false,"This active session was deleted. Load its saved snapshot to start a new session." end
@@ -2109,9 +2123,14 @@ function Replica.Create(options)
         local published=state.catalogEntries[id]
         if held and (viewEnded or not value or not published or published.state=="ended") then return false,synchronizationPending end
         local active=db.raidAttendance
-        if active and active.syncRaidId and Canonical(active.syncRaidId)~=id then return false,"Save or end your current session before recovering another raid." end
+        local switchFrom
+        if active and (active.syncRaidId or switchSession) and Canonical(active.syncRaidId)~=id then
+            if not switchSession or viewEnded or not options.restore or not active.syncRaidId then return false,recoveryBusyMessage end
+            switchFrom=active.syncRaidId
+        end
         if recoveries[id] then return false,"This raid is already being prepared." end
-        recoveries[id]={viewEnded=viewEnded,callback=onComplete}
+        if switchSession and next(recoveries) then return false,"A raid session is already being prepared." end
+        recoveries[id]={viewEnded=viewEnded,callback=onComplete,switchSession=switchSession,switchFrom=switchFrom}
         local attendance
         if held then attendance=value.attendance else attendance=api.GetPreparedProjection(id) end
         if attendance then

@@ -276,6 +276,11 @@ function Screen.Create(parent, host)
     end
     function controller:HideSessionTransitionPrompt() page.HideSessionTransitionPrompt() end
     function controller:CancelSessionSave() page.CancelSessionSave() end
+    function controller:CloseSessionEditors()
+        page.CancelSessionSave()
+        lifecycle:CloseSessionEditors()
+        self:ClearSelection()
+    end
     function controller:OnResize() SizePage();Refresh() end
     function controller:OnGroupChanged()
         if page:IsVisible() then Raid.UpdateConvertRaidButton(page, false) end

@@ -290,6 +290,12 @@ function RaidManagement.CreateActionControls(page)
     Raider.UI.ComponentsAPI.SetClassicButtonIcon(controls.raidSync,"refresh",13,7,2)
     controls.raidSync:SetScript("OnClick",function() if page.OpenRaidSync then page.OpenRaidSync() end end)
     controls.raidSync:Hide();page.raidSyncButton=controls.raidSync
+    controls.switchSession = UI.CreateButton(page, nil, "Switch Session", 118, 22)
+    controls.switchSession:SetScript("OnClick", function()
+        local ok,reason=Raider.Modules.RaidSync.Open(nil,page,true)
+        if not ok then Raider.Runtime.Print(reason) end
+    end)
+    controls.switchSession:Hide()
     controls.raidInfo = Raider.UI.ComponentsAPI.CreateIconButton(page, nil, "Interface\\AddOns\\BootyLib\\Assets\\Skins\\Classic\\Icons\\info.tga", 26, 6, Raider.UI.ComponentsAPI.Theme.colors.goldIcon)
     Raider.UI.ComponentsAPI.ApplyDropdownChoiceSurface(controls.raidInfo)
     Raider.UI.ComponentsAPI.AttachGoldHoverBorder(controls.raidInfo, 0.35, 0.35, 0.35, 1)
@@ -552,7 +558,7 @@ function RaidManagement.MountChrome(page, chrome, actions)
         minimizeButton = chrome.minimizeButton,
     })
     RaidManagement.SetRefreshControls(page, {
-        raidInfo = actions.raidInfo, raidLog = actions.raidLog, raidSync = actions.raidSync,
+        raidInfo = actions.raidInfo, raidLog = actions.raidLog, raidSync = actions.raidSync, switchSession = actions.switchSession,
         title = chrome.title,
         resetFilters = page.resetFiltersButton,
         unavailable = chrome.unavailable,
@@ -821,6 +827,7 @@ function RaidManagement.UpdateActionAvailability(page, testRaid)
         Raider.UI.ComponentsAPI.SetButtonEnabled(controls.newRoll,not testRaid and rolls and rolls.CanStartManualRoll and rolls.CanStartManualRoll() or false)
     end
     if controls.raidLog then Raider.UI.ComponentsAPI.SetButtonEnabled(controls.raidLog,not testRaid) end
+    if controls.switchSession then UI.SetButtonEnabled(controls.switchSession,not testRaid) end
     if controls.raidSync then
         local attendance=page.listRenderer and page.listRenderer.getData()
         local count=attendance and attendance.syncConflictCount or 0
@@ -1016,6 +1023,7 @@ local function ToolSpecs(page, kind)
     page.toolActionSpecs = {
         view = {{key="list",caption="List",icon="list"}, {key="groups",caption="Groups",icon="groups"}},
         session = {{key="recording",source=controls.live,icon="start"},
+            {key="switch-session",source=controls.switchSession,caption="Switch Session",icon="ping"},
             {key="sync",source=controls.raidSync,caption="Raid Sync",icon="refresh"},
             {key = "raid-log", source = controls.raidLog, caption = "Raid Log", icon = "rules"},
             {key="save",source=controls.export,caption="Save Raid",icon="save"},
@@ -1157,6 +1165,7 @@ function RaidManagement.CreateQuickActions(options, loadSelectedRaid)
         end
         if not state.canTools then return false end
         local source = key == "raid-log" and controls.raidLog
+        if key == "switch-session" then source=controls.switchSession end
         if not source then
             for _, spec in ipairs(ToolSpecs(page, "loot")) do
                 if spec.key == key then source = spec.source; break end

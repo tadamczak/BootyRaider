@@ -4,7 +4,7 @@ Raid and loot management for **WoW 1.12**, standalone or in **BootySuite**.
 
 - Record raid sessions, attendance, loot and Soft Reserves.
 - Use **Fix SR** to approve individual Soft Reserves that require loot-rights exceptions.
-- Use **New Raid** to start a separate session, up to 10 active sessions. Join a shared session by name from **Active Raids** after its first sync. Downloaded sessions can be reopened while updates are pending.
+- Use **New Raid** to start a separate session, up to 10 active sessions. Join from **Active Raids** or use **Session → Switch Session** from an open raid. Downloaded sessions can be reopened while updates are pending.
 - Run loot rolls and Master Loot with raid-specific rules and presets. SR winners must be online when the roll ends.
 - Use **Boss only LM** in **LM Config** to assign the raid leader as loot master on a boss pull and return to Group Loot after the last boss loot is distributed. This includes Renataki and Master Blacksmith Rolfen when the client provides their NPC IDs.
 - Choose **Main Raid** for default loot rules or **PuG** for SR and HCI only. Switch presets during a session in **Set Loot Rules** and click **Save**.

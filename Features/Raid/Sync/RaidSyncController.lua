@@ -308,9 +308,19 @@ end
 function SyncRuntime.Wake()
     if runtime and runtime.events and Raider.active and HasWork() then nextWake=nil;runtime.events:SetScript("OnUpdate",Update) end
 end
-local function Restore(attendance)
+local function Restore(attendance,previous)
+    if Raider.pendingRaidSessionId then return false,"Finish or cancel the current raid scan first." end
     if runtime.IsTestRaid() or Raider.Services.Raid.HasPendingReyCoinAward() or Raider.Services.Raid.HasPendingSoftReserveTrade()
         or Raider.Modules.MasterLootWindow.IsBusy and Raider.Modules.MasterLootWindow.IsBusy() then return false,"Finish the current loot action or Test Raid before recovering a session." end
+    if previous then
+        -- Recovery has validated the destination. Leave only this character's
+        -- recording in the source before its attendance editor is replaced.
+        local ok,reason=Raider.Services.RaidAudit.Leave(previous)
+        if not ok then return false,reason end
+        local view=runtime.views.raid
+        if view then view:CloseSessionEditors() end
+        runtime.PauseRaidRecording()
+    end
     Raider.Database.StoreRaidAttendance(attendance)
     runtime.sessionController:RestoreActive();runtime.sessionController:Begin();runtime.historicalLoaded=true
     if attendance.syncEnded then Raider.raidSessionPaused=true;runtime.PauseRaidRecording() end

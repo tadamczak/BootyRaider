@@ -254,12 +254,10 @@ ActiveSessions=function(page,controls,width,y,bottomY)
             row.join:SetScript("OnClick",function()
                 local raidId=row.raidId
                 if not raidId or row.pending then return end
-                local allowed,reason=Raider.Modules.RaidSyncRuntime.CanJoinRaid(raidId)
-                if allowed then allowed,reason=Raider.Runtime.replica.BeginRecover(raidId,false,function(ok,failure,joinedId)
-                    if ok then Raider.Runtime.OnRaidJoined(joinedId or raidId)
-                    else Raider.Runtime.Print(failure) end
+                local allowed,reason=Raider.Runtime.JoinActiveRaid(raidId,function(ok,failure)
+                    if not ok then Raider.Runtime.Print(failure) end
                     Raider.Runtime.RefreshViews()
-                end) end
+                end)
                 if not allowed then Raider.Runtime.Print(reason) end
                 Raider.Runtime.RefreshViews()
             end)

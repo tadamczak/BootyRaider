@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0-dev.6 — 2026-12-20
+
+- Switch between active raids without resuming recording or leaving the current session first.
+
 ## 2.3.0-dev.5 — 2026-12-20
 
 - Align New Raid fields and add a loot rules preset selector to active raids.

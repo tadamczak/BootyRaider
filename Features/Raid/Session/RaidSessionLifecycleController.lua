@@ -160,11 +160,10 @@ function Session.CreateLifecycle(options, hideWarnings)
         if not skipRefresh then options.refresh() end
     end
 
-    function lifecycle:Hide()
+    function lifecycle:CloseSessionEditors(detached)
         options.page.groupMovePending = nil
         Raider.Modules.RaidRoster.Groups.CancelDrag(options.page)
         hideWarnings(options.page)
-        local detached = options.isDetachedActive and options.isDetachedActive()
         if not detached then self:CancelRosterUpdate() end
         if options.page.filterController then options.page.filterController:Hide() end
         options.page.activeToolMenu = nil
@@ -183,6 +182,10 @@ function Session.CreateLifecycle(options, hideWarnings)
         if options.page.softReserveFixDialog and options.page.softReserveFixDialog.Close then options.page.softReserveFixDialog:Close() end
         if not detached and options.page.lootRulesDialog and options.page.lootRulesDialog.Close then options.page.lootRulesDialog:Close() end
         if options.page.contestedItemsDialog then options.page.contestedItemsDialog:Hide() end
+    end
+
+    function lifecycle:Hide()
+        self:CloseSessionEditors(options.isDetachedActive and options.isDetachedActive())
         options.page:Hide()
     end
 
