@@ -13,15 +13,14 @@ Raid and loot management for **WoW 1.12**, standalone or in **BootySuite**.
 - Replace the built-in Raid tab with BootyRaider's group view.
 - Open **Sync → Connections** to see known officers, their connection and transfer status, and their reported BootyRaider and BootyLib versions.
 
-Install **BootyRaider** and [BootyLib](https://github.com/tadamczak/BootyLib) 1.1.0 or later in `Interface/AddOns`. ClassicAPI is optional. Use `/br` for commands or `/br config` for settings.
+Install **BootyRaider** and [BootyLib](https://github.com/tadamczak/BootyLib) 1.1.1 or later in `Interface/AddOns`. ClassicAPI is optional. Use `/br` for commands or `/br config` for settings.
 
 To reset the local database, close WoW and move `BootyRaider.lua` and `BootyRaider.lua.bak` out of `WTF/Account/<account>/SavedVariables`. Enabled synchronization can repopulate shared data.
 
 ## Recent releases
 
+- **2.3.0** · Boss only LM, per-session loot settings, Main Raid and PuG presets, session switching, and sync Connections.
 - **2.2.2** · Fixed active raid rejoining and deleted raid sync. Added sync recipients, Fix SR exceptions, and improved officer loot ranks.
-
 - **2.2.1** · New Raid remains available during officer sync. Incoming sessions appear in Active Raids and unrelated raid transfers wait while grouped.
-- **2.2.0** · Shared CSR rules and action log, live CSR and raid sync, faster session deletion sync, and newest-first Raid Stats.
 
 See the [changelog](CHANGELOG.md) for all releases.

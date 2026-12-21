@@ -1,44 +1,11 @@
 # Changelog
 
-## 2.3.0-dev.8 — 2026-12-21
+## 2.3.0 — 2026-12-21
 
-- Restore Loot Master settings and custom contested items when switching raid sessions.
-- Gray out unavailable join buttons in active raid tables.
-
-## 2.3.0-dev.7 — 2026-12-21
-
-- Show the Active Raids table with just the join action in Switch Session.
-- Close LM Config preset menus when clicking outside them.
-
-## 2.3.0-dev.6 — 2026-12-20
-
-- Switch between active raids without resuming recording or leaving the current session first.
-
-## 2.3.0-dev.5 — 2026-12-20
-
-- Align New Raid fields and add a loot rules preset selector to active raids.
-- Enable SR and HCI only in the PuG preset.
-
-## 2.3.0-dev.4 — 2026-12-20
-
-- Recognize Renataki and Master Blacksmith Rolfen in Boss only LM.
-
-## 2.3.0-dev.3 — 2026-12-20
-
-- Switch to Master Loot on boss combat and keep it through the last boss loot slot.
-
-## 2.3.0-dev.2 — 2026-12-20
-
-- Add raid sync connections, current transfer partners, and remembered addon versions.
-
-## 2.3.0-dev.1 — 2026-12-20
-
-- Add Boss only LM, PuG loot rules for new raids, and four Edge of Madness exclusions to ZG.
-- Label the New Raid synchronization checkbox Enable Raid Sync.
-
-## 2.2.3-dev.1 — 2026-12-20
-
-- Fix item-name hover and click targets in CSR without ClassicAPI.
+- Add Boss only LM from pull through the final award, including Renataki and Rolfen. Expand ZG auto-loot exclusions.
+- Add Main Raid and PuG loot rules. Restore LM Config and contested items per session.
+- Switch active sessions from a dedicated table. Show sync partners and known officers in Connections.
+- Fix CSR item hover without ClassicAPI and close LM preset menus on outside clicks.
 
 ## 2.2.2 — 2026-12-18
 
