@@ -314,6 +314,13 @@ local function Restore(attendance,previous)
     if Raider.pendingRaidSessionId then return false,"Finish or cancel the current raid scan first." end
     if runtime.IsTestRaid() or Raider.Services.Raid.HasPendingReyCoinAward() or Raider.Services.Raid.HasPendingSoftReserveTrade()
         or Raider.Modules.MasterLootWindow.IsBusy and Raider.Modules.MasterLootWindow.IsBusy() then return false,"Finish the current loot action or Test Raid before recovering a session." end
+    local database=Raider.Database
+    local defaults=database.Ensure()
+    if database.GetRaidLocalSettings(attendance)==defaults then
+        local ok,settings=pcall(Raider.Services.AutoLoot.CopyRaidPreset,defaults,attendance.raidName,defaults)
+        if not ok then return false,tostring(settings) end
+        attendance.localRaidSettings=settings
+    end
     if previous then
         -- Recovery has validated the destination. Leave only this character's
         -- recording in the source before its attendance editor is replaced.
@@ -328,7 +335,6 @@ local function Restore(attendance,previous)
     if attendance.syncEnded then Raider.raidSessionPaused=true;runtime.PauseRaidRecording() end
     runtime.CloseSessionPrompts()
     attendance.syncRecoveryNotice=attendance.syncRecoveryNotice or "Recovered agreed data. Events missed by every recorder cannot be reconstructed."
-    if not attendance.syncEnded then Raider.Services.AutoLoot.ApplyRaidPreset(attendance.raidName) end
     runtime.RefreshViews();return true
 end
 function SyncRuntime.Initialize(owner)
@@ -371,9 +377,17 @@ function SyncRuntime.Initialize(owner)
                     rosterRetry=true;rosterAt=rosterAt or Now()+0.25
                     SyncRuntime.Wake()
                 end
-                if previous.raidName~=attendance.raidName then
-                    Raider.Services.AutoLoot.ApplyRaidPreset(attendance.raidName);Raider.OnSettingChanged("lmAutoLootPresets")
+                local database=Raider.Database
+                local identityChanged=previous.syncRaidId~=attendance.syncRaidId
+                if identityChanged and database.GetRaidLocalSettings(attendance)==database.Ensure() then
+                    database.StoreRaidLocalSettings(attendance,Raider.Services.AutoLoot.CopySettings(database.GetRaidLocalSettings(previous)))
                 end
+                if not identityChanged and previous.raidName~=attendance.raidName then
+                    local settings=database.GetRaidLocalSettings(attendance)
+                    database.StoreRaidLocalSettings(attendance,Raider.Services.AutoLoot.CopyRaidPreset(settings,attendance.raidName,database.Ensure()))
+                    Raider.OnSettingChanged("lmAutoLootPresets")
+                end
+                if identityChanged or previous.syncEnded~=attendance.syncEnded then runtime.RefreshRaidLootSettings() end
             end})
     end
     if not registered and type(SendAddonMessage)=="function" then

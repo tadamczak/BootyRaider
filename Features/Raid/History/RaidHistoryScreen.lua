@@ -345,7 +345,9 @@ ActiveSessions=function(page,controls,width,y,bottomY)
                 row.raidId=entry.id;row.pending=entry.pending
                 row.current=entry.id==currentId
                 row.join:ClearAllPoints();row.join:SetPoint("LEFT",row,"RIGHT",rowInset-actionWidth,0)
-                UI.SetButtonEnabled(row.join,not row.pending and not row.current)
+                local canJoin=not row.pending and not row.current
+                UI.SetButtonEnabled(row.join,canJoin)
+                UI.SetTextureTint(row.join.icon,unpack(canJoin and UI.Theme.colors.goldIcon or UI.TextColors.gray))
                 if row.sync then
                     row.sync:ClearAllPoints();row.sync:SetPoint("LEFT",row.join,"RIGHT",2,0)
                     row.delete:ClearAllPoints();row.delete:SetPoint("LEFT",row.sync,"RIGHT",2,0)

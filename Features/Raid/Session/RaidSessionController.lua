@@ -77,22 +77,14 @@ function RaidSessionController.Create(dependencies)
         state.pendingRaidSessionId = raidId; state.pendingRaidName = raidName
         local previousThis, previousEvent, previousArg = this, event, arg1
         local ok, reason = pcall(function()
-            if session.BeginPendingRaid then session:BeginPendingRaid(syncEnabled, lootPreset) else session:ClearAttendance() end
+            if session.BeginPendingRaid then session:BeginPendingRaid(syncEnabled, lootPreset, raidName) else session:ClearAttendance() end
             dependencies.setHistoricalLoaded(false)
             state.raidSessionPaused = false; state.raidSessionDraft = true
             state.raidScanReady = false; self:PauseRecording()
             state.raidSessionTransitionPending = false; state.raidSessionMismatchContext = nil
             state.raidPhysicalRosterReady = nil; state.raidSessionAwaitingPhysicalAcceptance = nil
             if session.ResetPhysicalRaid then session:ResetPhysicalRaid() end
-            if dependencies.applyRaidPreset then dependencies.applyRaidPreset(raidName) end
         end)
-        if session.CapturePendingPreset then
-            local captured, failure = pcall(session.CapturePendingPreset, session)
-            if not captured then
-                reason = ok and tostring(failure) or tostring(reason) .. " Preset ownership: " .. tostring(failure)
-                ok = false
-            end
-        end
         this, event, arg1 = previousThis, previousEvent, previousArg
         if not ok then
             local restored, cancelled, failure = pcall(self.CancelPendingRaidScan, self)

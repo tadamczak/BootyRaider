@@ -190,6 +190,7 @@ local function InitializeDefaults(store)
         -- These pre-journal raid/CSR records are disposable test data by request.
         -- Settings/profile preferences are deliberately outside this reset.
         store.raidAttendance, store.raidStatistics, store.softReserveHistory, store.raidJournal = nil, nil, nil, nil
+        store.raidLocalSettings = nil
         store.raidJournalDataVersion = 1
     end
     MigratePreferenceNames(store)
@@ -450,6 +451,53 @@ function Database.GetRaidAttendance()
     return BootyRaiderDB.raidAttendance
 end
 
+-- The journal replaces attendance projections. Local preferences follow the
+-- session ID, with an inline owner only before a recording has an ID.
+local function FindRaidLocalSettings(store,attendance)
+    local sessions=store.raidLocalSettings
+    return attendance and (attendance.localRaidSettings or sessions and sessions[attendance.syncRaidId])
+end
+
+function Database.GetRaidLocalSettings(attendance)
+    local store=Database.Ensure()
+    return FindRaidLocalSettings(store,attendance) or store
+end
+
+function Database.GetLootMasterSettings()
+    local store=Database.Ensure()
+    local test=Raider.Services.TestRaid
+    if test and test.IsActive() then
+        local attendance=test.GetAttendance()
+        if not attendance.localRaidSettings then
+            attendance.localRaidSettings=Raider.Services.AutoLoot.CopyRaidPreset(store,attendance.raidName,store)
+        end
+        return attendance.localRaidSettings
+    end
+    return FindRaidLocalSettings(store,store.raidAttendance) or store
+end
+
+function Database.StoreRaidLocalSettings(attendance,settings)
+    local store=Database.Ensure()
+    if attendance.syncRaidId then
+        if not store.raidLocalSettings then store.raidLocalSettings={} end
+        store.raidLocalSettings[attendance.syncRaidId]=settings
+        attendance.localRaidSettings=nil
+    else attendance.localRaidSettings=settings end
+end
+
+function Database.EnsureRaidLocalSettings(attendance,preserveCurrentDefaults)
+    if not attendance or not attendance.syncRaidId and not (attendance.snapshotId and attendance.sessionStartedAt) then return end
+    local store=Database.Ensure()
+    local settings=FindRaidLocalSettings(store,attendance)
+    if settings and not (attendance.syncRaidId and attendance.localRaidSettings) then return end
+    if not settings then
+        local autoLoot=Raider.Services.AutoLoot
+        settings=preserveCurrentDefaults and autoLoot.CopySettings(store)
+            or autoLoot.CopyRaidPreset(store,attendance.raidName,store)
+    end
+    Database.StoreRaidLocalSettings(attendance,settings)
+end
+
 function Database.StoreRaidAttendance(attendance)
     Database.Ensure()
     if attendance then Database.EnsureRaidLootRules(attendance) end
@@ -511,8 +559,10 @@ local function ContestedRaidKey(raidName)
     return raidName or (attendance and attendance.raidName) or "Other"
 end
 
-function Database.GetHighlyContestedItems(raidName)
+function Database.GetHighlyContestedItems(raidName, attendance)
     local db = Database.Ensure()
+    local settings=FindRaidLocalSettings(db,attendance)
+    if settings and settings.contestedItems then return settings.contestedItems end
     local key = ContestedRaidKey(raidName)
     local overrides = db.highlyContestedItemsByRaid
     if type(overrides) == "table" and type(overrides[key]) == "table" then return overrides[key] end
@@ -522,7 +572,7 @@ function Database.GetHighlyContestedItems(raidName)
     return defaultHighlyContestedItems[key] or emptyContestedItems
 end
 
-function Database.SaveHighlyContestedItems(items, raidName)
+function Database.SaveHighlyContestedItems(items, raidName, attendance)
     local db = Database.Ensure()
     local saved, seen, count = {}, {}, 0
     local index
@@ -532,8 +582,13 @@ function Database.SaveHighlyContestedItems(items, raidName)
         local key = string.lower(name)
         if name ~= "" and not seen[key] then count = count + 1; saved[count] = name; seen[key] = true end
     end
-    if type(db.highlyContestedItemsByRaid) ~= "table" then db.highlyContestedItemsByRaid = {} end
-    db.highlyContestedItemsByRaid[ContestedRaidKey(raidName)] = saved
+    Database.EnsureRaidLocalSettings(attendance,true)
+    local settings=FindRaidLocalSettings(db,attendance)
+    if settings then settings.contestedItems=saved
+    else
+        if type(db.highlyContestedItemsByRaid) ~= "table" then db.highlyContestedItemsByRaid = {} end
+        db.highlyContestedItemsByRaid[ContestedRaidKey(raidName)] = saved
+    end
     return count
 end
 

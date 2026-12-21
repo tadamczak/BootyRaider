@@ -142,6 +142,7 @@ function Runtime.RequestRaidScan()
         Runtime.Print(failure)
         return false, failure
     end
+    Runtime.RefreshRaidLootSettings()
     return true
 end
 function Runtime.SaveSession(options)
@@ -155,6 +156,7 @@ function Runtime.SaveSession(options)
             Runtime.PauseRaidRecording()
         end
         Runtime.CloseSessionPrompts();Runtime.RefreshViews()
+        Runtime.RefreshRaidLootSettings()
     end
     return saved,failure,reconcilingRaid
 end
@@ -166,6 +168,7 @@ function Runtime.QuitSession(leaveOnly)
     Runtime.PauseRaidRecording()
     Runtime.CloseSessionPrompts()
     Runtime.RefreshViews()
+    Runtime.RefreshRaidLootSettings()
     return true
 end
 function Runtime.OnSessionDeleted(previous,id)
@@ -487,11 +490,19 @@ local function RestoreLootHook()
 end
 
 local eventNames={"PARTY_MEMBERS_CHANGED","PARTY_LEADER_CHANGED","RAID_ROSTER_UPDATE","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","CHAT_MSG_LOOT"}
+local bossLootRaid
 local function RefreshBossLoot(reset)
     if Runtime.bossLoot then
-        Runtime.bossLoot.Refresh(Raider.Database.GetSetting("lmBossOnlyLoot") == true, reset)
+        local attendance=Raider.Database.GetRaidAttendance()
+        local raid=attendance and (attendance.syncRaidId or attendance.snapshotId)
+        local changed=raid~=bossLootRaid
+        bossLootRaid=raid
+        local enabled=not Runtime.IsTestRaid() and not (attendance and attendance.syncEnded)
+            and Raider.Database.GetLootMasterSettings().lmBossOnlyLoot==true
+        Runtime.bossLoot.Refresh(enabled,reset or changed)
     end
 end
+Runtime.RefreshRaidLootSettings=RefreshBossLoot
 local function Dispatch()
     if not Raider.active then return end
     Raider.Diagnostics.Count("events")
@@ -559,7 +570,11 @@ function Runtime.Initialize(host)
         Raider.Modules.RaidManagement.RefreshPage=Raider.Diagnostics.Wrap("Raid refresh",Raider.Modules.RaidManagement.RefreshPage,1)
         Runtime.diagnosticsWrapped=true
     end
-    Raider.Database.onRaidAttendanceChanged=Raider.Services.Raid.OnRaidAttendanceChanged
+    Raider.Database.onRaidAttendanceChanged=function(previous,attendance)
+        Raider.Database.EnsureRaidLocalSettings(attendance)
+        Raider.Services.Raid.OnRaidAttendanceChanged(previous,attendance)
+        if not Raider.pendingRaidSessionId and not Raider.Services.RaidSession.IsSameRecording(previous,attendance) then RefreshBossLoot() end
+    end
     Raider.Database.onRaidAttendanceMetadataChanged=Raider.Services.Raid.PreserveLootSession
     Runtime.session=Raider.Services.RaidSession.Create({
         cancelRecovery=function(id) return Runtime.replica.CancelRecovery(id) end,
@@ -586,9 +601,9 @@ function Runtime.Initialize(host)
         clearSelection=function() if Runtime.views.raid then Runtime.views.raid:ClearSelection() end end,
         showSavedPopup=function() UI.ShowOpaquePopup("BOOTY_RAIDER_ATTENDANCE_RELOAD") end,
         canStartNewRaid=Runtime.CanStartNewRaid,
-        applyRaidPreset=Raider.Services.AutoLoot.ApplyRaidPreset,
     })
     RegisterPrompts()
+    Raider.Database.EnsureRaidLocalSettings(Raider.Database.GetRaidAttendance(),true)
     Runtime.sessionController:RestoreActive();ArmRecordingPrompt()
     Runtime.worldContext=Raider.Modules.RaidSession.CreateWorldContextController({
         getAttendance=Raider.Database.GetRaidAttendance,getZone=function() return GetRealZoneText() or "" end,

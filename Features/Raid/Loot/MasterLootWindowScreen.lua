@@ -483,7 +483,7 @@ end
 
 local shiftAtLootOpen = false
 local function AutoLootEnabled()
-    return not panel.manualSession and Raider.Services.AutoLoot.IsEnabled(Raider.Database.GetSetting("lmAutoLootMode"), shiftAtLootOpen)
+    return not panel.manualSession and Raider.Services.AutoLoot.IsEnabled(Raider.Database.GetLootMasterSettings().lmAutoLootMode, shiftAtLootOpen)
 end
 
 local autoLootPendingSlot
@@ -512,7 +512,8 @@ local autoLootTimeout = Raider.UI.ComponentsAPI.CreateContainer(nil, panel)
 autoLootTimeout:Hide()
 local function IsAutoLootQuality(slot)
     local _, name, _, quality = GetLootSlotInfo(slot)
-    return Raider.Services.AutoLoot.Allows(name, quality, Raider.Database.GetSetting("lmAutoLootRarities"), Raider.Database.GetSetting("lmAutoLootExceptions"), Raider.Database.GetSetting("lmAutoLootInclusions"))
+    local settings=Raider.Database.GetLootMasterSettings()
+    return Raider.Services.AutoLoot.Allows(name, quality, settings.lmAutoLootRarities, settings.lmAutoLootExceptions, settings.lmAutoLootInclusions)
 end
 
 local function AutoLootRoute(slot, candidate)

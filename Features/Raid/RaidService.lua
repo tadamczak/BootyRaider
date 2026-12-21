@@ -369,9 +369,9 @@ local noContestedItems = {}
 function RaidService.GetHighlyContestedItems(attendance)
     local testRaid = Raider.Services.TestRaid
     local testing = testRaid and testRaid.IsActive and testRaid.IsActive()
-    attendance = attendance or (testing and testRaid.GetAttendance())
+    attendance = attendance or (testing and testRaid.GetAttendance()) or Raider.Database.GetRaidAttendance()
     local getItems = Raider.Database.GetHighlyContestedItems
-    local items = getItems and getItems(attendance and attendance.raidName) or noContestedItems
+    local items = getItems and getItems(attendance and attendance.raidName,attendance) or noContestedItems
     if testing then items = testRaid.GetHighlyContestedItems(items) end
     return items
 end

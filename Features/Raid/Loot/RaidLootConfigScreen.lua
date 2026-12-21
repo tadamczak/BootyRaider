@@ -321,11 +321,15 @@ end
 function Loot.CreateAutoLootControls(page, view)
     local UI = Raider.UI.ComponentsAPI
     local panel = view.lmConfigPanel
-    local autoLoot=Raider.Services.AutoLoot
+    local autoLoot, database=Raider.Services.AutoLoot, Raider.Database
     local names = autoLoot.RarityNames
     local selected = {}
-    local function Apply()
-        if Raider.Modules.MasterLootWindow and Raider.Modules.MasterLootWindow.ApplyAutoLootSetting then Raider.Modules.MasterLootWindow.ApplyAutoLootSetting() end
+    local function Set(key,value)
+        local settings=database.GetLootMasterSettings()
+        if settings[key]==value then return end
+        settings[key]=value
+        if settings==database.Ensure() and key=="lmAutoLootMode" then settings.lmAutoLoot=value=="auto" end
+        Raider.OnSettingChanged(key)
     end
     local bossLabel = UI.CreateComponentLabel(panel, "Boss only LM", "white")
     local bossOnly = UI.CreateCheckButton(nil, panel, "UICheckButtonTemplate")
@@ -334,7 +338,7 @@ function Loot.CreateAutoLootControls(page, view)
     bossLabel:SetPoint("LEFT", panel, "TOPLEFT", 8, -45)
     bossOnly:SetScript("OnClick", function()
         local checked = bossOnly:GetChecked()
-        Raider.Database.SetSetting("lmBossOnlyLoot", checked == 1 or checked == true)
+        Set("lmBossOnlyLoot", checked == 1 or checked == true)
     end)
     UI.AttachTooltip(bossOnly, "Boss only LM", "Master Loot starts when a boss enters combat. Group Loot resumes after all boss loot is distributed.")
     view.lmBossOnlyLoot = bossOnly
@@ -342,11 +346,8 @@ function Loot.CreateAutoLootControls(page, view)
         label = "LM Auto Loot:", buttonOffset = 134, width = 184, height = 76,
         initialText = "Off", firstY = -8, step = 20,
         choices = autoLoot.ModeChoices,
-        getValue = function() return Raider.Database.GetSetting("lmAutoLootMode") end,
-        onSelect = function(value)
-            Raider.Database.SetSetting("lmAutoLootMode", value)
-            Raider.Database.SetSetting("lmAutoLoot", value == "auto")
-        end, onChanged = Apply,
+        getValue = function() return database.GetLootMasterSettings().lmAutoLootMode end,
+        onSelect = function(value) Set("lmAutoLootMode",value) end,
     })
     view.lmAutoLoot = mode; page.lmAutoLoot = mode
     local label = UI.CreateComponentLabel(panel, "Auto Loot Rarity:", "white")
@@ -354,8 +355,7 @@ function Loot.CreateAutoLootControls(page, view)
     local rarity = UI.CreateDropdownButton(panel, nil, "", 184)
     rarity:SetPoint("TOPLEFT", panel, "TOPLEFT", 142, -64)
     local choices = UI.CreateDropdownPanel(panel, rarity, 184, 138, 20)
-    local function RefreshRarity()
-        local mask = Raider.Database.GetSetting("lmAutoLootRarities")
+    local function RefreshRarity(mask)
         local index
         for index = 1, table.getn(names) do
             selected[names[index]] = math.mod(math.floor(mask / (2 ^ (index - 1))), 2) == 1
@@ -365,13 +365,13 @@ function Loot.CreateAutoLootControls(page, view)
     local function SaveRarity()
         local mask, index = 0, nil
         for index = 1, table.getn(names) do if selected[names[index]] then mask = mask + 2 ^ (index - 1) end end
-        Raider.Database.SetSetting("lmAutoLootRarities", mask); RefreshRarity(); Apply()
+        Set("lmAutoLootRarities",mask); RefreshRarity(mask)
     end
     local showMode = mode:GetScript("OnClick")
     mode:SetScript("OnClick", function() choices:Hide(); showMode() end)
     rarity:SetScript("OnClick", function()
         if choices:IsVisible() then choices:Hide() else
-            mode.panel:Hide(); RefreshRarity()
+            mode.panel:Hide(); RefreshRarity(database.GetLootMasterSettings().lmAutoLootRarities)
             UI.FilterPanel.Refresh(choices, names, selected, SaveRarity, false, true)
             for index = 1, table.getn(names) do
                 local red, green, blue = GetItemQualityColor(index - 1)
@@ -388,13 +388,14 @@ function Loot.CreateAutoLootControls(page, view)
     exceptions:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -8, -116)
     exceptions:SetTextInsets(8, 8, 8, 8)
     local tooltipHit = UI.AttachLabelTooltip(panel, exceptionsLabel, "Auto Loot Exclusions:", "Never auto loot matching items; overrides Inclusions. Comma-separated names, case-insensitive. * matches any text: Recipe *, * Coin.")
-    exceptions:SetScript("OnTextChanged", function() Raider.Database.SetSetting("lmAutoLootExceptions", this:GetText()) end)
-    exceptions:SetScript("OnEditFocusLost", Apply)
+    local function Apply()
+        if Raider.Modules.MasterLootWindow and Raider.Modules.MasterLootWindow.ApplyAutoLootSetting then Raider.Modules.MasterLootWindow.ApplyAutoLootSetting() end
+    end
+    exceptions:SetScript("OnTextChanged", function() Set("lmAutoLootExceptions",this:GetText()) end)
     local inclusionsLabel = UI.CreateComponentLabel(panel, "Auto Loot Inclusions:", "white")
     local inclusions = UI.CreateTextArea(panel, 324, 76, 2048)
     inclusions:SetTextInsets(8, 8, 8, 8)
-    inclusions:SetScript("OnTextChanged", function() Raider.Database.SetSetting("lmAutoLootInclusions", this:GetText()) end)
-    inclusions:SetScript("OnEditFocusLost", Apply)
+    inclusions:SetScript("OnTextChanged", function() Set("lmAutoLootInclusions",this:GetText()) end)
     local inclusionTooltip = UI.AttachLabelTooltip(panel, inclusionsLabel, "Auto Loot Inclusions", "Auto loot regardless of rarity while enabled. Exclusions win. Comma-separated names, case-insensitive; * matches any text.")
     local exclusionsArea = UI.MakeTextAreaScrollable(exceptions, panel)
     local inclusionsArea = UI.MakeTextAreaScrollable(inclusions, panel)
@@ -475,26 +476,23 @@ function Loot.CreateAutoLootControls(page, view)
     LayoutConfig()
     local presetNames, inclusionPresetNames, presetSelected, inclusionSelected = {}, {}, {}, {}
     local function RefreshPresets()
-        presetNames=autoLoot.GetPresetNames(Raider.Database.Ensure(),"exclusions")
-        inclusionPresetNames=autoLoot.GetPresetNames(Raider.Database.Ensure(),"inclusions")
-        autoLoot.MaskSelection(Raider.Database.GetSetting("lmAutoLootPresets"),presetNames,presetSelected)
-        autoLoot.MaskSelection(Raider.Database.GetSetting("lmAutoLootInclusionPresets"),inclusionPresetNames,inclusionSelected)
+        local defaults,settings=database.Ensure(),database.GetLootMasterSettings()
+        presetNames=autoLoot.GetPresetNames(defaults,"exclusions")
+        inclusionPresetNames=autoLoot.GetPresetNames(defaults,"inclusions")
+        autoLoot.ReadPresetSelection(settings,"exclusions",presetNames,presetSelected)
+        autoLoot.ReadPresetSelection(settings,"inclusions",inclusionPresetNames,inclusionSelected)
         UI.FilterPanel.SetCaption(presets,presetNames,presetSelected)
         UI.FilterPanel.SetCaption(inclusionPresets,inclusionPresetNames,inclusionSelected)
     end
     local function SavePresets()
-        local mask = autoLoot.SelectionMask(presetSelected,presetNames)
-        Raider.Database.SetSetting("lmAutoLootPresets", mask)
-        local text = Raider.Services.AutoLoot.ApplyPresets(exceptions:GetText(), mask)
-        Raider.Database.SetSetting("lmAutoLootExceptions", text); exceptions:SetText(text)
-        RefreshPresets(); Apply()
+        local settings=database.GetLootMasterSettings()
+        Raider.OnSettingChanged(autoLoot.WritePresetSelection(settings,"exclusions",presetNames,presetSelected,database.Ensure()))
+        page.RefreshAutoLootConfig()
     end
     local function SaveInclusionPresets()
-        local mask=autoLoot.SelectionMask(inclusionSelected,inclusionPresetNames)
-        Raider.Database.SetSetting("lmAutoLootInclusionPresets",mask)
-        local text=autoLoot.ApplyInclusionPresets(inclusions:GetText(),mask)
-        Raider.Database.SetSetting("lmAutoLootInclusions",text);inclusions:SetText(text)
-        RefreshPresets();Apply()
+        local settings=database.GetLootMasterSettings()
+        Raider.OnSettingChanged(autoLoot.WritePresetSelection(settings,"inclusions",inclusionPresetNames,inclusionSelected,database.Ensure()))
+        page.RefreshAutoLootConfig()
     end
     presets:SetScript("OnClick", function()
         ClearTextFocus()
@@ -513,15 +511,22 @@ function Loot.CreateAutoLootControls(page, view)
     local modeClick, rarityClick = mode:GetScript("OnClick"), rarity:GetScript("OnClick")
     mode:SetScript("OnClick", function() ClearTextFocus(); presetPanel:Hide(); inclusionPresetPanel:Hide(); modeClick() end)
     rarity:SetScript("OnClick", function() ClearTextFocus(); presetPanel:Hide(); inclusionPresetPanel:Hide(); rarityClick() end)
+    local shownSettings, shownMode, shownRarity, shownBoss
     local shownPresetMask, shownExclusions, shownInclusions, shownInclusionMask, shownDefinitions, shownInclusionDefinitions
     page.RefreshAutoLootConfig = function(force)
-        bossOnly:SetChecked(Raider.Database.GetSetting("lmBossOnlyLoot") == true and 1 or nil)
-        local mask=Raider.Database.GetSetting("lmAutoLootPresets")
-        local text=Raider.Database.GetSetting("lmAutoLootExceptions")
-        local included=Raider.Database.GetSetting("lmAutoLootInclusions")
-        local inclusionMask=Raider.Database.GetSetting("lmAutoLootInclusionPresets")
-        local definitions=autoLoot.GetDefinitions(Raider.Database.Ensure(),"exclusions")
-        local inclusionDefinitions=autoLoot.GetDefinitions(Raider.Database.Ensure(),"inclusions")
+        local defaults,settings=database.Ensure(),database.GetLootMasterSettings()
+        if shownSettings~=settings then
+            shownSettings=settings;force=true
+            mode.panel:Hide();choices:Hide();presetPanel:Hide();inclusionPresetPanel:Hide();ClearTextFocus()
+        end
+        local boss,value,rarities=settings.lmBossOnlyLoot,settings.lmAutoLootMode,settings.lmAutoLootRarities
+        if force or boss~=shownBoss then shownBoss=boss;bossOnly:SetChecked(boss==true and 1 or nil) end
+        if force or value~=shownMode then shownMode=value;mode:RefreshChoiceValues() end
+        if force or rarities~=shownRarity then shownRarity=rarities;RefreshRarity(rarities) end
+        local mask,text=settings.lmAutoLootPresets,settings.lmAutoLootExceptions
+        local included,inclusionMask=settings.lmAutoLootInclusions,settings.lmAutoLootInclusionPresets
+        local definitions=autoLoot.GetDefinitions(defaults,"exclusions")
+        local inclusionDefinitions=autoLoot.GetDefinitions(defaults,"inclusions")
         if force or included~=shownInclusions then
             shownInclusions=included
             if inclusions:GetText()~=included then inclusions:SetText(included) end
@@ -553,10 +558,6 @@ function Loot.CreateAutoLootControls(page, view)
         presets:SetFrameStrata(strata); presets:SetFrameLevel(level)
         inclusionPresets:SetFrameStrata(strata);inclusionPresets:SetFrameLevel(level)
         page.RefreshAutoLootConfig(true)
-        local value = Raider.Database.GetSetting("lmAutoLootMode")
-        mode:SetText(value == "auto" and "Auto Loot" or value == "shift" and "Shift Loot" or "Off")
-        RefreshRarity(); exceptions:SetText(Raider.Database.GetSetting("lmAutoLootExceptions"))
-        inclusions:SetText(Raider.Database.GetSetting("lmAutoLootInclusions"))
     end)
     panel:SetScript("OnHide", function() mode.panel:Hide(); choices:Hide(); presetPanel:Hide(); inclusionPresetPanel:Hide(); ClearTextFocus() end)
 end

@@ -245,7 +245,7 @@ function Screen.Create(parent, host)
         saveHighlyContestedItems=function(items)
             if Runtime.IsTestRaid() then return Raider.Services.TestRaid.SaveHighlyContestedItems(items) end
             local attendance=Runtime.GetAttendance()
-            return Raider.Database.SaveHighlyContestedItems(items,attendance and attendance.raidName)
+            return Raider.Database.SaveHighlyContestedItems(items,attendance and attendance.raidName,attendance)
         end,
         isInRaid=Runtime.IsInRaid,isSessionActive=function() return Raider.raidSessionDraft or Raider.raidScanReady or Runtime.IsTestRaid() end,
         requestRosterScan=Runtime.RequestRaidScan,saveRaidRoster=Runtime.CaptureActiveRoster,
@@ -260,7 +260,7 @@ function Screen.Create(parent, host)
         cancelPendingRaidScan=function() return Runtime.sessionController:CancelPendingRaidScan() end,
         getPendingRaidToken=function() return Runtime.session.pendingRaid end,
         dismissRaidStartReminder=function(context) Raider.raidStartReminderContext=context end,openRaidManagement=function() Runtime.OpenView("raid") end,
-        startTestRaid=function() Runtime.sessionController:StartTest() end,refresh=Refresh,printMessage=Runtime.PrintAction,showPopup=UI.ShowOpaquePopup,
+        startTestRaid=function() Runtime.sessionController:StartTest();Runtime.RefreshRaidLootSettings() end,refresh=Refresh,printMessage=Runtime.PrintAction,showPopup=UI.ShowOpaquePopup,
         canRecordRaid=Runtime.CanRecordRaid,getRecordingStatus=Runtime.GetRaidRecordingStatus,
         pauseRecording=Runtime.PauseRaidRecording,offerRecording=Runtime.OfferRecording,reportError=Runtime.Print,
         setScanReady=function(value) Raider.raidScanReady=value end,

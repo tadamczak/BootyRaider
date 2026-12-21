@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0-dev.8 — 2026-12-21
+
+- Restore Loot Master settings and custom contested items when switching raid sessions.
+- Gray out unavailable join buttons in active raid tables.
+
 ## 2.3.0-dev.7 — 2026-12-21
 
 - Show the Active Raids table with just the join action in Switch Session.

@@ -1860,7 +1860,9 @@ function Replica.Create(options)
             for field,value in pairs(job.histories or {}) do db[field]=value end
             state.conflictCache=state.conflictCache or {};state.conflictCache[job.id]=job.conflicts;publishedConflicts[job.id]=job.conflicts
             lootCaches[job.id]=job.cache;lootChanges[job.id]=nil;state.projected[job.id]=true;state.waiting[job.id]=nil;state.revision=state.revision+1
-            if job.deleted then prepared[job.id]=nil
+            if job.deleted then
+                prepared[job.id]=nil
+                if db.raidLocalSettings then db.raidLocalSettings[job.id]=nil end
             else prepared[job.id]={attendance=job.attendance,statistic=job.statistic,snapshot=job.snapshot,source=job.source,count=job.count,stateRevision=job.stateRevision} end
             if job.latestChange then state.latestOperations[job.id]=job.latestChange.id;state.raidInfo[job.id]=nil end
             state.catalogEntries[job.id]=CatalogEntry and CatalogEntry(job.id) or nil;state.catalog=nil

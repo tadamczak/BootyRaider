@@ -59,6 +59,7 @@ local checkedDefinitions=setmetatable({},{__mode="k"})
 local registryKeys={exclusions="lmAutoLootExclusionPresetDefinitions",inclusions="lmAutoLootInclusionPresetDefinitions"}
 local maskKeys={exclusions="lmAutoLootPresets",inclusions="lmAutoLootInclusionPresets"}
 local textKeys={exclusions="lmAutoLootExceptions",inclusions="lmAutoLootInclusions"}
+local selectionKeys={exclusions="exclusionPresetNames",inclusions="inclusionPresetNames"}
 local function RegistryKey(kind) return assert(registryKeys[kind],"Select exclusions or inclusions presets.") end
 local function DefaultDefinitions(kind)
     local result={}
@@ -261,12 +262,45 @@ function AutoLoot.GetRaidPreset(raidName, exclusions, inclusions, store)
     return mask, AutoLoot.ApplyPresets(exclusions, mask, store), AutoLoot.ApplyInclusionPresets(inclusions, mask, store), mask
 end
 
-function AutoLoot.ApplyRaidPreset(raidName)
-    Raider.Database.Ensure()
-    local mask = raidPresetMasks[raidName] or 0
-    Raider.Database.SetSetting("lmAutoLootExceptions", AutoLoot.ApplyPresets(BootyRaiderDB.lmAutoLootExceptions, mask))
-    Raider.Database.SetSetting("lmAutoLootPresets", mask)
-    Raider.Database.SetSetting("lmAutoLootInclusionPresets", mask)
-    Raider.Database.SetSetting("lmAutoLootInclusions", AutoLoot.ApplyInclusionPresets(BootyRaiderDB.lmAutoLootInclusions, mask))
-    return mask
+local sessionKeys={"lmBossOnlyLoot","lmAutoLootMode","lmAutoLootRarities",
+    "lmAutoLootExceptions","lmAutoLootPresets","lmAutoLootInclusions","lmAutoLootInclusionPresets"}
+
+function AutoLoot.ReadPresetSelection(settings,kind,names,selected)
+    local saved=settings[selectionKeys[kind]]
+    if not saved then return AutoLoot.MaskSelection(settings[maskKeys[kind]],names,selected) end
+    for key in pairs(selected) do selected[key]=nil end
+    for _,name in ipairs(names) do if saved[name] then selected[name]=true end end
+    return selected
+end
+
+function AutoLoot.WritePresetSelection(settings,kind,names,selected,defaults)
+    local mask=AutoLoot.SelectionMask(selected,names)
+    local field=textKeys[kind]
+    local text=ApplyPresetEntries(settings[field],mask,Entries(AutoLoot.GetDefinitions(defaults,kind)))
+    if settings~=defaults then
+        local saved={}
+        for name,value in pairs(selected) do if value then saved[name]=true end end
+        settings[selectionKeys[kind]]=saved
+    end
+    settings[maskKeys[kind]],settings[field]=mask,text
+    return field
+end
+
+function AutoLoot.CopySettings(source)
+    local settings={}
+    for _,key in ipairs(sessionKeys) do settings[key]=source[key] end
+    settings.exclusionPresetNames=source.exclusionPresetNames
+    settings.inclusionPresetNames=source.inclusionPresetNames
+    settings.contestedItems=source.contestedItems
+    return settings
+end
+
+function AutoLoot.CopyRaidPreset(source,raidName,store)
+    local settings=AutoLoot.CopySettings(source)
+    local mask,exclusions,inclusions,inclusionMask=AutoLoot.GetRaidPreset(raidName,
+        settings.lmAutoLootExceptions,settings.lmAutoLootInclusions,store)
+    settings.lmAutoLootPresets,settings.lmAutoLootExceptions=mask,exclusions
+    settings.lmAutoLootInclusionPresets,settings.lmAutoLootInclusions=inclusionMask,inclusions
+    settings.exclusionPresetNames,settings.inclusionPresetNames=nil,nil
+    return settings
 end

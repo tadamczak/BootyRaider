@@ -7,7 +7,6 @@ Raider.Services.RaidSession = RaidSession
 local Session = {}
 Session.__index = Session
 local maxRaidIdBytes = 80
-local presetKeys = {"lmAutoLootExceptions", "lmAutoLootPresets", "lmAutoLootInclusions", "lmAutoLootInclusionPresets"}
 
 -- Dependencies are domain adapters, never UI objects or session flag owners.
 -- Keeping their namespaces also preserves instrumentation installed afterward.
@@ -59,9 +58,8 @@ function Session:SetRaidType(raidName, expectedAttendance)
     replacement.raidName = raidName
     local database = dependencies.database
     local store = database.Ensure()
-    local oldMask, oldExclusions, oldInclusions = store.lmAutoLootPresets, store.lmAutoLootExceptions, store.lmAutoLootInclusions
-    local oldInclusionMask=store.lmAutoLootInclusionPresets
-    local mask, exclusions, inclusions, inclusionMask = dependencies.autoLoot.GetRaidPreset(raidName, oldExclusions, oldInclusions, store)
+    local oldSettings=dependencies.autoLoot.CopySettings(database.GetRaidLocalSettings(attendance))
+    local settings=dependencies.autoLoot.CopyRaidPreset(oldSettings,raidName,store)
     local function Publish(previous, current)
         if database.onRaidAttendanceMetadataChanged then database.onRaidAttendanceMetadataChanged(previous, current) end
         database.StoreRaidAttendance(current)
@@ -69,10 +67,8 @@ function Session:SetRaidType(raidName, expectedAttendance)
     end
     -- Publish only after both preset fields and the type have their final values.
     -- Preserve the loot-session owner; a failed refresh restores the same state.
-    store.lmAutoLootPresets, store.lmAutoLootExceptions = mask, exclusions
-    store.lmAutoLootInclusions = inclusions
-    store.lmAutoLootInclusionPresets = inclusionMask or mask
     local function PublishChange()
+        database.StoreRaidLocalSettings(replacement,settings)
         Publish(attendance,replacement)
         local audit=Raider.Services.RaidAudit
         if audit then
@@ -82,10 +78,10 @@ function Session:SetRaidType(raidName, expectedAttendance)
     end
     local ok, failure = pcall(PublishChange)
     if not ok then
-        store.lmAutoLootPresets, store.lmAutoLootExceptions = oldMask, oldExclusions
-        store.lmAutoLootInclusions = oldInclusions
-        store.lmAutoLootInclusionPresets = oldInclusionMask
-        local restored, reason = pcall(Publish, replacement, attendance)
+        local restored, reason = pcall(function()
+            database.StoreRaidLocalSettings(attendance,oldSettings)
+            Publish(replacement,attendance)
+        end)
         if not restored then return false, tostring(failure) .. " Restore failed: " .. tostring(reason) end
         return false, tostring(failure)
     end
@@ -173,30 +169,21 @@ function Session:CapturePendingRaid(getPendingId, getPendingName)
         end
         attendance.csrPolicy = dependencies.database.GetCSRPolicy()
         attendance.saveOptions = {saveRaidStatistics = true, saveAttendance = true, saveCSR = true}
+        attendance.localRaidSettings = self.pendingRaid and self.pendingRaid.lootMasterSettings
     end
     dependencies.database.StoreRaidAttendance(attendance)
     return count
 end
 
-function Session:BeginPendingRaid(syncEnabled, lootPreset)
+function Session:BeginPendingRaid(syncEnabled, lootPreset, raidName)
     -- This reference is transient, never another durable copy of attendance.
     local database = self.dependencies.database
-    local pending = {attendance = database.GetRaidAttendance(), presets = {}, syncEnabled=syncEnabled~=false, lootPreset=lootPreset,
+    local pending = {attendance = database.GetRaidAttendance(), syncEnabled=syncEnabled~=false, lootPreset=lootPreset,
         offline = type(GetNumRaidMembers) == "function" and GetNumRaidMembers() == 0}
     self.pendingRaid = pending
-    local index
-    for index = 1, table.getn(presetKeys) do pending.presets[presetKeys[index]] = database.GetSetting(presetKeys[index]) end
+    local defaults=database.Ensure()
+    pending.lootMasterSettings=self.dependencies.autoLoot.CopyRaidPreset(defaults,raidName,defaults)
     self:ClearAttendance()
-end
-
-function Session:CapturePendingPreset()
-    local pending = self.pendingRaid
-    if not pending then return end
-    pending.appliedPresets = {}
-    local index
-    for index = 1, table.getn(presetKeys) do
-        pending.appliedPresets[presetKeys[index]] = self.dependencies.database.GetSetting(presetKeys[index])
-    end
 end
 
 function Session:CommitPendingRaid()
@@ -209,6 +196,7 @@ function Session:CommitPendingRaid()
         end
         local ok,reason=Raider.Services.RaidAudit.Start(attendance)
         if not ok then return false,reason end
+        self.dependencies.database.EnsureRaidLocalSettings(attendance)
     end
     self.pendingRaid = nil
     return true
@@ -217,32 +205,8 @@ end
 function Session:CancelPendingRaid()
     local pending = self.pendingRaid
     if pending then
-        local database, firstFailure = self.dependencies.database, nil
-        if pending.appliedPresets then
-            local index
-            for index = 1, table.getn(presetKeys) do
-                local key = presetKeys[index]
-                local current = database.GetSetting(key)
-                local retry = pending.failedPresetRestores and pending.failedPresetRestores[key]
-                -- A later setting edit has its own owner. Roll back only the
-                -- values still belonging to this attempted Start. A setter
-                -- may write the old value before its owner refresh throws;
-                -- retain that restoration until its effects also succeed.
-                if retry and current == pending.presets[key] or pending.presets[key] ~= pending.appliedPresets[key]
-                    and current == pending.appliedPresets[key] then
-                    local ok, failure = pcall(database.SetSetting, key, pending.presets[key])
-                    if not ok then
-                        pending.failedPresetRestores = pending.failedPresetRestores or {}
-                        pending.failedPresetRestores[key] = true
-                        if not firstFailure then firstFailure = tostring(failure) end
-                    elseif pending.failedPresetRestores then pending.failedPresetRestores[key] = nil end
-                elseif retry then pending.failedPresetRestores[key] = nil
-                end
-            end
-        end
-        local ok, failure = pcall(database.StoreRaidAttendance, pending.attendance)
-        if not ok and not firstFailure then firstFailure = tostring(failure) end
-        if firstFailure then return false, firstFailure end
+        local ok, failure = pcall(self.dependencies.database.StoreRaidAttendance, pending.attendance)
+        if not ok then return false, tostring(failure) end
         self.pendingRaid = nil
     end
     return true
@@ -316,6 +280,10 @@ function Session:Complete(saveOptions)
         end
         local preparedSnapshot
         if Raider.Services.RaidAudit then
+            if copySource then
+                local settings=dependencies.database.GetRaidLocalSettings(attendance)
+                if settings~=dependencies.database.Ensure() then staged.localRaidSettings=dependencies.autoLoot.CopySettings(settings) end
+            end
             preparedSnapshot=dependencies.raidRes.BuildSnapshot(staged)
             if not preparedSnapshot then return false,"The raid snapshot could not be prepared." end
             local ok,reason=Raider.Services.RaidAudit.Save(staged,entry,preparedSnapshot,request.endSession,copySource)
@@ -331,7 +299,9 @@ function Session:Complete(saveOptions)
             if not removed then return false, reason or "The previous raid statistics could not be removed." end
         end
         self.preparedSave = nil
-        if request.endSession then dependencies.database.StoreRaidAttendance(nil)
+        if request.endSession then
+            if staged.localRaidSettings then dependencies.database.EnsureRaidLocalSettings(staged) end
+            dependencies.database.StoreRaidAttendance(nil)
         else
             staged._sessionDraft = true
             local physical = self.physicalRaid
