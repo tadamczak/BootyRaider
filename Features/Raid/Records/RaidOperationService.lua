@@ -1,5 +1,6 @@
 local Raider=BootyRaider
-local Operations={}
+-- Shared upper bound for ordinary receipt aggregation and officer clock skew.
+local Operations={receiptWindow=10}
 Raider.Services.RaidOperations=Operations
 
 local function Lower(value) return string.lower(tostring(value or "")) end
@@ -19,6 +20,13 @@ end
 local function Fields(value,spec)
     if type(value)~="table" then return false end
     for key,field in pairs(value) do if not spec[key] or not Optional(field,spec[key]) then return false end end
+    return true
+end
+local pickupFields={origin=true,recipient=true,count=true,timestamp=true}
+function Operations.ValidPickup(value)
+    if type(value)~="table" or not Text(value.origin,256) or not Text(value.recipient,96)
+        or not Number(value.count,1000000) or value.count<1 or not Number(value.timestamp,2147483647) then return false end
+    for key in pairs(value) do if not pickupFields[key] then return false end end
     return true
 end
 local function List(value,limit,validate)
@@ -180,6 +188,10 @@ function Operations.ValidateOperation(operation)
                 if type(value)~="table" or not Text(value.recipient,96) or not Item(value.item) or not Number(value.count,1000000) or value.count<1 then return false,"invalid-allocation" end
                 if not Optional(value.name,"string") or not Optional(value.link,"string",1024) or not Optional(value.ordinary,"boolean")
                     or not Optional(value.historyKey,"string",300) or not Optional(value.timestamp,"number") then return false,"invalid-allocation-context" end
+                if value.pickup~=nil and (not Operations.ValidPickup(value.pickup) or value.pickup.count<value.count
+                    or value.ordinary and (value.pickup.recipient~=value.recipient or value.pickup.count==value.count)) then
+                    return false,"invalid-trade-pickup"
+                end
             elseif string.find(key,"^member:") then
                 if not Fields(value,memberFields) or not Text(value.name,96) or not MemberTimes(value) or string.sub(key,8)~=Lower(value.name) then return false,"invalid-member" end
             elseif string.find(key,"^saved:member:") then

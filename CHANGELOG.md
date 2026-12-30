@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1-dev.2 — 2026-12-31
+
+- Match shared loot receipts and Master Loot awards, keep repeated drops, and ignore small differences in recorded join and leave times.
+
 ## 2.3.1-dev.1 — 2026-12-30
 
 - Ignore roll and crafting messages in loot tracking. Preserve synchronized SR and ReyCoin use on loot receipts, trades and saves.

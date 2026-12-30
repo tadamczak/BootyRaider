@@ -678,27 +678,144 @@ function Replica.Create(options)
         return ok,failure
     end
 
-    local function Ambiguities(id)
-        local groups,results={},{}
-        for key,record in pairs(Raid(id) and Raid(id).records or {}) do
-            if string.find(key,"^loot:") and not record.deleted and record.value then
-                local value=record.value
-                local group=Lower(value.recipient).."|"..Lower(value.item)
-                groups[group]=groups[group] or {};table.insert(groups[group],{key=key,record=record})
+    local function LootGroup(value) return Lower(value.recipient).."|"..Lower(value.item) end
+
+    -- The trade carries the original pickup even in a fresh checkpoint
+    -- where the previous operation may no longer be present.
+    local function ReceiptSource(record)
+        local value=record.value
+        local source=value.pickup
+        if source and Operations.ValidPickup(source) then
+            return {recipient=source.recipient,timestamp=source.timestamp,count=source.count,item=value.item,link=value.link},source,true
+        end
+        return value,Operation(record.revision)
+    end
+    local function IdentifyReceipt(plan,entry)
+        local item=entry.item
+        if entry.origin and not entry.record.conflicted and type(item.timestamp)=="number" and item.timestamp>0
+            and (entry.award or entry.kind=="loot.observe" and item.ordinary and not item.historyKey) then
+            local _,_,payload=string.find(item.link or "","|H(item:[^|]+)|h")
+            local _,_,id=string.find(payload or "","^item:(%d+)")
+            if id and tonumber(id)==tonumber(item.item) then entry.payload=payload end
+        end
+        plan.receipts[entry.key]=entry
+    end
+    -- The journal retains each recorder's own allocations. Both the conflict
+    -- list and the sliced projection classify the same key-ordered records.
+    local function RegisterReceipt(plan,key,record)
+        local item,op,traded=ReceiptSource(record)
+        local group=LootGroup(item)
+        local first=plan.groups[group]
+        local entry={key=key,record=record,item=item,origin=op and op.origin,kind=op and op.kind,
+            award=traded or op and op.kind=="loot.award" and not item.ordinary}
+        local decision=plan.records["allocation:"..string.sub(key,6)]
+        decision=decision and not decision.deleted and not decision.conflicted and decision.value
+        if decision and decision.observed and decision.observed[2]==record.revision then
+            entry.decision=decision
+        end
+        if not first then plan.groups[group]=entry;return end
+        if not plan.receipts[first.key] then
+            IdentifyReceipt(plan,first)
+            if first.payload then table.insert(plan.timed,first) end
+        end
+        IdentifyReceipt(plan,entry)
+        if not first.payload or not entry.payload then
+            if first.origin and entry.origin and first.origin~=entry.origin then entry.compare=first end
+        elseif entry.decision and entry.decision.observed[1]==first.record.revision then
+            entry.compare=first
+        else
+            table.insert(plan.timed,entry)
+        end
+    end
+    local function ReceiptEarlier(a,b)
+        local left,right=a.item.timestamp,b.item.timestamp
+        if left==right then
+            if a.item.count~=b.item.count then return a.item.count>b.item.count end
+            return a.key<b.key
+        end
+        return left<right
+    end
+    local function MatchReceipt(plan,entry)
+        local item=entry.item
+        local key=Lower(item.recipient).."|"..entry.payload
+        local timeline=plan.bursts[key]
+        if not timeline then timeline={streams={}};plan.bursts[key]=timeline end
+        -- Measure each stream from its own first timestamp. Two receipts at
+        -- 02/11 on one client can arrive at 08/17 on the other.
+        local stream=timeline.streams[entry.origin]
+        -- Across the aggregation boundary, only consume units actually
+        -- reported by another recorder within the matching window.
+        local other=stream and stream.burst.largest
+        local outstanding=other and other.count>=stream.count+item.count and item.timestamp-other.at<=Operations.receiptWindow
+        if not stream or item.timestamp-stream.at>Operations.receiptWindow and not outstanding then
+            local current=timeline.current
+            if not current or item.timestamp-current.at>Operations.receiptWindow then
+                current={at=item.timestamp};timeline.current=current
+            end
+            stream={at=item.timestamp,first=entry,count=0,burst=current}
+            timeline.streams[entry.origin]=stream
+        end
+        local burst=stream.burst
+        entry.stream=stream
+        stream.count=stream.count+item.count
+        entry.through=stream.count
+        if entry.award then stream.award=stream.award or entry end
+        -- Keep a complete recorder's actual records, never publish an invented
+        -- count under somebody else's ID. A master-loot receipt owns its roll.
+        local best=burst.largest
+        if not best or stream.count>best.count or stream.count==best.count and stream.first.key<best.first.key then
+            burst.largest=stream
+        end
+        if stream.award then
+            local master=burst.master
+            if not master or stream.count>master.count or stream.count==master.count and stream.first.key<master.first.key then
+                burst.master=stream
             end
         end
-        for _,group in pairs(groups) do
-            table.sort(group,function(a,b)return a.key<b.key end)
-            local first=group[1]
-            local original=first and J.GetOperationOrigin(db,first.record.revision)
-            for index=2,table.getn(group) do
-                local candidate=group[index];local operation=J.GetOperationOrigin(db,candidate.record.revision)
-                local decision=Record(id,"allocation:"..string.sub(candidate.key,6))
-                local resolved=decision and decision.observed and decision.observed[1]==first.record.revision and decision.observed[2]==candidate.record.revision
-                if original and operation and original~=operation and not resolved then
-                    table.insert(results,{id="duplicate:"..candidate.key,kind="loot",subject="Possible duplicate: "..tostring(candidate.record.value.item),
-                        first=Copy(first),second=Copy(candidate),heads={first.record.revision,candidate.record.revision},variantCount=2})
-                end
+    end
+    local function Classify(entry)
+        if not entry then return true end
+        local compare=entry.compare
+        local burst=entry.stream and entry.stream.burst
+        local best=burst and (burst.master or burst.largest)
+        if best and best~=entry.stream then
+            if not entry.stream.award then
+                if entry.through<=best.count or entry.stream~=burst.largest then return false end
+                if entry.through-entry.item.count>=best.count then return true end
+                -- A single aggregate straddles the last award. There is no
+                -- allocation ID for a partial count, so keep it reviewable.
+            end
+            compare=best.award or best.first
+        end
+        if not compare then return true end
+        local revision=compare.record.revision
+        if entry.decision and entry.decision.observed[1]==revision then
+            return entry.decision.separate==true,nil,compare
+        end
+        return false,{id="duplicate:"..entry.key,kind="loot",subject="Possible duplicate: "..tostring(entry.record.value.item),
+            heads={revision,entry.record.revision},variantCount=2},compare
+    end
+    local function Allocation(entry) return {key=entry.key,record=entry.record} end
+    local function ReceiptPlan(records,subset)
+        local plan={records=records,groups={},receipts={},timed={},bursts={}}
+        local keys={}
+        for key,record in pairs(subset or records) do
+            if string.find(key,"^loot:") and not record.deleted and record.value then table.insert(keys,key) end
+        end
+        table.sort(keys)
+        for _,key in ipairs(keys) do RegisterReceipt(plan,key,records[key]) end
+        table.sort(plan.timed,ReceiptEarlier)
+        for _,entry in ipairs(plan.timed) do MatchReceipt(plan,entry) end
+        return plan
+    end
+    local function Ambiguities(id)
+        local results={}
+        local raid=Raid(id)
+        for _,entry in pairs(ReceiptPlan(raid and raid.records or {}).receipts) do
+            local _,conflict,first=Classify(entry)
+            if conflict then
+                conflict.first=Copy(Allocation(first));conflict.second=Copy(Allocation(entry))
+                table.insert(results,conflict)
             end
         end
         table.sort(results,function(a,b)return a.id<b.id end);return results
@@ -909,25 +1026,63 @@ function Replica.Create(options)
         api.Flush(1,id)
         return true
     end
-    local function LootGroup(value) return Lower(value.recipient).."|"..Lower(value.item) end
     local function IndexLootGroup(cache,key,record)
         local previous=cache.allocations[key]
         if previous then
             local group=cache.groups[previous.group]
-            group[previous.origin]=group[previous.origin]-1
-            if group[previous.origin]==0 then group[previous.origin]=nil end
+            group[key]=nil
             if not next(group) then cache.groups[previous.group]=nil end
             cache.allocations[key]=nil
         end
         if record and not record.deleted and record.value then
-            local group=LootGroup(record.value)
-            local origin=J.GetOperationOrigin(db,record.revision)
-            if not origin then return false end
+            local group=LootGroup(ReceiptSource(record))
             cache.groups[group]=cache.groups[group] or {}
-            cache.groups[group][origin]=(cache.groups[group][origin] or 0)+1
-            cache.allocations[key]={group=group,origin=origin,recipient=Lower(record.value.recipient)}
+            cache.groups[group][key]=true
+            cache.allocations[key]={group=group,recipient=Lower(record.value.recipient)}
         end
-        return true
+    end
+    -- A new winner can replace the visible ID, and removing one can expose
+    -- a previously hidden observation. Revisit just the affected groups.
+    local function PatchReceipts(raid,cache,changes,count,limit)
+        local touched,owners={},{}
+        for key in pairs(changes) do
+            if string.find(key,"^loot:") then
+                local previous=cache.allocations[key]
+                if previous then
+                    touched[previous.group]=true
+                    owners[key]=previous.recipient
+                end
+                IndexLootGroup(cache,key,raid.records[key])
+                local current=cache.allocations[key]
+                if current then touched[current.group]=true end
+            end
+        end
+        local related
+        for group in pairs(touched) do
+            local keys=cache.groups[group]
+            for key in pairs(keys or {}) do
+                if not changes[key] then
+                    count=count+1
+                    if count>limit then return end
+                    changes[key]=true
+                end
+                if next(keys,next(keys)) then
+                    related=related or {};related[key]=raid.records[key]
+                end
+            end
+        end
+        local hidden
+        if related then
+            for key,entry in pairs(ReceiptPlan(raid.records,related).receipts) do
+                local visible,conflict=Classify(entry)
+                if conflict then return end
+                if not visible then
+                    hidden=hidden or {};hidden[key]=true
+                    owners[key]=owners[key] or cache.allocations[key].recipient
+                end
+            end
+        end
+        return owners,hidden,count
     end
     local function IndexLootList(member,statistic)
         local list=statistic and member.lootItems or member.loot
@@ -976,12 +1131,16 @@ function Replica.Create(options)
                     if target.value.nextLootRecordId then target.value.nextLootRecordId=loot.recordId end
                 end
                 InvalidateReceiptIndex(index.list)
-            elseif loot.link~=value.link or loot.ordinaryReceipt~=(value.ordinary or nil) or loot.awardHistoryKey~=value.historyKey then
+            elseif loot.link~=value.link or loot.ordinaryReceipt~=(value.ordinary or nil) or loot.awardHistoryKey~=value.historyKey
+                or loot.splitReceipt~=(value.pickup and value.ordinary or nil) then
                 InvalidateReceiptIndex(index.list)
             end
             loot.itemId=type(value.item)=="number" and value.item or nil
             loot.name=value.name or tostring(value.item);loot.count=value.count;loot.timestamp=value.timestamp
-            if not index.statistic then loot.link=value.link;loot.ordinaryReceipt=value.ordinary or nil;loot.awardHistoryKey=value.historyKey end
+            if not index.statistic then
+                loot.link=value.link;loot.ordinaryReceipt=value.ordinary or nil;loot.awardHistoryKey=value.historyKey
+                loot.splitReceipt=value.pickup and value.ordinary or nil
+            end
             if Raider.Services.Raid and Raider.Services.Raid.LootDisplayChanged then Raider.Services.Raid.LootDisplayChanged(index.list,loot) end
         end
         if index.statistic then index.member.lootCount=(index.member.lootCount or 0)-oldCount+(value and value.count or 0) end
@@ -1055,20 +1214,13 @@ function Replica.Create(options)
         local targets={cache.active,cache.snapshot,cache.statistic}
         -- Validate the entire batch before changing any visible/persisted view.
         -- Structural/conflicting edits retain the full reconciliation path.
-        local previousOwners={}
+        local previousOwners,hidden,work=PatchReceipts(raid,cache,changes,count,limit or 32)
+        if not previousOwners then return false end
         for key in pairs(changes) do
             local record=raid.records[key]
             if not record or record.conflicted or record.pendingCheckpoint then return false end
             local value=not record.deleted and record.value
-            if string.find(key,"^loot:") then
-                if raid.records["allocation:"..string.sub(key,6)] then return false end
-                local previous=cache.allocations[key];previousOwners[key]=previous and previous.recipient
-                if not IndexLootGroup(cache,key,record) then return false end
-                if value then
-                    local origins=cache.groups[LootGroup(value)];local origin=next(origins)
-                    if next(origins,origin) then return false end
-                end
-            end
+            if string.find(key,"^loot:") and raid.records["allocation:"..string.sub(key,6)] then return false end
             if not string.find(key,"^recorder:") then
             local name=value and Lower(value.recipient or value.name) or string.find(key,"^sr:") and string.sub(key,4) or string.sub(key,13)
             for targetIndex=1,3 do
@@ -1099,6 +1251,7 @@ function Replica.Create(options)
                 end
             elseif string.find(key,"^loot:") then
                 lootChanged=true
+                if hidden and hidden[key] then value=nil end
                 local recordId=string.sub(key,6);local previous=previousOwners[key];local recipient=value and Lower(value.recipient)
                 if previous then affected[previous]=true end
                 if recipient then affected[recipient]=true end
@@ -1132,7 +1285,7 @@ function Replica.Create(options)
         lootChanges[id]=nil
         if not playerChanges and not lootChanged and prepared[id] then prepared[id].count=table.getn(raid.operationIds or {});prepared[id].stateRevision=raid.stateRevision end
         state.conflictCache=state.conflictCache or {};state.conflictCache[id]={}
-        return true,playerChanges and "players" or lootChanged and "loot" or "recorder",count*8+4
+        return true,playerChanges and "players" or lootChanged and "loot" or "recorder",work*8+4
     end
     -- Structural work is staged off the published database. A work unit visits
     -- one record, collection item, copy node or sort comparison.
@@ -1169,7 +1322,8 @@ function Replica.Create(options)
         id=Canonical(id);local raid=Raid(id)
         if not raid then return nil,"Raid metadata is not available yet. Wait for synchronization." end
         return {id=id,source=raid.records,records={},count=table.getn(raid.operationIds or {}),stateRevision=raid.stateRevision or 0,
-            epoch=state.projectionEpoch and state.projectionEpoch[id] or 0,keys={},phase="scan",index=1,byName={},participants={},savedParticipants={},groups={},conflicts={},ambiguous={},units=0}
+            epoch=state.projectionEpoch and state.projectionEpoch[id] or 0,keys={},phase="scan",index=1,byName={},participants={},savedParticipants={},
+            groups={},conflicts={},receipts={},timed={},bursts={},units=0}
     end
     local function NextPhase(job,phase) job.phase=phase;job.index=1;job.cursor=nil end
     local function SelectArchive(job,field,value,isLocal)
@@ -1392,12 +1546,21 @@ function Replica.Create(options)
             NextPhase(job,"members")
         elseif phase=="members" then
             local key=job.keys[job.index];job.index=job.index+1
-            if not key then NextPhase(job,"facts");return end
+            if not key then
+                if next(job.timed) then SortLater(job,job.timed,ReceiptEarlier);NextPhase(job,"receipts")
+                else NextPhase(job,"facts") end
+                return
+            end
             local value=Raw(job,key)
             if value and string.find(key,"^member:") then
                 local member=JobMember(job,value.name)
                 for field,item in pairs(value) do CopyLater(job,item,member,field) end
+            elseif value and string.find(key,"^loot:") then
+                RegisterReceipt(job,key,job.records[key])
             end
+        elseif phase=="receipts" then
+            local entry=job.timed[job.index];job.index=job.index+1
+            if entry then MatchReceipt(job,entry) else NextPhase(job,"facts") end
         elseif phase=="facts" then
             local key=job.keys[job.index];job.index=job.index+1
             if not key then NextPhase(job,"journal-conflicts");return end
@@ -1417,24 +1580,17 @@ function Replica.Create(options)
                 if next(value.srConsumedAt or {}) then CopyLater(job,value.srConsumedAt,member,"srConsumedAt") end
                 member.reyCoinUsedAt=value.reyCoinUsedAt;member.reyCoinItemLink=value.reyCoinItemLink;member.syncEntitlementDisputed=record.conflicted and true or nil
             elseif value and string.find(key,"^loot:") then
-                local groupKey=Lower(value.recipient).."|"..Lower(value.item)
-                local first=job.groups[groupKey]
-                local original=first and J.GetOperationOrigin(db,first.record.revision)
-                local origin=J.GetOperationOrigin(db,record.revision)
-                local decision=Raw(job,"allocation:"..string.sub(key,6))
-                local resolved=first and decision and decision.observed and decision.observed[1]==first.record.revision and decision.observed[2]==record.revision
-                if first and original and origin and original~=origin and not resolved then
-                    job.ambiguous[key]=true
-                    local conflict={id="duplicate:"..key,kind="loot",subject="Possible duplicate: "..tostring(value.item),
-                        heads={first.record.revision,record.revision},variantCount=2}
+                local entry=job.receipts[key]
+                local visible,conflict,first=Classify(entry)
+                if conflict then
                     table.insert(job.conflicts,conflict)
-                    CopyLater(job,first,conflict,"first");CopyLater(job,{key=key,record=record},conflict,"second")
+                    CopyLater(job,Allocation(first),conflict,"first");CopyLater(job,Allocation(entry),conflict,"second")
                 end
-                if not first then job.groups[groupKey]={key=key,record=record} end
-                if not job.ambiguous[key] and (not decision or not decision.duplicateOf) then
+                if visible then
                     local member=JobMember(job,value.recipient);job.attendance.nextLootRecordId=job.attendance.nextLootRecordId+1
                     table.insert(member.loot,{syncRecordId=string.sub(key,6),recordId=job.attendance.nextLootRecordId,itemId=type(value.item)=="number" and value.item or nil,
-                        name=value.name or tostring(value.item),link=value.link,count=value.count,timestamp=value.timestamp,ordinaryReceipt=value.ordinary or nil,awardHistoryKey=value.historyKey})
+                        name=value.name or tostring(value.item),link=value.link,count=value.count,timestamp=value.timestamp,ordinaryReceipt=value.ordinary or nil,
+                        splitReceipt=value.pickup and value.ordinary or nil,awardHistoryKey=value.historyKey})
                 end
             end
         elseif phase=="journal-conflicts" then
@@ -1806,7 +1962,7 @@ function Replica.Create(options)
         elseif phase=="cache-records" then
             local key=job.keys[job.index];job.index=job.index+1
             if not key then job.publishPhase="recovery-prime";return end
-            if string.find(key,"^loot:") and not IndexLootGroup(job.cache,key,job.records[key]) then job.cache=nil;job.publishPhase="recovery-prime" end
+            if string.find(key,"^loot:") then IndexLootGroup(job.cache,key,job.records[key]) end
         elseif phase=="recovery-prime" then
             if not job.recoveryAttendance or not job.receiptIndexes then job.publishPhase="snapshot-read";return end
             job.receiptCollection=job.receiptCollection or 1;job.receiptMember=job.receiptMember or 1;job.receiptLoot=job.receiptLoot or 1

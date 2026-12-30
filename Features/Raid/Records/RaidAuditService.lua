@@ -451,6 +451,7 @@ function Audit.PrepareSavedMemberChanges(record,members,changes)
                 value.name=loot.name or (existing and SameItem(existing.item,item) and existing.name or nil)
                 if existing and not SameItem(existing.item,item) then value.link=nil end
                 value.count=tonumber(loot.count) or 1;value.ordinary=existing and existing.ordinary==true or false
+                if existing and (existing.item~=item or existing.count~=value.count) then value.pickup=nil end
                 if not existing then value.timestamp=loot.timestamp end
                 table.insert(changes,{key="loot:"..loot.syncRecordId,value=value})
             end
@@ -484,7 +485,12 @@ local function PrepareLiveLoot(attendance,changes)
                         or Raider.Services.RaidJournal.NewRecordId(db)
                     if used[id] then return nil,"One loot allocation cannot occur twice in a raid." end
                     used[id]=true;unavailable[id]=true;ids[name][index]=id
-                    table.insert(changes,{key="loot:"..id,value=Audit.LootValue(member,loot)})
+                    local value=Audit.LootValue(member,loot)
+                    local original=canonical["loot:"..id]
+                    if original and original.pickup and original.item==value.item and original.count==value.count and original.link==value.link then
+                        value.pickup=original.pickup
+                    end
+                    table.insert(changes,{key="loot:"..id,value=value})
                     table.insert(pending,{loot=loot,id=id})
                 end
             end
@@ -516,12 +522,11 @@ function Audit.Loot(attendance,member,loot,kind,visible,consumed)
 end
 function Audit.ResetLoot(attendance)
     local changes={}
-    for _, group in ipairs({attendance.members or {},attendance.departedMembers or {}}) do
-        for _,member in ipairs(group) do
-            for _,loot in ipairs(member.loot or {}) do
-                if loot.syncRecordId then table.insert(changes,{key="loot:"..loot.syncRecordId,deleted=true}) end
-            end
-        end
+    -- Matching receipts are still independent journal records. Leaving a
+    -- hidden observation alive would bring the item back on the next sync.
+    local raid=attendance.syncRaidId and Store().raidJournal.raids[attendance.syncRaidId]
+    for key,record in pairs(raid and raid.records or {}) do
+        if string.find(key,"^loot:") and not record.deleted then table.insert(changes,{key=key,deleted=true}) end
     end
     AppendEntitlements(changes,attendance,true)
     return Audit.Commit(attendance,"loot.reset",changes,{subject=attendance.snapshotId or ""})
@@ -535,6 +540,20 @@ function Audit.Trade(attendance,sender,remainder,recipient,loot,consumed)
     end
     if not loot.syncRecordId then loot.syncRecordId=Raider.Services.RaidJournal.NewRecordId(Store()) end
     table.insert(changes,{key="loot:"..loot.syncRecordId,value=Audit.LootValue(recipient,loot)})
+    -- Only the allocation which kept the original ID represents the pickup.
+    -- A split-off portion must not claim a second receipt on the carrier.
+    local db=Store()
+    local raid=attendance.syncRaidId and db.raidJournal.raids[attendance.syncRaidId]
+    local original=raid and raid.records[changes[1].key]
+    local source=original and not original.deleted and original.value
+    local result=changes[1].value
+    if source and source.link and source.link==result.link and source.item==result.item and source.count>=result.count then
+        local op=Raider.Services.RaidJournal.GetReferenceOperation(db,original.revision)
+        if source.pickup then result.pickup=source.pickup
+        elseif op and (op.kind=="loot.observe" or op.kind=="loot.award") and source.timestamp then
+            result.pickup={origin=op.origin,recipient=source.recipient,count=source.count,timestamp=source.timestamp}
+        end
+    end
     if consumed then
         table.insert(changes,{key="entitlement:"..string.lower(recipient.name),value=Audit.EntitlementValue(recipient)})
     end
@@ -815,7 +834,7 @@ end
 local function ArchivedLoot(value,key)
     return {itemId=tonumber(value.item),name=value.name or (type(value.item)=="string" and value.item or nil),
         count=value.count or 1,timestamp=value.timestamp,link=value.link,ordinaryReceipt=value.ordinary or nil,awardHistoryKey=value.historyKey,
-        syncRecordId=string.sub(string.gsub(key,"^archive:",""),6)}
+        splitReceipt=value.pickup and value.ordinary or nil,syncRecordId=string.sub(string.gsub(key,"^archive:",""),6)}
 end
 local function ArchivedCopy(value)
     return {itemId=value.itemId,name=value.name,count=value.count or 1,timestamp=value.timestamp,link=value.link,syncRecordId=value.syncRecordId}

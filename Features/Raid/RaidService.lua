@@ -93,8 +93,8 @@ local function IndexOrdinaryLoot(index,loot,prefix,audit)
     -- Prefix lookup belongs to the batch, never one Database.Ensure per row.
     local localObservation=not loot.syncRecordId or prefix and string.find(loot.syncRecordId,prefix,1,true)==1
         or not prefix and (not audit or not audit.OwnsRecordId or audit.OwnsRecordId(loot.syncRecordId))
-    local payload=localObservation and IsOrdinaryReceipt(loot) and ItemPayload(loot.link)
-    if payload and not index[payload] then index[payload]=loot end
+    local payload=localObservation and not loot.splitReceipt and IsOrdinaryReceipt(loot) and ItemPayload(loot.link)
+    if payload and (not index[payload] or (tonumber(loot.timestamp) or 0)>(tonumber(index[payload].timestamp) or 0)) then index[payload]=loot end
 end
 function RaidService.BeginOrdinaryLootIndex(lootList)
     local index={};ordinaryLootIndexes[lootList]=index;return index
@@ -1120,6 +1120,9 @@ function RaidService.RecordReyCoinTrade(pending, recipient, consumed)
                 end
                 AppendRollHistory(loot, candidate.rollHistory)
                 candidate.count = available - quantity
+                -- Keep single-unit trade defaults but close this stack to new receipts.
+                candidate.splitReceipt=candidate.ordinaryReceipt
+                ordinaryLootIndexes[senderMember.loot]=nil
                 remainder=candidate
                 loot.syncRecordId=nil
                 attendance.nextLootRecordId = (tonumber(attendance.nextLootRecordId) or 0) + 1
@@ -1150,6 +1153,7 @@ function RaidService.RecordReyCoinTrade(pending, recipient, consumed)
     loot.tradedTo = recipient
     loot.timestamp = time()
     loot.ordinaryReceipt = nil
+    loot.splitReceipt = nil
     loot.awardHistoryKey = loot.awardHistoryKey or pending.historyKey
     recipientMember.loot = recipientMember.loot or {}
     table.insert(recipientMember.loot, loot)
@@ -1632,7 +1636,10 @@ function RaidService.RecordLoot(message, confirmedAward,confirmedSoftReserve)
     local payload = ordinary and ItemPayload(itemLink)
     local ordinaryIndex = payload and OrdinaryLootIndex(member.loot)
     local previous = ordinaryIndex and ordinaryIndex[payload]
-    if previous then
+    local receivedAt=time()
+    -- A later drop needs its own time and identity for cross-recorder matching.
+    local first=previous and tonumber(previous.timestamp)
+    if first and receivedAt>=first and receivedAt-first<=Raider.Services.RaidOperations.receiptWindow then
         local count=LootQuantity(previous.count)+quantity
         if Raider.Services.RaidAudit then
             local proposed={}
@@ -1648,7 +1655,7 @@ function RaidService.RecordLoot(message, confirmedAward,confirmedSoftReserve)
     local itemTexture = BootyLib.Core.Compatibility.ItemIcon(itemId or itemLink)
     attendance.nextLootRecordId = (tonumber(attendance.nextLootRecordId) or 0) + 1
     local loot = { recordId = attendance.nextLootRecordId, itemId = itemId, name = itemName,
-        link = itemLink, icon = itemTexture, count = quantity, timestamp = time(),
+        link = itemLink, icon = itemTexture, count = quantity, timestamp = receivedAt,
         ordinaryReceipt = ordinary and true or nil,
         awardHistoryKey = award and award.historyKey or (transfer and transfer.historyKey) }
     AppendRollHistory(loot, rollHistory)

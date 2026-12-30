@@ -179,13 +179,52 @@ local function EndsSessionOnly(operation)
 end
 -- Causal descendants already replace their parents in heads. Concurrent
 -- heads use timestamp then immutable operation ID, never arrival order.
+local function Later(op,previous)
+    return op and (not previous or op.timestamp>previous.timestamp or op.timestamp==previous.timestamp and op.id>previous.id)
+end
 local function Latest(state,heads)
     local best
     for id in pairs(heads or {}) do
         local op=Operation(state,id);local previous=best and Operation(state,best)
-        if op and (not previous or op.timestamp>previous.timestamp or op.timestamp==previous.timestamp and id>best) then best=id end
+        if Later(op,previous) then best=id end
     end
     return best
+end
+-- Officers timestamp the same roster transition on their own clients. Compare
+-- the whole spread, not adjacent pairs. Keep the live winner and all causal
+-- heads; Common must still reconstruct the original wire "before" value.
+local observationSkew=10
+local function IncludeObservation(state,key,id,span)
+    local op=Operation(state,id)
+    if not op or op.kind~="raid.observe" or op.resolution then return false end
+    local record=Record(state,key,id)
+    local m=record and record.value
+    if type(m)~="table" or record.deleted or record.pendingCheckpoint or type(m.name)~="string" or "member:"..string.lower(m.name)~=key
+        or type(m.joinedAt)~="number" or m.leftAt~=nil and (type(m.leftAt)~="number" or m.leftAt<m.joinedAt) then return false end
+    local first=span.first
+    if not first then
+        span.first=m;span.minJoin=m.joinedAt;span.maxJoin=m.joinedAt;span.minLeave=m.leftAt;span.maxLeave=m.leftAt
+    else
+        if (m.leftAt==nil)~=(first.leftAt==nil) then return false end
+        for field,value in pairs(m) do
+            if field~="joinedAt" and field~="leftAt" and first[field]~=value then return false end
+        end
+        for field in pairs(first) do if m[field]==nil then return false end end
+        span.minJoin=math.min(span.minJoin,m.joinedAt);span.maxJoin=math.max(span.maxJoin,m.joinedAt)
+        if span.maxJoin-span.minJoin>observationSkew then return false end
+        if m.leftAt then
+            span.minLeave=math.min(span.minLeave,m.leftAt);span.maxLeave=math.max(span.maxLeave,m.leftAt)
+            if span.maxLeave-span.minLeave>observationSkew or span.minLeave<span.maxJoin then return false end
+        end
+    end
+    if Later(op,span.latest) then span.latest=op;span.winner=record end
+    return true
+end
+local function ReconciledRecord(value,heads,blocked)
+    if value then value={revision=value.revision,value=value.value,deleted=value.deleted,pendingCheckpoint=value.pendingCheckpoint}
+    elseif blocked then value={deleted=true} end
+    if value then value.conflicted=blocked and true or nil;value.heads=heads end
+    return value
 end
 local function LiveRaid(state,raid)
     -- Deletion preserves the last live lifecycle for historical eligibility.
@@ -211,7 +250,7 @@ local function Rebuild(state,raid)
         RefreshAuditIndex(state,raid);return
     end
     if not auditIndexes[raid] then auditIndexes[raid]=AuditIndex(state,raid) end
-    local blocked,links,disputed={},{},{}
+    local blocked,links,observations={},{},{}
     for key,heads in pairs(raid.heads) do
         local ids=Sorted(heads)
         local first=Record(state,key,ids[1]);local different=false
@@ -219,8 +258,12 @@ local function Rebuild(state,raid)
             local other=Record(state,key,ids[index])
             if other.deleted~=first.deleted or not J.Equal(other.value,first.value) then different=true;break end
         end
+        if different and string.find(key,"^member:") then
+            local span={}
+            for _,id in ipairs(ids) do if not IncludeObservation(state,key,id,span) then span=nil;break end end
+            if span then observations[key]=span.winner;different=false end
+        end
         if different then
-            disputed[key]=true
             local base=C.Common(state,key,ids)
             local branch={}
             local pending=Copy(ids)
@@ -289,10 +332,8 @@ local function Rebuild(state,raid)
                 else candidates[id]=true end
             end
         end
-        local value=C.Common(state,key,Sorted(candidates))
-        if value then value={revision=value.revision,value=value.value,deleted=value.deleted,pendingCheckpoint=value.pendingCheckpoint}
-        elseif hadBlocked then value={deleted=true} end
-        if value then value.conflicted=hadBlocked and true or nil;value.heads=Sorted(heads);raid.records[key]=value end
+        local value=not hadBlocked and observations[key] or C.Common(state,key,Sorted(candidates))
+        raid.records[key]=ReconciledRecord(value,Sorted(heads),hadBlocked)
     end
     RefreshAuditIndex(state,raid)
 end
@@ -536,7 +577,7 @@ function C.BeginReconcile(state,raidOrId)
     local raidId=type(raidOrId)=="string" and raidOrId or first and first.raidId
     local own=DeferredState(state)
     if own.raids[raid] then return own.raids[raid] end
-    local job={phase="live",records={},conflicts={},keys={},blocked={},links={},dependents={},opIds={},opSeen={},cursor=nil,version=raid.stateRevision or 0,multi=0}
+    local job={phase="live",records={},conflicts={},keys={},blocked={},links={},observations={},dependents={},opIds={},opSeen={},cursor=nil,version=raid.stateRevision or 0,multi=0}
     local function Link(a,b)
         job.links[a]=job.links[a] or {};job.links[b]=job.links[b] or {};job.links[a][b]=true;job.links[b][a]=true
     end
@@ -551,8 +592,12 @@ function C.BeginReconcile(state,raidOrId)
                     self.child=nil
                     if self.wait=="different" then
                         if value then self.headIndex=self.headIndex+1;self.phase="different"
+                        elseif string.find(self.key,"^member:") then self.phase="observation";self.span={};self.headIndex=1
                         else self.child=NewCommonJob(state,self.key,self.ids);self.wait="base" end
-                    elseif self.wait=="base" then CacheCommon(own,state,self.key,self.ids,value);self.base=value;self.branch={};self.stack=Copy(self.ids);self.phase="branch"
+                    elseif self.wait=="base" then
+                        CacheCommon(own,state,self.key,self.ids,value)
+                        if self.observations[self.key] then self.phase="disputed"
+                        else self.base=value;self.branch={};self.stack=Copy(self.ids);self.phase="branch" end
                     elseif self.wait=="ids" then self.ids=value;self.headIndex=2;self.first=Record(state,self.key,value[1]);self.phase="different"
                     elseif self.wait=="componentIds" then self.componentIds=value;self.child=SortJob(self.componentKeys);self.wait="componentKeys"
                     elseif self.wait=="componentKeys" then self.componentKeys=value;self.frontier={};self.keyIndex=1;self.phase="frontier"
@@ -562,9 +607,7 @@ function C.BeginReconcile(state,raidOrId)
                     elseif self.wait=="recordHeads" then self.ids=value;self.stack=Copy(value);self.seen={};self.candidates={};self.hadBlocked=false;self.phase="candidates"
                     elseif self.wait=="candidates" then self.child=NewCommonJob(state,self.key,value);self.wait="value"
                     elseif self.wait=="value" then
-                        if value then value={revision=value.revision,value=value.value,deleted=value.deleted,pendingCheckpoint=value.pendingCheckpoint}
-                        elseif self.hadBlocked then value={deleted=true} end
-                        if value then value.conflicted=self.hadBlocked and true or nil;value.heads=self.ids;self.records[self.key]=value end
+                        self.records[self.key]=ReconciledRecord(value,self.ids,self.hadBlocked)
                         self.phase="records"
                     elseif self.wait=="audit" then self.audit=value;self.phase="publish" end
                 end
@@ -596,6 +639,12 @@ function C.BeginReconcile(state,raidOrId)
                 if self.headIndex>table.getn(self.ids) then CacheCommon(own,state,self.key,self.ids,self.first);self.phase="disputed"
                 elseif not other or not self.first or other.deleted~=self.first.deleted then self.child=NewCommonJob(state,self.key,self.ids);self.wait="base"
                 else self.child=EqualJob(other.value,self.first.value);self.wait="different" end
+            elseif self.phase=="observation" then
+                local id=self.ids[self.headIndex];self.headIndex=self.headIndex+1
+                if not id or not IncludeObservation(state,self.key,id,self.span) then
+                    if not id then self.observations[self.key]=self.span.winner end
+                    self.span=nil;self.child=NewCommonJob(state,self.key,self.ids);self.wait="base"
+                end
             elseif self.phase=="branch" then
                 local id=table.remove(self.stack)
                 if id then
@@ -666,7 +715,9 @@ function C.BeginReconcile(state,raidOrId)
                 else self.phase="auditStart" end
             elseif self.phase=="candidates" then
                 local id=table.remove(self.stack)
-                if not id then self.child=SortSetJob(self.candidates);self.wait="candidates"
+                if not id and not self.hadBlocked and self.observations[self.key] then
+                    self.records[self.key]=ReconciledRecord(self.observations[self.key],self.ids,false);self.phase="records"
+                elseif not id then self.child=SortSetJob(self.candidates);self.wait="candidates"
                 elseif not self.seen[id] then
                     self.seen[id]=true
                     if self.blocked[id] then self.hadBlocked=true;local change=Change(state,id,self.key);for _,parent in ipairs(change and Parents(change) or {}) do table.insert(self.stack,parent) end
