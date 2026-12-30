@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1-dev.1 — 2026-12-30
+
+- Ignore roll and crafting messages in loot tracking. Preserve synchronized SR and ReyCoin use on loot receipts, trades and saves.
+
 ## 2.3.0 — 2026-12-21
 
 - Add Boss only LM from pull through the final award, including Renataki and Rolfen. Expand ZG auto-loot exclusions.

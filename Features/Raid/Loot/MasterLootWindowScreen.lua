@@ -597,14 +597,15 @@ local function AwardToPlayer(roll, name)
     local lootIcon, lootName, quantity = GetLootSlotInfo(slot)
     local historyKey = retention.ResolveHistoryKey(roll.historyKey or (roll.source .. ":" .. slot .. ":award:" .. roll.link), roll.link)
     roll.historyKey = historyKey
+    local softReserve = roll.winnerResult and roll.winnerResult.range == 102 and roll.winner == name
     local _, receipt = RaidService.QueueLootAwardForReceipt(name, roll.link, historyKey,
-        history and history.link == roll.link and history.lines or nil, quantity)
+        history and history.link == roll.link and history.lines or nil, quantity, softReserve)
     pendingAward = { source = roll.source, slot = slot, link = roll.link,
         receipt = receipt,
         lootSessionToken = roll.lootSessionToken,
         historyKey = historyKey,
         icon = lootIcon, winner = name,
-        softReserve = roll.winnerResult and roll.winnerResult.range == 102 and roll.winner == name }
+        softReserve = softReserve }
     local attempt = pendingAward
     awardTimeout.remaining = 5; awardTimeout:SetScript("OnUpdate", OnAwardTimeout); awardTimeout:Show()
     if RaidService.debugReyCoin and DEFAULT_CHAT_FRAME then
@@ -2253,7 +2254,9 @@ events:SetScript("OnEvent", function()
             if completedRolls[pendingAward.historyKey] then completedRolls[pendingAward.historyKey].awarded = true end
             if RaidService.IsLootSessionCurrent(pendingAward.lootSessionToken) then
                 RaidService.RecordPendingAwardReceipt(pendingAward.winner, pendingAward.link,pendingAward.softReserve)
-                if pendingAward.softReserve then RaidService.ConfirmSoftReserveReceipt(pendingAward.winner, pendingAward.link, pendingAward.lootSessionToken) end
+                if pendingAward.softReserve and not (pendingAward.receipt and pendingAward.receipt.srConfirmed) then
+                    RaidService.ConfirmSoftReserveReceipt(pendingAward.winner, pendingAward.link, pendingAward.lootSessionToken)
+                end
                 RaidService.ConfirmSoftReserveCarrierReceipt(pendingAward.winner, pendingAward.link)
                 reyCoinEvents.ConfirmAwardReceipt(pendingAward.winner, pendingAward.link)
             end

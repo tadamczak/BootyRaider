@@ -150,6 +150,8 @@ local function ArchiveLootMember(member)
         joinedAt=member.joinedAt, leftAt=member.leftAt,
         loot=member.loot, srConsumedAt=member.srConsumedAt,
         entitlementAuditFailure=member.entitlementAuditFailure,
+        pendingConsumption=member.pendingConsumption,
+        syncEntitlementDisputed=member.syncEntitlementDisputed,
         reyCoinUsedAt=member.reyCoinUsedAt, reyCoinItemLink=member.reyCoinItemLink }
 end
 
@@ -320,7 +322,7 @@ local function CompletePendingReyCoin(transfer, recipient, traded)
     if not RaidService.IsLootSessionCurrent(transfer.lootSessionToken) then return false end
     index = FindPendingReyCoinIndex(transfer)
     if not index then return false end
-    if traded then RaidService.RecordReyCoinTrade(transfer, recipient) end
+    if traded then RaidService.RecordReyCoinTrade(transfer, recipient, true) end
     transfer.state = "completed"
     table.remove(pendingReyCoinAwards, index)
     NotifyPendingReyCoinChanged()
@@ -713,9 +715,9 @@ function RaidService.FinalizeLootRoll(roll)
     return roll.winner, roll.tradeWinner
 end
 
-local function EntitlementValue(member)
+local function EntitlementValue(member,attendance)
     local audit=Raider.Services.RaidAudit
-    if audit and audit.EntitlementValue then return audit.EntitlementValue(member) end
+    if audit and audit.EntitlementValue then return audit.EntitlementValue(member,attendance) end
     local consumed={};for key,value in pairs(member.srConsumedAt or {}) do consumed[key]=value end
     return {name=member.name,srConsumedAt=consumed,reyCoinUsedAt=member.reyCoinUsedAt,reyCoinItemLink=member.reyCoinItemLink}
 end
@@ -723,6 +725,7 @@ local function PublishEntitlement(member,value)
     member.srConsumedAt=next(value.srConsumedAt or {}) and value.srConsumedAt or nil
     member.reyCoinUsedAt=value.reyCoinUsedAt;member.reyCoinItemLink=value.reyCoinItemLink
     member.entitlementAuditFailure=nil
+    member.pendingConsumption=nil
 end
 local function CommitEntitlement(attendance,member,value,kind,visible,physical)
     local audit=Raider.Services.RaidAudit
@@ -732,7 +735,8 @@ local function CommitEntitlement(attendance,member,value,kind,visible,physical)
             if not physical then return false,reason end
             -- Receipt already happened. Keep the local restriction rather than
             -- grant a second use while its journal failure is investigated.
-            PublishEntitlement(member,value);member.entitlementAuditFailure=tostring(reason)
+            PublishEntitlement(member,value)
+            audit.MarkEntitlementFailure(attendance,member,reason)
             attendance.syncLocalAuditFailure=tostring(reason)
             local runtime=Raider.Runtime
             if runtime and runtime.Print then runtime.Print("Loot rights recorded locally, but synchronization needs attention: "..tostring(reason)) end
@@ -750,7 +754,7 @@ function RaidService.ConfirmSoftReserveReceipt(recipient, itemLink, expectedSess
     if not recipient or not itemKey or not attendance or not attendance.members then return false end
     local member = FindLootMember(attendance, recipient)
     if member then
-        local value=EntitlementValue(member)
+        local value=EntitlementValue(member,attendance)
         local usedAt = value.srConsumedAt[itemKey] or time()
         value.srConsumedAt[itemKey] = usedAt
         local nameKey = reference.NameKey(itemLink)
@@ -798,7 +802,7 @@ function RaidService.SetReyCoinUsage(playerName, itemLink, used, expectedSession
     if not member then
         return false
     end
-    local value=EntitlementValue(member)
+    local value=EntitlementValue(member,attendance)
     value.reyCoinUsedAt=used and (value.reyCoinUsedAt or time()) or nil
     value.reyCoinItemLink=used and itemLink or nil
     if deferAudit then PublishEntitlement(member,value)
@@ -812,13 +816,17 @@ function RaidService.SetReyCoinUsage(playerName, itemLink, used, expectedSession
 end
 
 function RaidService.ResetReyCoinUsage(attendance,deferAudit)
+    local included
     if attendance and not deferAudit and Raider.Services.RaidAudit then
-        local changes,included={},{}
+        local changes={}
+        included={}
         for _,group in ipairs({attendance.members or {},attendance.departedMembers or {}}) do
             for _,member in ipairs(group) do
                 local key=string.lower(member.name)
                 if not included[key] then
-                    included[key]=true;local value=EntitlementValue(member);value.reyCoinUsedAt=nil;value.reyCoinItemLink=nil
+                    local value=EntitlementValue(member,attendance)
+                    value.reyCoinUsedAt=nil;value.reyCoinItemLink=nil
+                    included[key]=value
                     table.insert(changes,{key="entitlement:"..key,value=value})
                 end
             end
@@ -826,13 +834,14 @@ function RaidService.ResetReyCoinUsage(attendance,deferAudit)
         local ok,reason=Raider.Services.RaidAudit.Commit(attendance,"reycoin.reset",changes,{subject="All players"})
         if not ok then return false,reason end
     end
-    if attendance and attendance.members then
+    if attendance then
         local index, collectionIndex
         for collectionIndex = 1, 2 do
             local collection = collectionIndex == 1 and attendance.members or attendance.departedMembers
             for index = 1, table.getn(collection or {}) do
-                collection[index].reyCoinUsedAt = nil
-                collection[index].reyCoinItemLink = nil
+                local member=collection[index]
+                if included then PublishEntitlement(member,included[string.lower(member.name)])
+                else member.reyCoinUsedAt=nil;member.reyCoinItemLink=nil end
             end
         end
     end
@@ -950,23 +959,38 @@ function RaidService.ConfirmReyCoinReceipt(recipient, itemLink)
     return false
 end
 
-function RaidService.ConfirmReyCoinLoot(message)
-    local itemId = Match(tostring(message or ""), "item:(%d+)")
-    if not itemId then return false end
-    local _, _, itemLink = string.find(message, "(|c%x+|Hitem:.-|h%[.-%]|h|r)")
-    if not itemLink then _, _, itemLink = string.find(message, "(|Hitem:.-|h%[.-%]|h)") end
-    local _, _, parsedQuantity = string.find(message, "x(%d+)")
-    local quantity = tonumber(parsedQuantity) or 1
-    local selfMessage = itemLink and ((LOOT_ITEM_SELF and string.format(LOOT_ITEM_SELF, itemLink) == message)
-        or (LOOT_ITEM_SELF_MULTIPLE and string.format(LOOT_ITEM_SELF_MULTIPLE, itemLink, quantity) == message))
-    local recipient
-    if selfMessage or string.find(message, "You receive loot", 1, true) or string.find(message, "You receive item", 1, true) then
-        recipient = UnitName("player")
-    else
-        recipient = Match(message, "^%s*([^%s:]+)")
-        if recipient == "You" then recipient = UnitName("player") end
+-- CHAT_MSG_LOOT also carries roll choices, winners and crafting messages.
+-- Require a complete receipt before touching pending awards or their echoes.
+local function LootReceipt(message)
+    if type(message)~="string" then return end
+    local first,last,id=string.find(message,"|c%x+|Hitem:(%d+)[%d:%-]*|h%[[^|]+%]|h|r")
+    if not first then first,last,id=string.find(message,"|Hitem:(%d+)[%d:%-]*|h%[[^|]+%]|h") end
+    if not first or tonumber(id)<1 or tonumber(id)>2147483647 then return end
+    local link=string.sub(message,first,last)
+    local prefix,suffix=string.sub(message,1,first-1),string.sub(message,last+1)
+    local digits=Match(suffix,"(%d+)")
+    local count=tonumber(digits)
+    if count and (count<1 or count>1000000) then return end
+    local name=Match(prefix,"^([^%s:|]+)")
+    -- Also accepts the slot-confirmed receipt synthesized by RecordPendingAwardReceipt.
+    if suffix=="" or suffix=="." or string.find(suffix,"^%s*x%d+%.?$") then
+        if prefix=="You receive loot: " or prefix=="You receive item: " then return UnitName("player"),link,id,count or 1 end
+        if name and prefix==name.." receives loot: " then return name,link,id,count or 1 end
     end
-    return RaidService.ConfirmReyCoinReceipt(recipient, message)
+    if LOOT_ITEM_SELF and string.format(LOOT_ITEM_SELF,link)==message then return UnitName("player"),link,id,1 end
+    if count and LOOT_ITEM_SELF_MULTIPLE and string.format(LOOT_ITEM_SELF_MULTIPLE,link,count)==message then
+        return UnitName("player"),link,id,count
+    end
+    if name and LOOT_ITEM and string.format(LOOT_ITEM,name,link)==message then return name,link,id,1 end
+    if name and count and LOOT_ITEM_MULTIPLE and string.format(LOOT_ITEM_MULTIPLE,name,link,count)==message then
+        return name,link,id,count
+    end
+end
+
+function RaidService.ConfirmReyCoinLoot(message)
+    local recipient,link=LootReceipt(message)
+    if not recipient then return false end
+    return RaidService.ConfirmReyCoinReceipt(recipient,link)
 end
 
 function RaidService.IsPendingReyCoinTrade(sender, itemLink)
@@ -1013,7 +1037,7 @@ function RaidService.PrefixLootMasterMessage(message)
     return Raider.Services.LootMessages.Prefix(tostring(message or ""))
 end
 
-function RaidService.QueueLootAwardForReceipt(recipient, itemLink, historyKey, lines, quantity)
+function RaidService.QueueLootAwardForReceipt(recipient, itemLink, historyKey, lines, quantity, softReserve)
     local token = RaidService.GetLootSessionToken()
     if not lootSessionAttendance then return false end
     local itemId = Match(tostring(itemLink or ""), "item:(%d+)")
@@ -1025,6 +1049,7 @@ function RaidService.QueueLootAwardForReceipt(recipient, itemLink, historyKey, l
     local receiptKey = string.lower(recipient) .. ":" .. itemId
     local pending = {
         receiptKey = receiptKey,
+        softReserve = softReserve,
         lines = copy, at = now, lootSessionToken = token, historyKey = historyKey,
         recipientState = ArchiveLootMember(FindLootMember(lootSessionAttendance, recipient)),
         quantity = quantity and LootQuantity(quantity) or nil }
@@ -1055,7 +1080,7 @@ local function AppendRollHistory(loot, history)
     end
 end
 
-function RaidService.RecordReyCoinTrade(pending, recipient)
+function RaidService.RecordReyCoinTrade(pending, recipient, consumed)
     if not pending then return false end
     if pending.lootSessionToken ~= nil and not RaidService.IsLootSessionCurrent(pending.lootSessionToken) then return false end
     local attendance = ActiveLootAttendance()
@@ -1131,8 +1156,11 @@ function RaidService.RecordReyCoinTrade(pending, recipient)
     RaidService.LootDisplayChanged(recipientMember.loot,loot)
     local audit=Raider.Services.RaidAudit
     if audit then
-        local ok,reason=audit.Trade(attendance,senderMember,remainder,recipientMember,loot)
-        if not ok then audit.LootFailure(loot,reason);recipientMember.entitlementAuditFailure=tostring(reason) end
+        local ok,reason=audit.Trade(attendance,senderMember,remainder,recipientMember,loot,consumed)
+        if not ok then
+            audit.LootFailure(loot,reason)
+            if consumed then audit.MarkEntitlementFailure(attendance,recipientMember,reason) end
+        end
     end
     return true
 end
@@ -1238,7 +1266,7 @@ function RaidService.ConfirmSoftReserveTrade(sender, recipient, itemReference)
                 or (expectedName and string.lower(expectedName) == string.lower(itemName))) then
             EnsureConfirmedLootMember(ActiveLootAttendance(), recipient, pending.recipientState)
             if not RaidService.ConfirmSoftReserveReceipt(recipient, pending.link, pending.lootSessionToken,true) then return false end
-            RaidService.RecordReyCoinTrade(pending, recipient)
+            RaidService.RecordReyCoinTrade(pending, recipient, true)
             table.remove(pendingSoftReserveTrades, index)
             NotifySoftReserveTradeChanged()
             if RaidService.onReyCoinTradeConfirmed then
@@ -1354,6 +1382,7 @@ function RaidService.ResetRecordedLoot(attendance)
             local collection = collectionIndex == 1 and attendance.members or attendance.departedMembers
             for memberIndex = 1, table.getn(collection or {}) do
                 collection[memberIndex].loot = {};collection[memberIndex].srConsumedAt=nil;collection[memberIndex].entitlementAuditFailure=nil
+                collection[memberIndex].pendingConsumption=nil
             end
         end
         RaidService.ResetReyCoinUsage(attendance,true)
@@ -1446,6 +1475,8 @@ function RaidService.CaptureRoster(requirePhysicalRoster, freshSession)
             srException = previousMember and previousMember.srException or nil,
             srOptOut = previousMember and previousMember.srOptOut or nil,
             entitlementAuditFailure = previousMember and previousMember.entitlementAuditFailure or nil,
+            pendingConsumption = previousMember and previousMember.pendingConsumption or nil,
+            syncEntitlementDisputed = previousMember and previousMember.syncEntitlementDisputed or nil,
             srConsumedAt = previousMember and previousMember.srConsumedAt,
             reyCoinUsedAt = previousMember and previousMember.reyCoinUsedAt,
             reyCoinItemLink = previousMember and previousMember.reyCoinItemLink,
@@ -1563,28 +1594,11 @@ local function PendingReceiptTransfer(recipient, itemId)
 end
 
 function RaidService.RecordLoot(message, confirmedAward,confirmedSoftReserve)
+    local recipient,itemLink,parsedItemId,quantity=LootReceipt(message)
+    if not recipient then return false end
     RaidService.GetLootSessionToken()
     local attendance = ActiveLootAttendance()
-    if not attendance or not attendance.members or not message then return false end
-
-    local itemStart, itemEnd, itemLink = string.find(message, "(|c%x+|Hitem:.-|h%[.-%]|h|r)")
-    if not itemLink then itemStart, itemEnd, itemLink = string.find(message, "(|Hitem:.-|h%[.-%]|h)") end
-    if not itemLink then return false end
-    local _, _, parsedItemId = string.find(itemLink, "item:(%d+)")
-    local _, _, parsedQuantity = string.find(string.sub(message, itemEnd + 1), "x(%d+)")
-    local quantity = LootQuantity(parsedQuantity)
-    local recipient
-    local selfMessage = (LOOT_ITEM_SELF and string.format(LOOT_ITEM_SELF, itemLink) == message)
-        or (LOOT_ITEM_SELF_MULTIPLE and string.format(LOOT_ITEM_SELF_MULTIPLE, itemLink, quantity) == message)
-    if selfMessage or string.find(message, "You receive loot", 1, true) or string.find(message, "You receive item", 1, true) then
-        recipient = UnitName("player")
-    else
-        local prefix = string.sub(message, 1, math.max(0, (itemStart or 1) - 1))
-        local prefixName = Match(prefix, "^%s*([^%s:]+)")
-        local found = FindLootMember(attendance, prefixName)
-        recipient = found and found.name or prefixName
-    end
-    if not recipient then return false end
+    if not attendance or not attendance.members then return false end
 
     local member = FindLootMember(attendance, recipient)
     if not member and parsedItemId then
@@ -1595,6 +1609,7 @@ function RaidService.RecordLoot(message, confirmedAward,confirmedSoftReserve)
     end
     if not member then return false end
 
+    recipient=member.name
     local _, _, parsedItemName = string.find(itemLink, "%[([^%]]+)%]")
     local itemName = parsedItemName or "Unknown item"
     local itemId = parsedItemId or itemName
@@ -1637,16 +1652,28 @@ function RaidService.RecordLoot(message, confirmedAward,confirmedSoftReserve)
         ordinaryReceipt = ordinary and true or nil,
         awardHistoryKey = award and award.historyKey or (transfer and transfer.historyKey) }
     AppendRollHistory(loot, rollHistory)
-    if confirmedSoftReserve then RaidService.ConfirmSoftReserveReceipt(recipient,itemLink,lootSessionToken,true) end
-    for _,pending in ipairs(pendingReyCoinAwards) do
-        if pending.lootSessionToken==lootSessionToken and pending.state=="awaiting_item"
-            and tostring(pending.itemId)==tostring(itemId) and string.lower(pending.winner)==string.lower(recipient) then
-            RaidService.SetReyCoinUsage(recipient,itemLink,true,lootSessionToken,true);break
+    -- Either CHAT_MSG_LOOT or LOOT_SLOT_CLEARED can confirm the award first.
+    local consumed
+    if confirmedSoftReserve or award and award.softReserve then
+        consumed=RaidService.ConfirmSoftReserveReceipt(recipient,itemLink,lootSessionToken,true)
+        if award then award.srConfirmed=consumed end
+    end
+    if not ordinary and not consumed then
+        for _,pending in ipairs(pendingReyCoinAwards) do
+            if pending.lootSessionToken==lootSessionToken and pending.state=="awaiting_item"
+                and tostring(pending.itemId)==tostring(itemId) and string.lower(pending.winner)==string.lower(recipient)
+                and string.lower(pending.carrier)==string.lower(recipient) then
+                consumed=RaidService.SetReyCoinUsage(recipient,itemLink,true,lootSessionToken,true)
+                break
+            end
         end
     end
     if Raider.Services.RaidAudit then
-        local ok,reason=Raider.Services.RaidAudit.Loot(attendance,member,loot,ordinary and "loot.observe" or "loot.award",not ordinary)
-        if not ok then Raider.Services.RaidAudit.LootFailure(loot,reason);member.entitlementAuditFailure=tostring(reason) end
+        local ok,reason=Raider.Services.RaidAudit.Loot(attendance,member,loot,ordinary and "loot.observe" or "loot.award",not ordinary,consumed)
+        if not ok then
+            Raider.Services.RaidAudit.LootFailure(loot,reason)
+            if consumed then Raider.Services.RaidAudit.MarkEntitlementFailure(attendance,member,reason) end
+        end
     end
     table.insert(member.loot, loot)
     if ordinaryIndex then ordinaryIndex[payload] = loot end

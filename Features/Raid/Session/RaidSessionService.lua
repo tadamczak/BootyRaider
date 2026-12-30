@@ -286,8 +286,8 @@ function Session:Complete(saveOptions)
             end
             preparedSnapshot=dependencies.raidRes.BuildSnapshot(staged)
             if not preparedSnapshot then return false,"The raid snapshot could not be prepared." end
-            local ok,reason=Raider.Services.RaidAudit.Save(staged,entry,preparedSnapshot,request.endSession,copySource)
-            if not ok then return false,reason,reason=="reconciliation-pending" and staged.syncRaidId or nil end
+            local ok,reason,pendingId=Raider.Services.RaidAudit.Save(staged,entry,preparedSnapshot,request.endSession,copySource)
+            if not ok then return false,reason,reason=="reconciliation-pending" and (pendingId or staged.syncRaidId) or nil end
             if entry then entry.syncRaidId=staged.syncRaidId end
             preparedSnapshot.syncRaidId=staged.syncRaidId
         end

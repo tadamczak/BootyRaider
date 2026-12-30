@@ -185,26 +185,93 @@ function Audit.ObserveRoster(attendance,lateReserves,importChanged,previousAtten
     table.insert(changes,{key="recorder:"..string.lower(actor),value={name=actor,state="active"}})
     return Audit.Commit(attendance,"raid.observe",changes,nil,false)
 end
-function Audit.EntitlementValue(member)
+-- A failed physical delivery write still restricts the recipient. Keep newer
+-- journal facts as well when projecting or retrying that local receipt.
+function Audit.MergePendingEntitlements(target,previous)
+    -- Older failed receipts have only the local restriction and its error.
+    previous=previous.pendingConsumption or previous
+    if previous.srConsumedAt then
+        target.srConsumedAt=target.srConsumedAt or {}
+        for key,stamp in pairs(previous.srConsumedAt) do
+            target.srConsumedAt[key]=target.srConsumedAt[key] or stamp
+        end
+    end
+    if previous.reyCoinUsedAt and not target.reyCoinUsedAt then
+        target.reyCoinUsedAt=previous.reyCoinUsedAt
+        target.reyCoinItemLink=previous.reyCoinItemLink
+    end
+end
+local function CurrentEntitlement(member,attendance,db)
+    -- Incoming operations commit before the corresponding roster refresh.
+    -- Base edits on the same revision the journal will use for their parent.
+    if not attendance or not attendance.syncRaidId or IsTest() then return end
+    local state=(db or Store()).raidJournal
+    local raid=state.raids[attendance.syncRaidId]
+    if not raid then return end
+    local key="entitlement:"..string.lower(member.name)
+    local record=raid.records[key]
+    local conflicts=Raider.Services.RaidConflict
+    if conflicts and conflicts.IsReconciling(state,raid) then
+        local heads=raid.heads and raid.heads[key]
+        local id=heads and next(heads)
+        if id and (next(heads,id) or not record or record.revision~=id) then
+            -- A physical receipt can use a unique new head immediately. A save
+            -- must wait until that revision can be pinned by its saved members.
+            if not next(heads,id) then record=conflicts.HeadRecord(state,key,id) end
+            return record and record.value,"reconciliation-pending"
+        end
+    end
+    if record then
+        -- Save As creates a fresh destination, so its journal cannot detect a
+        -- disputed right on the source by checking destination records alone.
+        return record.deleted and {} or record.value,record.conflicted and "conflict-requires-resolution" or nil
+    end
+end
+function Audit.MarkEntitlementFailure(attendance,member,reason)
+    -- Retain only the failed consumption. Replaying a full old member would
+    -- also undo later resets of unrelated rights by another officer.
+    local current=CurrentEntitlement(member,attendance) or {}
+    local pending={srConsumedAt={}}
+    for key,stamp in pairs(member.srConsumedAt or {}) do
+        if not current.srConsumedAt or not current.srConsumedAt[key] then pending.srConsumedAt[key]=stamp end
+    end
+    if member.reyCoinUsedAt and not current.reyCoinUsedAt then
+        pending.reyCoinUsedAt=member.reyCoinUsedAt
+        pending.reyCoinItemLink=member.reyCoinItemLink
+    end
+    member.pendingConsumption=pending
+    member.entitlementAuditFailure=tostring(reason)
+end
+function Audit.EntitlementValue(member,attendance,db)
+    local source,failure=CurrentEntitlement(member,attendance,db)
+    source=source or member
     local consumed={}
-    for key,value in pairs(member.srConsumedAt or {}) do consumed[key]=value end
-    return {name=member.name,srConsumedAt=consumed,reyCoinUsedAt=member.reyCoinUsedAt,reyCoinItemLink=member.reyCoinItemLink}
+    for key,value in pairs(source.srConsumedAt or {}) do consumed[key]=value end
+    local value={name=member.name,srConsumedAt=consumed,reyCoinUsedAt=source.reyCoinUsedAt,reyCoinItemLink=source.reyCoinItemLink}
+    if member.entitlementAuditFailure then Audit.MergePendingEntitlements(value,member) end
+    return value,failure
 end
 function Audit.Entitlement(attendance,member,value,kind,visible)
     return Audit.Commit(attendance,kind or "entitlement.observe",{{key="entitlement:"..string.lower(member.name),value=value}},
         {subject=member.name},visible)
 end
-local function AppendEntitlements(changes,attendance,reset)
+local function AppendEntitlements(changes,attendance,reset,source,db)
     local included={}
     for _,group in ipairs({attendance.members or {},attendance.departedMembers or {}}) do
         for _,member in ipairs(group) do
             local key=string.lower(member.name)
             if not included[key] then
-                included[key]=true
-                table.insert(changes,{key="entitlement:"..key,value=reset and {name=member.name,srConsumedAt={}} or Audit.EntitlementValue(member)})
+                if reset then included[key]={name=member.name,srConsumedAt={}}
+                else
+                    local value,failure=Audit.EntitlementValue(member,source,db)
+                    if failure then return nil,failure end
+                    included[key]=value
+                end
+                table.insert(changes,{key="entitlement:"..key,value=included[key]})
             end
         end
     end
+    return included
 end
 local function Recorder(state)
     local actor=type(UnitName)=="function" and UnitName("player") or "Unknown"
@@ -438,12 +505,14 @@ local function PublishLootIds(prepared,entry,snapshot)
         end
     end
 end
-function Audit.Loot(attendance,member,loot,kind,visible)
+function Audit.Loot(attendance,member,loot,kind,visible,consumed)
     if IsTest() then return true end
     if not loot.syncRecordId then loot.syncRecordId=Raider.Services.RaidJournal.NewRecordId(Store()) end
-    return Audit.Commit(attendance,kind,{{key="loot:"..loot.syncRecordId,value=Audit.LootValue(member,loot)},
-        {key="entitlement:"..string.lower(member.name),value=Audit.EntitlementValue(member)}},
-        {subject=member.name,item=loot.name or loot.itemId},visible)
+    local changes={{key="loot:"..loot.syncRecordId,value=Audit.LootValue(member,loot)}}
+    if kind=="loot.award" and consumed then
+        table.insert(changes,{key="entitlement:"..string.lower(member.name),value=Audit.EntitlementValue(member)})
+    end
+    return Audit.Commit(attendance,kind,changes,{subject=member.name,item=loot.name or loot.itemId},visible)
 end
 function Audit.ResetLoot(attendance)
     local changes={}
@@ -457,7 +526,7 @@ function Audit.ResetLoot(attendance)
     AppendEntitlements(changes,attendance,true)
     return Audit.Commit(attendance,"loot.reset",changes,{subject=attendance.snapshotId or ""})
 end
-function Audit.Trade(attendance,sender,remainder,recipient,loot)
+function Audit.Trade(attendance,sender,remainder,recipient,loot,consumed)
     if IsTest() then return true end
     local changes={}
     if remainder then
@@ -466,7 +535,9 @@ function Audit.Trade(attendance,sender,remainder,recipient,loot)
     end
     if not loot.syncRecordId then loot.syncRecordId=Raider.Services.RaidJournal.NewRecordId(Store()) end
     table.insert(changes,{key="loot:"..loot.syncRecordId,value=Audit.LootValue(recipient,loot)})
-    table.insert(changes,{key="entitlement:"..string.lower(recipient.name),value=Audit.EntitlementValue(recipient)})
+    if consumed then
+        table.insert(changes,{key="entitlement:"..string.lower(recipient.name),value=Audit.EntitlementValue(recipient)})
+    end
     return Audit.Commit(attendance,"loot.correct",changes,{subject=recipient.name,item=loot.name or loot.itemId})
 end
 local function ReplaceSavedContent(attendance,changes)
@@ -484,14 +555,16 @@ local function ReplaceSavedContent(attendance,changes)
     end
 end
 function Audit.Save(attendance,entry,snapshot,endSession,copySource)
+    local db=Store()
     local changes=Audit.MemberChanges(attendance.members,attendance,attendance.departedMembers)
     if attendance.softReserveImport then table.insert(changes,{key="import:sr",value=Audit.ImportValue(attendance.softReserveImport)}) end
     local prepared,reason=PrepareLiveLoot(attendance,changes)
     if not prepared then return false,reason end
-    AppendEntitlements(changes,attendance)
+    local source=copySource or attendance
+    local rights,failure=AppendEntitlements(changes,attendance,false,source,db)
+    if not rights then return false,failure,source.syncRaidId end
     table.insert(changes,{key="raid:metadata",value=Audit.Metadata(attendance)})
     table.insert(changes,Recorder(endSession and "ended" or "active"))
-    local db=Store()
     local raid=attendance.syncRaidId and db.raidJournal.raids[attendance.syncRaidId]
     if copySource or not raid then
         table.insert(changes,{key="raid:loot-rules",value=Copy(attendance.lootRules or {})})
@@ -543,8 +616,18 @@ function Audit.Save(attendance,entry,snapshot,endSession,copySource)
     if ok then
         PublishLootIds(prepared,entry,snapshot)
         attendance.syncLocalAuditFailure=nil
-        for _,group in ipairs({attendance.members or {},attendance.departedMembers or {}}) do
-            for _,member in ipairs(group) do member.entitlementAuditFailure=nil end
+        for _,group in ipairs({attendance.members or {},attendance.departedMembers or {},
+                snapshot and snapshot.members or {},snapshot and snapshot.departedMembers or {}}) do
+            for _,member in ipairs(group) do
+                local value=rights[string.lower(member.name)]
+                if value then
+                    member.srConsumedAt=next(value.srConsumedAt) and Copy(value.srConsumedAt) or nil
+                    member.reyCoinUsedAt=value.reyCoinUsedAt
+                    member.reyCoinItemLink=value.reyCoinItemLink
+                    member.entitlementAuditFailure=nil
+                    member.pendingConsumption=nil
+                end
+            end
         end
     end
     return ok,operation

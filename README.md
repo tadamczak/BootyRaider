@@ -2,7 +2,7 @@
 
 Raid and loot management for **WoW 1.12**, standalone or in **BootySuite**.
 
-- Record raid sessions, attendance, loot and Soft Reserves.
+- Record raid sessions, attendance, loot and Soft Reserves. Loot tracking counts confirmed receipts and ignores roll messages.
 - Use **Fix SR** to approve individual Soft Reserves that require loot-rights exceptions.
 - Use **New Raid** to start a separate session, up to 10 active sessions. Join from **Active Raids** or **Session → Switch Session**. Downloaded sessions can be reopened while updates are pending. Returning to a session restores its local LM Config and contested items.
 - Run loot rolls and Master Loot with raid-specific rules and presets. SR winners must be online when the roll ends.

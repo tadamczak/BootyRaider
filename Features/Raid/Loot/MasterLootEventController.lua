@@ -104,10 +104,7 @@ function MasterLootEvents.Create(raid, announce)
 
     lootEvents:SetScript("OnEvent", function()
         if event == "CHAT_MSG_LOOT" then
-            local message = tostring(arg1 or "")
-            if string.find(message, "^You receive loot:") then
-                raid.ConfirmReyCoinReceipt(UnitName("player"), message)
-            else raid.ConfirmReyCoinLoot(message) end
+            raid.ConfirmReyCoinLoot(arg1)
         elseif event == "TRADE_SHOW" then
             pendingLocalTrade = nil
         elseif event == "TRADE_ACCEPT_UPDATE" and tonumber(arg1) == 1 and tonumber(arg2) == 1 then

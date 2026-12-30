@@ -1670,8 +1670,8 @@ function Replica.Create(options)
                     if PreserveRosterGuildRank then PreserveRosterGuildRank(previous,member) end
                 end
                 if previous and previous.entitlementAuditFailure then
-                    CopyLater(job,previous.srConsumedAt,member,"srConsumedAt")
-                    member.reyCoinUsedAt=previous.reyCoinUsedAt;member.reyCoinItemLink=previous.reyCoinItemLink
+                    Raider.Services.RaidAudit.MergePendingEntitlements(member,previous)
+                    if previous.pendingConsumption then CopyLater(job,previous.pendingConsumption,member,"pendingConsumption") end
                     member.entitlementAuditFailure=previous.entitlementAuditFailure;a.syncLocalAuditFailure=previous.entitlementAuditFailure
                 end
             end
