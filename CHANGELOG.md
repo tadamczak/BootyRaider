@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1-dev.3 — 2026-12-31
+
+- Keep saved rosters with Raid Stats off. Include pending and late loot corrections in completed raids.
+
 ## 2.3.1-dev.2 — 2026-12-31
 
 - Match shared loot receipts and Master Loot awards, keep repeated drops, and ignore small differences in recorded join and leave times.

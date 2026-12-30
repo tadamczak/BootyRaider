@@ -433,7 +433,10 @@ function Replica.Create(options)
         for key,record in pairs(AllRecords(id)) do values.heads[key]=record.heads or {record.revision} end
         return values
     end
-    local function Queue(id,names,lootKeys)
+    -- Only incoming work can leave an officer looking at an older version of
+    -- an already committed change. Local actions normally update both at once.
+    state.pendingInput={}
+    local function Queue(id,names,lootKeys,incoming)
         id=Canonical(id)
         if Raider.Services.CSR and id==Raider.Services.CSR.RULES_RAID_ID then
             state.revision=state.revision+1
@@ -441,6 +444,7 @@ function Replica.Create(options)
             elseif options.onChanged then options.onChanged(id,nil,"csr") end
             return
         end
+        if incoming then state.pendingInput[id]=true end
         state.projectionEpoch=state.projectionEpoch or {};state.projectionEpoch[id]=(state.projectionEpoch[id] or 0)+1
         if lootKeys and lootCaches[id] then
             lootChanges[id]=lootChanges[id] or {}
@@ -510,7 +514,7 @@ function Replica.Create(options)
             state.receivedCounts[id],state.receivedSources[id],state.receivedLast[id]=nil,nil,nil
         end
         state.receivedSinceLoad=true;state.receivedRaids=state.receivedRaids or {};state.receivedRaids[id]=true
-        state.deferred[id]=nil;state.raidInfo[id]=nil;state.aliasInputs[id]=nil;Queue(id)
+        state.deferred[id]=nil;state.raidInfo[id]=nil;state.aliasInputs[id]=nil;Queue(id,nil,nil,true)
         if options.wake then options.wake() end
         return true
     end
@@ -613,7 +617,7 @@ function Replica.Create(options)
             end
             if lootKeys then cache.count=table.getn(raid.operationIds) end
         end
-        Queue(operation.raidId,not all and names or nil,lootKeys)
+        Queue(operation.raidId,not all and names or nil,lootKeys,not localChange)
         if localChange and state.transport and state.transport.NotifyChanged then
             state.transport:NotifyChanged(operation.raidId,operation.kind=="raid.leave")
         end
@@ -894,6 +898,10 @@ function Replica.Create(options)
         if lifecycle=="active" or lifecycle=="saved" or not lifecycle and Record(canonical,"saved:snapshot")==true then
             return canonical
         end
+    end
+    local function HasFinalLoot(lifecycle,record)
+        local ending=lifecycle=="ended" and record.revision and Operation(record.revision)
+        return ending and ending.kind=="raid.save" and type(ending.detail)=="table" and ending.detail.finalLoot==true
     end
     local function WasEndedBeforeReopen(lifecycle,record)
         if lifecycle~="active" or not record or not record.revision then return false end
@@ -1533,6 +1541,10 @@ function Replica.Create(options)
         elseif phase=="init" then
             if job.deleted then NextPhase(job,"archive-init");return end
             local savedFlags=Raw(job,"saved:flags");if savedFlags and savedFlags.contentVersion==2 then job.normalizedSave=true end
+            -- End & Save closes recording, but other officers may still be
+            -- delivering the last awards. Older and interim saves stay frozen.
+            local lifecycle,record=Raw(job,"raid:lifecycle")
+            job.finalLoot=HasFinalLoot(lifecycle,record)
             local m=Raw(job,"raid:metadata")
             if not m then job.error="Raid metadata is not available yet. Wait for synchronization.";return end
             local attendance={syncRaidId=job.id,snapshotId=m.id,raidName=m.raidName,displayName=m.displayName,
@@ -1656,6 +1668,11 @@ function Replica.Create(options)
             if not member then NextPhase(job,"import");return end
             local labels={};for _,item in ipairs(member.srItemIds) do table.insert(labels,tostring(item)) end;member.sr=table.concat(labels,", ")
             table.insert(member.leftAt and job.attendance.departedMembers or job.attendance.members,member)
+            -- A transfer may name a recipient before their roster update
+            -- arrives. Never reinstate a player removed by a history edit.
+            if job.finalLoot and member.loot[1] and not job.records["saved:member:"..Lower(member.name)] then
+                table.insert(job.savedParticipants,{name=member.name})
+            end
         elseif phase=="import" then
             local imported=Raw(job,"import:sr") or {id=job.metadata.id,origin="officer-sync"}
             local target={id=imported.id,origin=imported.origin,url=imported.url or "",rollForExport=table.concat(imported.exportChunks or {}),unmatchedNames={},missingNames={}}
@@ -1689,6 +1706,13 @@ function Replica.Create(options)
                 attendance=1,joinedAt=member.joinedAt,leftAt=member.leftAt,srItems={},lootItems={},srCount=table.getn(member.srItemIds),lootCount=0}
             if saved then target.class=saved.class or target.class;target.guildRank=saved.guildRank or target.guildRank;target.lootRank=saved.lootRank or target.guildRank;target.attendance=saved.attendance or 0
                 if job.normalizedSave then target.joinedAt=saved.joinedAt;target.leftAt=saved.leftAt;target.classFile=saved.classFile end
+            elseif job.finalLoot and job.normalizedSave then
+                target.classFile=member.classFile
+                if not Raw(job,"member:"..Lower(member.name)) then target.attendance=0 end
+                job.frozenSaved=job.frozenSaved or {}
+                job.frozenSaved[Lower(member.name)]={lootRank=target.lootRank,srItems=target.srItems,
+                    srException=member.srException,srOptOut=member.srOptOut,srSourceName=member.srSourceName,
+                    lootItems={},srConsumedAt=member.srConsumedAt,reyCoinUsedAt=member.reyCoinUsedAt,reyCoinItemLink=member.reyCoinItemLink}
             end
             job.statMember=target;job.sourceMember=member;job.itemIndex=1;job.saved=saved;job.savedRecord=savedRecord
             if saved and job.normalizedSave and Raider.Services.RaidAudit and Raider.Services.RaidAudit.BeginResolveSavedMember then
@@ -1699,6 +1723,13 @@ function Replica.Create(options)
             local done,value,reason=job.savedJob:Step(1)
             if done then
                 if not value then job.error=reason;return end
+                if job.finalLoot then
+                    local member=job.sourceMember
+                    value.lootItems={}
+                    value.srConsumedAt=member.srConsumedAt
+                    value.reyCoinUsedAt=member.reyCoinUsedAt
+                    value.reyCoinItemLink=member.reyCoinItemLink
+                end
                 job.frozenSaved=job.frozenSaved or {};job.frozenSaved[Lower(job.sourceMember.name)]=value
                 job.resolvedSaved=value;job.savedJob=nil;job.statMember.srCount=table.getn(value.srItems or {});job.phase="stat-sr"
             end
@@ -1710,9 +1741,14 @@ function Replica.Create(options)
                 else table.insert(job.statMember.srItems,{itemId=type(item)=="number" and item or nil,name=type(item)=="string" and item or nil,count=1}) end
             else job.itemIndex=1;job.phase="stat-loot" end
         elseif phase=="stat-loot" then
-            local items=job.resolvedSaved and job.resolvedSaved.lootItems or job.sourceMember.loot
+            local items=not job.finalLoot and job.resolvedSaved and job.resolvedSaved.lootItems or job.sourceMember.loot
             local loot=items[job.itemIndex];job.itemIndex=job.itemIndex+1
             if loot then
+                if job.finalLoot and job.normalizedSave then
+                    local key="loot:"..loot.syncRecordId
+                    loot=Raider.Services.RaidAudit.SavedLootValue(Raw(job,key),key)
+                    table.insert(job.frozenSaved[Lower(job.sourceMember.name)].lootItems,loot)
+                end
                 table.insert(job.statMember.lootItems,{itemId=loot.itemId,name=loot.name,count=loot.count,timestamp=loot.timestamp,syncRecordId=loot.syncRecordId})
                 job.statMember.lootCount=job.statMember.lootCount+(loot.count or 1)
             else
@@ -2016,6 +2052,7 @@ function Replica.Create(options)
             for field,value in pairs(job.histories or {}) do db[field]=value end
             state.conflictCache=state.conflictCache or {};state.conflictCache[job.id]=job.conflicts;publishedConflicts[job.id]=job.conflicts
             lootCaches[job.id]=job.cache;lootChanges[job.id]=nil;state.projected[job.id]=true;state.waiting[job.id]=nil;state.revision=state.revision+1
+            state.pendingInput[job.id]=nil
             if job.deleted then
                 prepared[job.id]=nil
                 if db.raidLocalSettings then db.raidLocalSettings[job.id]=nil end
@@ -2093,8 +2130,27 @@ function Replica.Create(options)
         if recovery and recovery.callback then recovery.callback(false,reason,id) end
         if request then request.callback(nil,reason,id) end
     end
+    function api.SaveBlocker(id)
+        if not id then return end
+        id=Canonical(id)
+        -- An advertised gap alone can outlive its sender. Only a partially
+        -- applied batch makes the published roster unsafe to write back.
+        if db.raidSyncProjectionPending and db.raidSyncProjectionPending[id] then return synchronizationPending end
+        if state.pendingInput[id] then
+            if CatchingUp(id) then return synchronizationPending end
+            if state.deferred[id] and not state.dirty[id] then
+                -- A stopped transfer may release the hold without a completion
+                -- callback. Requeue the local read instead of waiting forever.
+                state.deferred[id]=nil
+                Queue(id)
+            end
+            if not state.dirty[id] then return state.waiting[id] or synchronizationPending end
+            return "reconciliation-pending"
+        end
+        if J.IsReconciling(db,id) then return "reconciliation-pending" end
+    end
     function api.AfterReconciliation(id,onComplete)
-        if reconciliationWaiter or not J.HasReconcileWork(db,id) then return nil end
+        if reconciliationWaiter or not (J.HasReconcileWork(db,id) or state.pendingInput[Canonical(id)] and state.dirty[Canonical(id)]) then return nil end
         local request={id=id,callback=onComplete}
         reconciliationWaiter=request
         if options.wake then options.wake() end
@@ -2145,6 +2201,7 @@ function Replica.Create(options)
                     end
                     if incremental then
                         units=units+(cost or 0)
+                        state.pendingInput[id]=nil
                         state.pendingList=nil;state.dirty[id]=nil;state.dirtyNames[id]=nil
                         if options.onChanged then options.onChanged(id,names,kind) end
                     else
@@ -2196,7 +2253,7 @@ function Replica.Create(options)
             api.LogSync("Received "..api.DescribeSyncTransfer(id,"snapshot").." from "..(SyncLabel(source) or "another officer")..".")
         end
         state.deletedSessions[id]=nil;state.raidInfo[id]=nil;prepared[id]=nil;jobs[id]=nil;state.aliasInputs[id]=nil
-        ReindexAndQueue();Queue(id);if options.wake then options.wake() end
+        ReindexAndQueue();Queue(id,nil,nil,true);if options.wake then options.wake() end
     end
     -- Physical receipts cannot be replayed. Keep their local fallback until
     -- Save has successfully included them in the journal projection.
@@ -2307,11 +2364,20 @@ function Replica.Create(options)
     end
     function api.Reopen(id,expected)
         if api.IsSessionDeleted(id) then return false,"A deleted session cannot be reopened. Load its saved snapshot to start a new session." end
-        local current=Record(Canonical(id),"raid:lifecycle")
+        id=Canonical(id)
+        local current,record=Record(id,"raid:lifecycle")
         if current~="ended" then return false,"This session is no longer ended. Refresh and try again." end
-        local _,record=Record(Canonical(id),"raid:lifecycle")
         if expected and record.revision~=expected then return false,"Session status changed. Review it again." end
-        local ok,reason=Commit(Canonical(id),"raid.reopen",{{key="raid:lifecycle",value="active"}},{subject="Reopened raid session"})
+        local changes={{key="raid:lifecycle",value="active"}}
+        if HasFinalLoot(current,record) then
+            if CatchingUp(id) then return false,synchronizationPending end
+            local attendance,statistic=api.GetPreparedProjection(id)
+            if not attendance then attendance,statistic=api.GetProjection(id) end
+            if not attendance then return false,statistic end
+            local ok,reason=Raider.Services.RaidAudit.PinFinalLoot(db,id,statistic,changes)
+            if not ok then return false,reason end
+        end
+        local ok,reason=Commit(id,"raid.reopen",changes,{subject="Reopened raid session"})
         if ok then api.LogSync("Reopened the raid session for all officers.") end
         return ok,reason
     end
@@ -2817,6 +2883,8 @@ function Replica.Create(options)
     api._token=RevisionToken;api._commit=Commit;api._conflicts=Conflicts;api._copy=Copy;api._page=Page;api._reindex=ReindexAliases
     ReindexAliases()
     RaidList()
-    for id in pairs(J.Ensure(db).raids) do if Canonical(id)==id then Queue(id) end end
+    for id in pairs(J.Ensure(db).raids) do
+        if Canonical(id)==id then Queue(id,nil,nil,db.raidAttendance and db.raidAttendance.syncRaidId==id) end
+    end
     return api
 end

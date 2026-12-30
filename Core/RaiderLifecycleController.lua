@@ -580,6 +580,7 @@ function Runtime.Initialize(host)
         cancelRecovery=function(id) return Runtime.replica.CancelRecovery(id) end,
         beginRecover=function(id,viewEnded,complete) return Runtime.replica.BeginRecover(id,viewEnded,complete) end,
         beginSavedSnapshot=function(id,complete) return Runtime.replica.BeginSavedSnapshot(id,complete) end,
+        saveBlocker=function(id) return Runtime.replica.SaveBlocker(id) end,
         reopenRaid=function(id) return Runtime.replica.Reopen(id) end,
         getProjection=function(id) return Runtime.replica.GetProjection(id) end,
         isSessionDeleted=function(id) return Runtime.replica.IsSessionDeleted(id) end,

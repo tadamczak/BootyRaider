@@ -487,6 +487,9 @@ local function PrepareLiveLoot(attendance,changes)
                     used[id]=true;unavailable[id]=true;ids[name][index]=id
                     local value=Audit.LootValue(member,loot)
                     local original=canonical["loot:"..id]
+                    -- Older awards may omit false. Don't supersede an officer's
+                    -- allocation just to serialize the default during a save.
+                    if original and original.ordinary==nil and not value.ordinary then value.ordinary=nil end
                     if original and original.pickup and original.item==value.item and original.count==value.count and original.link==value.link then
                         value.pickup=original.pickup
                     end
@@ -626,7 +629,8 @@ function Audit.Save(attendance,entry,snapshot,endSession,copySource)
     local disabledCopy=copySource and not attendance.syncRaidId and db.raidSyncDisabled and db.raidSyncDisabled[copySource.syncRaidId]
     if disabledCopy then db.raidSyncDisabled[Audit.EnsureIdentity(attendance)]=true end
     local ok,operation=Audit.Commit(attendance,"raid.save",changes,{subject=attendance.snapshotId or "",
-        endSession=endSession and true or nil,saveAs=copySource and true or nil,csrEnabled=entry and entry.csrEnabled or nil,
+        endSession=endSession and true or nil,finalLoot=endSession and not copySource and entry and true or nil,
+        saveAs=copySource and true or nil,csrEnabled=entry and entry.csrEnabled or nil,
         csrSavedAndEnded=entry and attendance.syncEnded and true or nil})
     if disabledCopy then
         if ok then db.raidSyncPolicyRevision=(db.raidSyncPolicyRevision or 0)+1
@@ -831,7 +835,7 @@ local function Metadata(value)
     for _,field in ipairs(savedMetadata) do result[field]=value[field] end
     return result
 end
-local function ArchivedLoot(value,key)
+function Audit.SavedLootValue(value,key)
     return {itemId=tonumber(value.item),name=value.name or (type(value.item)=="string" and value.item or nil),
         count=value.count or 1,timestamp=value.timestamp,link=value.link,ordinaryReceipt=value.ordinary or nil,awardHistoryKey=value.historyKey,
         splitReceipt=value.pickup and value.ordinary or nil,syncRecordId=string.sub(string.gsub(key,"^archive:",""),6)}
@@ -1000,7 +1004,7 @@ function Audit.BeginResolveSavedMember(db,raidId,value,ownerId)
                     if reason and reason~="pending" then self.failure=reason;self.done=true
                     elseif not reason then
                         if type(source)~="table" or string.lower(source.recipient or "")~=string.lower(value.name) then self.failure="invalid-saved-reference";self.done=true
-                        else local key=ExpandReference(ref,owner);table.insert(result.lootItems,ArchivedLoot(source,key));self.index=self.index+1 end
+                        else local key=ExpandReference(ref,owner);table.insert(result.lootItems,Audit.SavedLootValue(source,key));self.index=self.index+1 end
                     end
                 end
             end
@@ -1146,6 +1150,50 @@ function Audit.PinSavedMember(db,value,ownerId,targetRaidId,changes)
     CompactReference(state,result.srRef);CompactReference(state,result.lootRef);CompactReference(state,result.entitlementRef)
     for _,ref in ipairs(result.lootRefs or {}) do CompactReference(state,ref) end
     return result
+end
+-- Reopening freezes the completed result before the next live edit. Only
+-- participants whose visible allocation or entitlement revisions changed
+-- need a new checkpoint. Keep the original attendance, rank and SR revision.
+function Audit.PinFinalLoot(db,id,statistic,changes)
+    local state=db.raidJournal
+    local records=state.raids[id].records
+    local function Current(key)
+        local record=records[key]
+        if not record or record.deleted then return nil end
+        if not record.revision or record.conflicted then return nil,"conflict-requires-resolution" end
+        local ref={key=key,revision=record.revision}
+        CompactReference(state,ref)
+        return ref
+    end
+    for _,member in ipairs(statistic.members) do
+        local name=string.lower(member.name)
+        local key="saved:member:"..name
+        local saved=records[key]
+        if not saved or not saved.deleted and saved.value.contentVersion==2 then
+            local value,reason
+            if saved then value,reason=Audit.PinSavedMember(db,saved.value,saved.revision)
+            else
+                value=Metadata(member);value.contentVersion=2
+                value.srRef,reason=Current("sr:"..name)
+            end
+            if reason then return false,reason end
+            local rights,failure=Current("entitlement:"..name)
+            if failure then return false,failure end
+            local refs={}
+            for index,loot in ipairs(member.lootItems) do
+                local ref,err=Current("loot:"..loot.syncRecordId)
+                if not ref then return false,err or "missing-saved-reference" end
+                refs[index]=ref
+            end
+            local equal=Raider.Services.RaidJournal.Equal
+            if value.lootRef or not equal(value.lootRefs or {},refs) or not equal(value.entitlementRef,rights) then
+                value.lootRef=nil;value.lootRefs=refs;value.entitlementRef=rights
+                if not Audit.ValidateSavedMember(value) then return false,"invalid-saved-member" end
+                table.insert(changes,{key=key,value=value})
+            end
+        end
+    end
+    return true
 end
 local function SameSavedItems(left,right,loot)
     if table.getn(left or {})~=table.getn(right or {}) then return false end

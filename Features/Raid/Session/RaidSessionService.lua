@@ -239,6 +239,16 @@ function Session:Complete(saveOptions)
             end
         end
         if canonical and (not confirmation or overwrite ~= true) then return false, "Confirm replacement of the saved raid first." end
+        local targetSyncId = snapshot and snapshot.syncRaidId or statistic and statistic.syncRaidId
+        if dependencies.saveBlocker then
+            local source = attendance.syncRaidId
+            local reason = dependencies.saveBlocker(source)
+            if reason then return false, reason, source end
+            if targetSyncId and targetSyncId ~= source then
+                reason = dependencies.saveBlocker(targetSyncId)
+                if reason then return false, reason, targetSyncId end
+            end
+        end
         -- Build from a staged owner so failed preparation and cancelled/stale
         -- confirmation never alter the active session or its historical source.
         local staged, key, value = {}, nil, nil
@@ -250,7 +260,6 @@ function Session:Complete(saveOptions)
         -- Reusing a removed session's visible name does not make its old saved
         -- statistics the source of this new recording's first save.
         if sourceSyncId and attendance.syncRaidId and sourceSyncId ~= attendance.syncRaidId then sourceId = nil end
-        local targetSyncId = snapshot and snapshot.syncRaidId or statistic and statistic.syncRaidId
         local copySource
         if sourceId and string.lower(sourceId) ~= string.lower(request.raidId)
             or targetSyncId and targetSyncId ~= attendance.syncRaidId then
@@ -273,8 +282,11 @@ function Session:Complete(saveOptions)
         staged.endedAt = endedAt
         staged.duration = endedAt and endedAt - startedAt or nil
         staged.saveOptions = {saveRaidStatistics = request.saveRaidStatistics, saveAttendance = request.saveAttendance, saveCSR = request.saveCSR}
+        -- The journal freezes snapshot participants from this entry even when
+        -- neither Raid Stats nor CSR needs a persisted statistics record.
+        local saveStatistic = request.saveRaidStatistics or request.saveCSR
         local entry
-        if request.saveRaidStatistics or request.saveCSR then
+        if saveStatistic or Raider.Services.RaidAudit then
             entry = dependencies.raidStatistics.BuildEntry(staged, request)
             if not entry then return false, "Raid statistics could not be prepared." end
         end
@@ -288,12 +300,12 @@ function Session:Complete(saveOptions)
             if not preparedSnapshot then return false,"The raid snapshot could not be prepared." end
             local ok,reason,pendingId=Raider.Services.RaidAudit.Save(staged,entry,preparedSnapshot,request.endSession,copySource)
             if not ok then return false,reason,reason=="reconciliation-pending" and (pendingId or staged.syncRaidId) or nil end
-            if entry then entry.syncRaidId=staged.syncRaidId end
+            entry.syncRaidId=staged.syncRaidId
             preparedSnapshot.syncRaidId=staged.syncRaidId
         end
         if preparedSnapshot then dependencies.database.StoreSoftReserveSnapshot(preparedSnapshot)
         elseif not dependencies.raidRes.SyncHistory(staged) then return false, "The raid snapshot could not be saved." end
-        if entry then dependencies.database.StoreRaidStatistic(entry)
+        if saveStatistic then dependencies.database.StoreRaidStatistic(entry)
         elseif statistic then
             local removed, reason = dependencies.database.RemoveRaidStatisticForSave(request.raidId, attendance)
             if not removed then return false, reason or "The previous raid statistics could not be removed." end
