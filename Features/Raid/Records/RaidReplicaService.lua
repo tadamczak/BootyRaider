@@ -1995,8 +1995,12 @@ function Replica.Create(options)
             job.cache={records=job.source,count=job.count,allocations={},groups={}}
             job.targetIndex=1;job.collection=1;job.memberIndex=1;job.lootIndex=1;job.publishPhase="cache-target"
         elseif phase=="cache-target" then
+            -- Active raids with a frozen save can have later participants.
+            -- Only the live roster receives incremental loot in that case.
+            if job.targetIndex>3 or job.targetIndex>1 and job.normalizedSave then
+                job.publishPhase="cache-records";job.index=1;return
+            end
             local targets={job.activeValue,job.snapshot,job.savedStatistic};local name=job.targetIndex==1 and "active" or job.targetIndex==2 and "snapshot" or "statistic"
-            if job.targetIndex>3 then job.publishPhase="cache-records";job.index=1;return end
             local target=targets[job.targetIndex]
             if not target or job.collection>2 then job.targetIndex=job.targetIndex+1;job.collection=1;job.memberIndex=1;job.lootIndex=1;return end
             local indexed=job.cache[name]

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1-dev.5 — 2026-12-31
+
+- Avoid rebuilding the raid for each drop when a player joined after the last save.
+
 ## 2.3.1-dev.4 — 2026-12-31
 
 - Preserve conflict counts across reloads and raid changes. Show incomplete history and avoid redundant transfers when officers reconnect.
