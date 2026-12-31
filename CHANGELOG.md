@@ -1,24 +1,10 @@
 # Changelog
 
-## 2.3.1-dev.5 — 2026-12-31
+## 2.3.1 — 2026-12-31
 
-- Avoid rebuilding the raid for each drop when a player joined after the last save.
-
-## 2.3.1-dev.4 — 2026-12-31
-
-- Preserve conflict counts across reloads and raid changes. Show incomplete history and avoid redundant transfers when officers reconnect.
-
-## 2.3.1-dev.3 — 2026-12-31
-
-- Keep saved rosters with Raid Stats off. Include pending and late loot corrections in completed raids.
-
-## 2.3.1-dev.2 — 2026-12-31
-
-- Match shared loot receipts and Master Loot awards, keep repeated drops, and ignore small differences in recorded join and leave times.
-
-## 2.3.1-dev.1 — 2026-12-30
-
-- Ignore roll and crafting messages in loot tracking. Preserve synchronized SR and ReyCoin use on loot receipts, trades and saves.
+- Match loot receipts across officers and Master Loot awards. Ignore roll and crafting messages, preserve repeated drops and track SR and ReyCoin use through trades.
+- Keep saved rosters with Raid Stats off, include late loot corrections in completed raids and speed up loot updates for late arrivals.
+- Reduce false attendance conflicts, keep conflict counts across reloads and resume missing history after reconnecting.
 
 ## 2.3.0 — 2026-12-21
 

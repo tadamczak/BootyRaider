@@ -21,8 +21,8 @@ To reset the local database, close WoW and move `BootyRaider.lua` and `BootyRaid
 
 ## Recent releases
 
+- **2.3.1** · Improved loot matching, SR and ReyCoin tracking, raid saves and sync after reloads. Reduced false conflicts and sped up loot updates for late arrivals.
 - **2.3.0** · Boss only LM, per-session loot settings, Main Raid and PuG presets, session switching, and sync Connections.
 - **2.2.2** · Fixed active raid rejoining and deleted raid sync. Added sync recipients, Fix SR exceptions, and improved officer loot ranks.
-- **2.2.1** · New Raid remains available during officer sync. Incoming sessions appear in Active Raids and unrelated raid transfers wait while grouped.
 
 See the [changelog](CHANGELOG.md) for all releases.
