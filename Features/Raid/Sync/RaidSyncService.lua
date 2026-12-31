@@ -41,6 +41,47 @@ local function Fields(text)
     end
 end
 local function CountMap(values) local count=0;for _ in pairs(values) do count=count+1 end;return count end
+local function RangeKey(origin,first,last) return origin.."\031"..first..":"..last end
+-- A live inventory repeatedly advertises the same growing prefix. Preserve
+-- exact coverage, including holes where this author recorded another raid.
+local function ExtendRanges(ranges,entry,full)
+    local origin,first,last=entry.origin,entry.first,entry.last
+    local key=RangeKey(origin,first,last)
+    if ranges[key] then return 0 end
+    local added=1
+    for prior,range in pairs(ranges) do
+        if range.origin==origin and range.first<=last+1 and range.last>=first-1 then
+            if range.first<=first and range.last>=last then return 0 end
+            first=math.min(first,range.first);last=math.max(last,range.last)
+            ranges[prior]=nil;added=added-1
+        end
+    end
+    if full and added>0 then return nil end
+    ranges[RangeKey(origin,first,last)]={raidId=entry.raidId,origin=origin,first=first,last=last}
+    return added
+end
+local function RangeOrder(a,b)
+    if a.origin~=b.origin then return a.origin<b.origin end
+    return a.first<b.first
+end
+local function CompactFrontiers(ranges)
+    local entries={}
+    for _,range in pairs(ranges) do table.insert(entries,range) end
+    if not entries[2] then return 0 end
+    table.sort(entries,RangeOrder)
+    local held,removed=entries[1],0
+    for index=2,Count(entries) do
+        local entry=entries[index]
+        if entry.origin==held.origin and entry.first<=held.last+1 then
+            ranges[RangeKey(held.origin,held.first,held.last)]=nil
+            ranges[RangeKey(entry.origin,entry.first,entry.last)]=nil
+            held.last=math.max(held.last,entry.last)
+            ranges[RangeKey(held.origin,held.first,held.last)]=held
+            removed=removed+1
+        else held=entry end
+    end
+    return removed
+end
 local function Scope(value)
     return type(value)=="string" and string.len(value)>0 and string.len(value)<=100 and not string.find(value,"%c")
 end
@@ -877,11 +918,9 @@ function Sync.New(options)
             local id=entry.raidId
             if not self.catchupTargets[id] and CountMap(self.catchupTargets)>=Sync.limits.progressRaids then return false,"progress-raid-limit" end
             local targets=self.catchupTargets[id] or {};self.catchupTargets[id]=targets
-            local key=entry.origin.."\031"..entry.first..":"..entry.last
-            if not targets[key] then
-                if self.progressRanges>=Sync.limits.progressRanges then return false,"progress-range-limit" end
-                targets[key]={raidId=id,origin=entry.origin,first=entry.first,last=entry.last};self.progressRanges=self.progressRanges+1
-            end
+            local added=ExtendRanges(targets,entry,self.progressRanges>=Sync.limits.progressRanges)
+            if not added then return false,"progress-range-limit" end
+            self.progressRanges=self.progressRanges+added
             if not inventory.raids[id] and CountMap(inventory.raids)>=Sync.limits.progressRaids then return false,"progress-raid-limit" end
             if not delta and inventory.openRaid and inventory.openRaid~=id then
                 inventory.raids[inventory.openRaid].closed=true;self.catchupCandidates[inventory.openRaid]=true
@@ -895,14 +934,19 @@ function Sync.New(options)
             end
             local missing=self.journal.GetMissingRanges(self.db,{schema=1,entries={entry}},1)
             if missing and missing[1] then
-                self.catchup[id]=true;advertised.ranges[key]=targets[key]
+                self.catchup[id]=true
+                -- A peer can only complete its own advertised coverage.
+                ExtendRanges(advertised.ranges,entry)
                 self:TrackReceivedRaid(id)
             end
             if StateEnabled() and entry.historyComplete~=false then
+                -- Audit downloads may be deferred for the entire raid. Keep
+                -- the plan's existing entry while the advertised prefix grows.
+                local key=id.."\031"..entry.origin.."\031"..entry.first
                 peer.historyRanges=peer.historyRanges or {}
-                if not peer.historyRanges[key] then
-                    peer.historyRanges[key]={raidId=id,origin=entry.origin,first=entry.first,last=entry.last}
-                end
+                local history=peer.historyRanges[key]
+                if history then history.last=math.max(history.last,entry.last)
+                else peer.historyRanges[key]={raidId=id,origin=entry.origin,first=entry.first,last=entry.last} end
                 if not peer.historyActive and not self.journal.GetStateStatus(self.db,id).historyComplete then
                     peer.historyActive=peer.historyRanges[key]
                 end
@@ -1264,6 +1308,7 @@ function Sync.New(options)
         for _,field in ipairs(streamFields) do
             local work=self[field]
             if work and work.target==name and (not request or work.responseRequest==request) and (not raidId or WorkRaid(work)==raidId) then
+                if work.id then self.sentOperations[work.id]=nil end
                 CancelWire(name,work.responseRequest,work.id);self[field]=nil
             end
         end
@@ -2264,6 +2309,9 @@ function Sync.New(options)
             end
         end
         if self.progressRanges>Sync.limits.progressRanges then Status("progress-range-limit");return false,self.reason end
+        for id,targets in pairs(self.catchupTargets) do
+            if not retired[id] then self.progressRanges=self.progressRanges-CompactFrontiers(targets) end
+        end
         local held=options.getPendingRaidIds and options.getPendingRaidIds() or {}
         for id,pending in pairs(held) do
             if pending then
@@ -2603,11 +2651,22 @@ function Sync.New(options)
         elseif fields[1]=="R" then
             local sent=self.sentOperations[fields[4]]
             if Count(fields)~=4 or fields[3]~=self.session or not sent or (sent.audience and sent.audience[sender]~=peer.session or not sent.audience and (sent.peer~=sender or sent.peerSession~=peer.session)) then return false,"stale-receipt" end
+            -- A matching applied receipt is stronger than the last chunk ACK.
+            -- Only the actual flow-control recipient can retire this stream.
+            local stream=self.outgoing
+            if not stream or stream.id~=fields[4] then stream=self.backgroundOutgoing end
+            if stream and stream.id==fields[4] then
+                if stream.everSent~=stream.total then return false,"premature-receipt" end
+                if (stream.ackPeer or stream.target)==sender then
+                    if stream.text then self:TrackPayload("payloadSent",string.len(stream.text)-(stream.measuredAck or 0)*stream.size) end
+                    if self.outgoing==stream then self.outgoing=nil else self.backgroundOutgoing=nil end
+                    self.overallCache=nil;self.statusDirty=true
+                end
+            end
             local newlyConfirmed=Confirm(sender,sent)
             if sent.audience then
                 sent.audience[sender]=nil
                 if not next(sent.audience) then self.sentOperations[fields[4]]=nil end
-                for _,field in ipairs({"outgoing","backgroundOutgoing"}) do local stream=self[field];if stream and stream.id==fields[4] and stream.audience and stream.ackPeer==sender then self[field]=nil end end
             else self.sentOperations[fields[4]]=nil end
             local progress=peer.advertised and peer.advertised[sent.raidId]
             if newlyConfirmed and progress then progress.confirmed=progress.confirmed+1;progress.lastOperationId=sent.operationId end
@@ -2617,7 +2676,7 @@ function Sync.New(options)
             local outgoing=self.outgoing
             if not outgoing or outgoing.id~=fields[4] then outgoing=self.backgroundOutgoing end
             local acknowledged=tonumber(fields[5])
-            if Count(fields)~=5 or not outgoing or (outgoing.ackPeer or outgoing.target)~=sender or fields[3]~=self.session or fields[4]~=outgoing.id
+            if Count(fields)~=5 or not outgoing or ConfirmingPeer(outgoing)~=peer or fields[3]~=self.session or fields[4]~=outgoing.id
                 or not Integer(acknowledged,outgoing.total) then return false,"stale-ack" end
             -- A retry can rewind the send cursor before a valid ACK arrives.
             if acknowledged>(outgoing.everSent or 0) then return Reject("invalid-ack",sender) end
@@ -2644,7 +2703,7 @@ function Sync.New(options)
         elseif fields[1]=="P" then
             local stream=self.outgoing
             if not stream or stream.id~=fields[4] then stream=self.backgroundOutgoing end
-            if Count(fields)~=4 or fields[3]~=self.session or not stream or (stream.ackPeer or stream.target)~=sender then return false,"stale-pressure" end
+            if Count(fields)~=4 or fields[3]~=self.session or not stream or stream.id~=fields[4] or ConfirmingPeer(stream)~=peer then return false,"stale-pressure" end
             stream.pressureUntil=Now()+Sync.limits.retry;stream.activity=Now();stream.attempts=0;stream.sent=stream.ack;stream.rttSentAt=nil
             return true
         elseif fields[1]=="D" then
@@ -3573,15 +3632,16 @@ function Sync.New(options)
         Schedule();Export();Encode()
         local outgoing=self.outgoing
         if outgoing and outgoing.audience then
-            local primary=self.peers[outgoing.ackPeer or ""]
-            if not primary or not primary.connected or primary.unavailable or primary.blocked then
+            -- A fresh login with the same name lacks the old multicast prefix.
+            local primary=self.peers[outgoing.ackPeer]
+            if not primary or outgoing.audience[outgoing.ackPeer]~=primary.session or not primary.connected or primary.unavailable or primary.blocked then
                 local replacement=Primary(outgoing.audience,outgoing.ackPeer)
-                if replacement then outgoing.ackPeer=replacement;outgoing.ack=0;outgoing.sent=0;outgoing.activity=now;outgoing.attempts=0;outgoing.rttSentAt=nil
+                if replacement then outgoing.ackPeer=replacement;outgoing.ack=0;outgoing.sent=0;outgoing.activity=now;outgoing.attempts=0;outgoing.rttSentAt=nil;outgoing.pressureUntil=nil
                 else self.outgoing=nil;outgoing=nil end
             end
         end
-        if outgoing and Runnable(outgoing.priority,self:DataRaid(outgoing)) and now-outgoing.activity>Sync.limits.retry then
-            if outgoing.sent>outgoing.ack and outgoing.attempts<3 then
+        if outgoing and outgoing.sent>outgoing.ack and Runnable(outgoing.priority,self:DataRaid(outgoing)) and now-outgoing.activity>Sync.limits.retry then
+            if outgoing.attempts<3 then
                 self:TrackRoundTripRetry(outgoing)
                 if self:TurboRateFor(outgoing) then self.turbo:NoteRetry(outgoing.ackPeer or outgoing.target) end
             end

@@ -184,7 +184,7 @@ local syncInProgress={["Checking…"]=true,Queued=true,["Sending…"]=true,["Rec
 local function StableSyncStatus(status)
     return syncInProgress[status.syncStatus] and "Synchronizing" or status.syncStatus
 end
-local overallLabels={checking="Checking for changes",syncing="Synchronizing raids",paused="Synchronization paused",
+local overallLabels={checking="Checking for changes",syncing="Synchronizing raids",paused="Synchronization paused",["history-incomplete"]="History incomplete",
     waiting="Waiting for officers",interrupted="Sync interrupted",["up-to-date"]="Up to date",
     disabled="Synchronization off",error="Sync error"}
 local transferLabels={preparing="Preparing data",sending="Sending",receiving="Receiving",applying="Applying updates"}
@@ -436,7 +436,8 @@ local function StatusChanged(self,status)
         local entry=row.entry
         if entry and not entry.log and not entry.conflict then
             local value=statuses[entry.id] or self.api.GetStatus(entry.id);statuses[entry.id]=value
-            if StableSyncStatus(value)~=row.syncState:GetText() then return true,statuses end
+            if StableSyncStatus(value)~=row.syncState:GetText() or value.conflictsPending~=row.conflictsPending
+                or value.historyIncomplete~=row.historyIncomplete then return true,statuses end
         end
     end
     return false,statuses,progressChanged,officersChanged,TurboChanged(status,previous)
@@ -447,6 +448,8 @@ local function RefreshProgress(self,status)
     local scope=kind=="snapshot" and "Raid snapshot" or kind=="history" and "Raid history"
         or kind=="updates" and "Raid updates" or overallKinds[progress.kind]
     local lines={}
+    if status.catchingUp then table.insert(lines,"Raid data is incomplete. Conflict counts marked * are provisional.")
+    elseif status.historyIncomplete then table.insert(lines,"Current raid data is available. The raid log is still incomplete.") end
     if scope and not IsGroupSyncLimited(progress) then table.insert(lines,scope) end
     if name then table.insert(lines,name) end
     if progress.sendRecipient then table.insert(lines,"Sending to "..(progress.sendRecipients or progress.sendRecipient)) end
@@ -912,6 +915,8 @@ function Sync.Create(parent,api)
     end
 
     function controller:ShowNextConflict()
+        local status=self.api.GetStatus(self.raidId)
+        if status.catchingUp then Message(self,"Raid data is incomplete. Review conflicts after synchronization.");return end
         local entries,total=self.api.ListConflicts(self.raidId,0,1)
         if not self.conflictTotal then self.conflictTotal=total;self.conflictPosition=1 end
         local entry=entries and entries[1]
@@ -1319,7 +1324,7 @@ function Sync.Create(parent,api)
         for index=table.getn(self.rows)+1,table.getn(all) do CreateRow(index) end
         for index,row in ipairs(self.rows) do
             local entry=all[index];row.entry=entry
-            row.fullText=entry and (entry.name..(not entry.log and not entry.conflict and ("  |  "..tostring(entry.raidType).."  |  "..(entry.state=="ended" and "Ended" or "Active").."  |  "..tostring(entry.conflicts or 0).." conflicts") or "")) or ""
+            row.fullText=entry and entry.name or ""
             row.label:SetText(entry and entry.name or "")
             row.typeLabel:SetText(entry and not entry.log and not entry.conflict and Raider.Services.RaidRes.ShortRaidName(entry.raidType) or "")
             row.number:SetText(entry and tostring(self.offset+index) or "")
@@ -1327,12 +1332,21 @@ function Sync.Create(parent,api)
             local entryStatus
             if entry and not entry.log and not entry.conflict then entryStatus=statuses[entry.id] or self.api.GetStatus(entry.id);statuses[entry.id]=entryStatus end
             row.syncState:SetText(entryStatus and StableSyncStatus(entryStatus) or "")
-            row.stateLabel:SetText(entry and not entry.log and not entry.conflict and ((entry.conflicts or 0)>0 and tostring(entry.conflicts) or "None") or "")
+            row.conflictsPending=entryStatus and entryStatus.conflictsPending
+            row.historyIncomplete=entryStatus and entryStatus.historyIncomplete
+            local count=entryStatus and (entryStatus.conflicts or entry.conflicts) or 0
+            local label=count>0 and tostring(count)..(row.conflictsPending and "*" or "") or row.conflictsPending and "Pending" or "None"
+            row.stateLabel:SetText(entryStatus and label or "")
+            if entryStatus then
+                row.fullText=entry.name.."  |  "..tostring(entry.raidType).."  |  "..(entry.state=="ended" and "Ended" or "Active").."  |  Conflicts: "..label
+                if row.conflictsPending then row.fullText=row.fullText.."\nRaid data is incomplete. Conflict counts marked * are provisional."
+                elseif row.historyIncomplete then row.fullText=row.fullText.."\nCurrent raid data is available. The raid log is still incomplete." end
+            end
             for kind,button in pairs(row.actions) do
                 local show
                 if entry and not entry.log then
                     if entry.conflict then show=kind=="resolve"
-                    elseif kind=="conflicts" then show=(entry.conflicts or 0)>0
+                    elseif kind=="conflicts" then show=count>0 and not row.conflictsPending
                     elseif not entry.sessionRemoved and self.raidId then
                         show=kind=="compare" and self.raidId~=entry.id or kind=="stop" and self.raidId==entry.id
                             and (not self.api.IsRaidSyncEnabled or self.api.IsRaidSyncEnabled(entry.id))

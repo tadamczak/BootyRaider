@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1-dev.4 — 2026-12-31
+
+- Preserve conflict counts across reloads and raid changes. Show incomplete history and avoid redundant transfers when officers reconnect.
+
 ## 2.3.1-dev.3 — 2026-12-31
 
 - Keep saved rosters with Raid Stats off. Include pending and late loot corrections in completed raids.

@@ -360,6 +360,7 @@ function SyncRuntime.Initialize(owner)
                 end
                 return false
             end,
+            onStatusChanged=function() statusChanged=true;SyncRuntime.Wake() end,
             restore=Restore,onChanged=function(id,names,kind)
                 if kind=="loot" then SyncRuntime.QueueLootRefresh(id,names) elseif kind~="recorder" then changed=true end
                 QueueMaintenance(id)
@@ -472,9 +473,13 @@ function SyncRuntime.RefreshAuthority()
             onRaidTransfer=LogTransfer,
             onRaidDelivered=function(name,id,count,lastOperationId)
                 ArmMaintenance()
-                local sentSnapshot=transferStarts[TransferKey(name,id,"send","snapshot")]
+                local requestedSnapshot=transferStarts[TransferKey(name,id,"send","snapshot")]
                 ForgetTransfers(name,id,"send",true)
-                if sentSnapshot then runtime.replica.LogSync(name.." confirmed "..runtime.replica.DescribeSyncTransfer(id,"snapshot")..".") end
+                -- A different officer may have completed the same request.
+                if requestedSnapshot then
+                    local subject=runtime.replica.DescribeSyncTransfer(id,"snapshot")
+                    runtime.replica.LogSync(name.." confirmed current data for "..string.gsub(subject," %(snapshot%)$","")..".")
+                end
                 local operation=count==1 and lastOperationId and Raider.Services.RaidJournal.GetOperation(BootyRaiderDB,lastOperationId)
                 if count>0 and (not operation or operation.kind~="raid.observe" and operation.kind~="raid.seed") then
                     runtime.replica.LogSyncRaidUpdates(id,name,"send",count,operation and not operation.compacted and operation or nil)

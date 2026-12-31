@@ -128,6 +128,7 @@ function Replica.Create(options)
     local CompleteRecovery, reconciliationWaiter
     local CatalogEntry
     local publishedConflicts={}
+    local partialCounts,historyGaps={},{}
     local function Operation(id) return J.GetReferenceOperation and J.GetReferenceOperation(db,id) or J.GetOperation(db,id) end
     -- Transient indexes belong to materialized live sessions, never SavedVariables.
     -- A structural change/checkpoint invalidates them and uses the full projection.
@@ -315,6 +316,18 @@ function Replica.Create(options)
             or state.transport and state.transport.IsRaidCatchingUp and state.transport:IsRaidCatchingUp(id)) and true or false
     end
     local synchronizationPending="This raid is waiting for synchronization. Try again after its updates have finished."
+    local function ConflictTotal(id)
+        local known=publishedConflicts[id] or state.conflictCache and state.conflictCache[id]
+        if known then return table.getn(known) end
+        if partialCounts[id] then return partialCounts[id] end
+        local active=db.raidAttendance
+        if active and active.syncRaidId==id then return active.syncConflictCount end
+    end
+    local function CheckHistory(id)
+        local raid=Raid(id)
+        historyGaps[id]=raid and raid.stateBootstrap and not J.GetStateStatus(db,id).historyComplete or nil
+        return historyGaps[id]
+    end
     function api.GetPendingRaidIds() return db.raidSyncProjectionPending or {} end
     state.deletedSessions={}
     local function DeletionKey(id)
@@ -445,6 +458,10 @@ function Replica.Create(options)
             return
         end
         if incoming then state.pendingInput[id]=true end
+        if jobs[id] and jobs[id].countOnly then
+            jobs[id]=nil;state.pendingList=nil;state.dirty[id]=nil
+        end
+        if partialCounts[id]==false then partialCounts[id]=nil end
         state.projectionEpoch=state.projectionEpoch or {};state.projectionEpoch[id]=(state.projectionEpoch[id] or 0)+1
         if lootKeys and lootCaches[id] then
             lootChanges[id]=lootChanges[id] or {}
@@ -545,7 +562,7 @@ function Replica.Create(options)
     end
     function api.OnOperation(operation,status,localChange,source)
         if not operation or status=="duplicate" then return end
-        if status=="history-hydrated" then state.revision=state.revision+1;return end
+        if status=="history-hydrated" then CheckHistory(operation.raidId);state.revision=state.revision+1;return end
         -- No projection or action log until the seed's final metadata arrives.
         if operation.kind=="raid.seed" then return end
         local catchingUp=CatchingUp(operation.raidId)
@@ -1293,6 +1310,7 @@ function Replica.Create(options)
         lootChanges[id]=nil
         if not playerChanges and not lootChanged and prepared[id] then prepared[id].count=table.getn(raid.operationIds or {});prepared[id].stateRevision=raid.stateRevision end
         state.conflictCache=state.conflictCache or {};state.conflictCache[id]={}
+        publishedConflicts[id]=state.conflictCache[id]
         return true,playerChanges and "players" or lootChanged and "loot" or "recorder",work*8+4
     end
     -- Structural work is staged off the published database. A work unit visits
@@ -1646,6 +1664,7 @@ function Replica.Create(options)
             SortLater(job,job.conflicts,function(a,b)return a.id<b.id end);NextPhase(job,"conflict-mark")
             job.attendance.syncConflictCount=table.getn(job.conflicts);job.attendance.syncDisputedMembers={}
         elseif phase=="conflict-mark" then
+            if job.countOnly then job.complete=true;return end
             local conflict=job.conflicts[job.index]
             if not conflict then
                 SortLater(job,job.participants,function(a,b)return Lower(a.name)<Lower(b.name) end);NextPhase(job,"participants");return
@@ -2051,6 +2070,7 @@ function Replica.Create(options)
             end
             for field,value in pairs(job.histories or {}) do db[field]=value end
             state.conflictCache=state.conflictCache or {};state.conflictCache[job.id]=job.conflicts;publishedConflicts[job.id]=job.conflicts
+            partialCounts[job.id]=nil
             lootCaches[job.id]=job.cache;lootChanges[job.id]=nil;state.projected[job.id]=true;state.waiting[job.id]=nil;state.revision=state.revision+1
             state.pendingInput[job.id]=nil
             if job.deleted then
@@ -2111,7 +2131,7 @@ function Replica.Create(options)
         snapshotRequests[id]={callback=onComplete};jobs[id]=nil
         local value=prepared[id];local attendance=api.GetPreparedProjection(id)
         if attendance and value.snapshot then
-            local job=NewBuild(id);job.attendance=value.attendance;job.statistic=value.statistic;job.snapshot=value.snapshot;job.conflicts=state.conflictCache and state.conflictCache[id] or {};job.complete=true;job.snapshotOnly=true
+            local job=NewBuild(id);job.attendance=value.attendance;job.statistic=value.statistic;job.snapshot=value.snapshot;job.conflicts=publishedConflicts[id];job.complete=true;job.snapshotOnly=true
             jobs[id]=job;state.pendingList=nil;state.dirty[id]=true;if options.wake then options.wake() end;return true,"pending"
         end
         local ok,reason=api.BeginProjection(id)
@@ -2183,6 +2203,25 @@ function Replica.Create(options)
             if Canonical(id)~=id then
                 state.pendingList=nil;state.dirty[id]=nil;jobs[id]=nil
                 FailPreparation(id,"This raid was merged into another session. Refresh and try again.")
+            elseif jobs[id] and jobs[id].countOnly then
+                -- A cold partial import has no published index. Reuse the
+                -- budgeted conflict pass without publishing roster, CSR or loot.
+                local job=jobs[id]
+                if not CatchingUp(id) then jobs[id]=nil
+                elseif not J.IsReconciling(db,id) then
+                    local done,reason,count=AdvanceBuild(job,budget-units,deadline and math.max(0,deadline-clock()) or duration)
+                    used=used+1;units=units+(count or 0)
+                    if done or reason then
+                        jobs[id]=nil;state.pendingList=nil;state.dirty[id]=nil
+                        if reason~="changed" then
+                            partialCounts[id]=done and table.getn(job.conflicts) or false
+                            local entry=state.catalogEntries[id]
+                            if entry then entry.conflicts=ConflictTotal(id) end
+                            state.revision=state.revision+1
+                            if options.onStatusChanged then options.onStatusChanged() end
+                        end
+                    end
+                end
             elseif CatchingUp(id) and not (jobs[id] and jobs[id].heldRecovery and JobValid(jobs[id]))
                 and not (db.raidAttendance and Canonical(db.raidAttendance.syncRaidId)==id and api.IsSessionDeleted(id)) then
                 state.pendingList=nil;state.dirty[id]=nil;state.deferred[id]=true;jobs[id]=nil
@@ -2247,6 +2286,7 @@ function Replica.Create(options)
     end
     function api.HasWork() return reconciliationWaiter~=nil or next(state.dirty)~=nil or J.HasReconcileWork and J.HasReconcileWork(db) or false end
     function api.OnStateSnapshotApplied(id,source)
+        CheckHistory(id)
         state.receivedSinceLoad=true;state.receivedRaids=state.receivedRaids or {};state.receivedRaids[id]=true
         state.changedRaids[id]=true;state.latestOperations[id]=nil
         if source then
@@ -2349,7 +2389,7 @@ function Replica.Create(options)
         local attendance
         if held then attendance=value.attendance else attendance=api.GetPreparedProjection(id) end
         if attendance then
-            local job=NewBuild(id);job.attendance=value.attendance;job.statistic=value.statistic;job.snapshot=value.snapshot;job.conflicts=state.conflictCache and state.conflictCache[id] or {};job.complete=true;job.recoveryOnly=true
+            local job=NewBuild(id);job.attendance=value.attendance;job.statistic=value.statistic;job.snapshot=value.snapshot;job.conflicts=publishedConflicts[id];job.complete=true;job.recoveryOnly=true
             if held then job.heldRecovery=true;state.deferred[id]=true end
             jobs[id]=job;state.pendingList=nil;state.dirty[id]=true;if options.wake then options.wake() end;return true,"pending"
         end
@@ -2387,21 +2427,33 @@ function Replica.Create(options)
         interrupted="Sync interrupted",disabled="Sync off",error="Sync error! Send log"}
     local turboOffline={mode=0,state="unavailable",reason="no-peer"}
     function api.GetStatus(id)
-        local transport=state.transport and state.transport.GetStatus and state.transport:GetStatus(id and Canonical(id)) or {}
+        local canonical=id and Canonical(id)
+        local transport=state.transport and state.transport.GetStatus and state.transport:GetStatus(canonical) or {}
+        local overall=transport.overall
         for _,peer in ipairs(transport.peers or {}) do
             local activity=peer.activity
             if activity and activity.raidId then
                 activity.raidName=FindSyncRaidName(Canonical(activity.raidId)) or activity.raidName
             end
         end
-        local catchingUp=id and api.IsRaidSyncEnabled(id) and CatchingUp(id) or false
+        local held=canonical and CatchingUp(canonical)
+        local catchingUp=held and api.IsRaidSyncEnabled(id) or false
+        -- Historical bodies bypass the live operation callback. Consult the
+        -- journal for previously incomplete logs before showing their status.
+        local historyIncomplete=canonical and historyGaps[canonical] and CheckHistory(canonical)
         if not id then
             for pendingId in pairs(db.raidSyncProjectionPending or {}) do
                 if api.IsRaidSyncEnabled(pendingId) then catchingUp=true;break end
             end
+            for historyId in pairs(historyGaps) do
+                if api.IsRaidSyncEnabled(historyId) and CheckHistory(historyId) then historyIncomplete=true;break end
+            end
         end
-        local waitingForSource=catchingUp and (not state.transport or transport.availableCount==0) and not transport.paused
-        local conflicts=id and table.getn(state.conflictCache and state.conflictCache[Canonical(id)] or publishedConflicts[Canonical(id)] or {}) or 0
+        local waitingForSource=catchingUp and (not state.transport or transport.availableCount==0
+            or overall and overall.pauseReason=="officer-unavailable") and not transport.paused
+        local conflicts=canonical and ConflictTotal(canonical)
+        local conflictsPending=canonical and (held or conflicts==nil or state.pendingInput[canonical]
+            or state.dirty[canonical] and not publishedConflicts[canonical]) or nil
         local blocked=id and state.aliasBlocked[Canonical(id)]
         local message=blocked and "Overlapping raid recordings: CSR is withheld until their identities are resolved." or id and state.waiting[Canonical(id)] or transport.message or "Waiting for officers."
         local recordingGap
@@ -2438,7 +2490,8 @@ function Replica.Create(options)
             end
         end
         if lifecycle=="deleted" then message="The active session was deleted. Its saved snapshot is preserved." end
-        if catchingUp and not transport.phase then message="Receiving the remaining raid history. Previously available data is unchanged until this raid is complete." end
+        if catchingUp then message="Raid data is incomplete. Previously available data is unchanged until synchronization finishes."
+        elseif historyIncomplete and not transport.lastError then message="Current raid data is available. The raid log is still incomplete." end
         if waitingForSource then message="Synchronization is incomplete. Waiting for another officer to resume; previously available data is unchanged." end
         if localFailure then message="Needs attention: a confirmed loot change is stored only locally. Save the raid to retry synchronization. "..tostring(localFailure) end
         local syncStatus
@@ -2446,24 +2499,38 @@ function Replica.Create(options)
         elseif transport.paused then syncStatus="Sync paused"
         elseif transport.raidGroupPaused and (catchingUp or (transport.pending or 0)>0) then syncStatus="Sync paused"
         elseif transport.availableCount==0 and (transport.connectingCount or 0)>0 then syncStatus="Connecting…"
+        elseif waitingForSource then syncStatus="Sync interrupted"
         elseif transport.availableCount==0 and transport.enabled and not transport.interrupted then syncStatus="Waiting for officers"
         elseif syncActivityLabels[transport.phase] then syncStatus=syncActivityLabels[transport.phase]
-        elseif transport.interrupted or waitingForSource then syncStatus="Sync interrupted"
+        elseif transport.interrupted then syncStatus="Sync interrupted"
         elseif transport.phase and catchingUp then syncStatus="Waiting for updates"
         elseif not transport.phase and (catchingUp or (transport.pending or 0)>0) then syncStatus="Syncing…"
         elseif id and state.receivedRaids and state.receivedRaids[Canonical(id)] or not id and state.receivedSinceLoad then syncStatus="New data received. Please reload!"
         else syncStatus="Up to date" end
-        if not id and transport.overall then
-            local overallState=transport.overall.state
+        -- The transport can be idle before the saved import marker clears or
+        -- while the only holder of older log entries is offline. Never mutate
+        -- the shared progress object or hide a real transfer on another raid.
+        if overall and (overall.state=="up-to-date" or overall.state=="waiting") then
+            if catchingUp and (transport.connectingCount or 0)==0 then
+                overall=waitingForSource and {state="interrupted"} or {state="waiting",pauseReason="officer-unavailable"}
+            elseif historyIncomplete and overall.state=="up-to-date" then overall={state="history-incomplete"} end
+        end
+        if historyIncomplete and (syncStatus=="Up to date" or syncStatus=="New data received. Please reload!") then
+            syncStatus="History incomplete"
+        end
+        if not id and overall then
+            local overallState=overall.state
             if overallState=="up-to-date" then syncStatus=state.receivedSinceLoad and "New data received. Please reload!" or "Up to date"
-            elseif overallState=="paused" and transport.overall.pauseReason=="raid-group" then syncStatus="Active raid sync enabled"
+            elseif overallState=="history-incomplete" then syncStatus="History incomplete"
+            elseif overallState=="paused" and overall.pauseReason=="raid-group" then syncStatus="Active raid sync enabled"
             else syncStatus=overallSyncLabels[overallState] or syncStatus end
         end
         if syncStatus=="Sync interrupted" and transport.reasonLabel then syncStatus=transport.reasonLabel end
         local syncEnabled=api.IsSyncEnabled()
         if not syncEnabled or id and not api.IsRaidSyncEnabled(id) then syncStatus="Sync off" end
-        return {syncStatus=syncStatus,dataRevision=state.revision,revision=state.revision+(transport.revision or 0),localOnly=transport.localOnly~=false,pending=transport.pending or 0,catchingUp=catchingUp or nil,
-            conflicts=conflicts,compatible=transport.compatible~=false,peers=type(transport.peers)=="table" and transport.peers or {},overall=transport.overall,
+        return {syncStatus=syncStatus,dataRevision=state.revision,revision=state.revision+(transport.revision or 0),localOnly=transport.localOnly~=false,pending=math.max(transport.pending or 0,catchingUp and 1 or 0),catchingUp=catchingUp or nil,
+            conflicts=conflicts,conflictsPending=conflictsPending,historyIncomplete=historyIncomplete,
+            compatible=transport.compatible~=false,peers=type(transport.peers)=="table" and transport.peers or {},overall=overall,
             syncEnabled=syncEnabled,turbo=transport.turbo or (not transport.enabled and turboOffline or nil),
             throughput=transport.throughput,reasonLabel=transport.reasonLabel,
             raidName=raidName,retryAvailable=syncEnabled and (transport.interrupted or waitingForSource or transport.lastError~=nil),lifecycle=lifecycle,lifecycleRevision=lifecycleRevision,
@@ -2485,7 +2552,7 @@ function Replica.Create(options)
                     for key,value in pairs(Raid(id).records or {}) do if string.find(key,"^member:") and not value.deleted then memberCount=memberCount+1 end end
                     local limits={["Molten Core"]=40,["Blackwing Lair"]=40,["Onyxia's Lair"]=40,["Zul'Gurub"]=20,["Karazhan10"]=10,["Lower Karazhan Halls"]=10}
                     return {createdAt=metadata.startedAt,memberCount=memberCount,memberLimit=limits[metadata.raidName],id=id,name=metadata.id,raidType=metadata.raidName,state=lifecycle,author=operation and operation.author,
-                        updatedAt=operation and operation.timestamp or metadata.startedAt or 0,conflicts=table.getn(state.conflictCache and state.conflictCache[id] or publishedConflicts[id] or {}),lifecycleRevision=lifecycleRecord and lifecycleRecord.revision,
+                        updatedAt=operation and operation.timestamp or metadata.startedAt or 0,conflicts=ConflictTotal(id),lifecycleRevision=lifecycleRecord and lifecycleRecord.revision,
                         sessionRemoved=sessionRemoved, recoverable=not sessionRemoved}
                 end
             end
@@ -2502,7 +2569,7 @@ function Replica.Create(options)
         if not entry then return nil end
         return {id=id,name=entry.snapshotId or entry.id,raidType=entry.raidName,state=(entry.endedAt or entry.syncEnded) and "ended" or "active",
             createdAt=entry.sessionStartedAt or entry.startedAt,updatedAt=entry.modifiedAt or entry.savedAt or entry.createdAt or 0,
-            memberCount=table.getn(entry.members or {})+table.getn(entry.departedMembers or {}),conflicts=0,recoverable=true}
+            memberCount=table.getn(entry.members or {})+table.getn(entry.departedMembers or {}),conflicts=ConflictTotal(id),recoverable=true}
     end
     local function RaidList()
         if state.catalog then return state.catalog end
@@ -2520,7 +2587,19 @@ function Replica.Create(options)
         state.catalog,state.activeCatalogCount=list,activeCount;return list
     end
     function api.ListRaids(offset,limit)
-        return Page(RaidList(),offset,limit)
+        local entries,total=Page(RaidList(),offset,limit)
+        for _,entry in ipairs(entries) do
+            local id=entry.id
+            if state.deferred[id] and partialCounts[id]==nil and not publishedConflicts[id]
+                and not state.dirty[id] and not entry.sessionRemoved and CatchingUp(id) then
+                local job=NewBuild(id)
+                if job then
+                    job.countOnly=true;jobs[id]=job;state.pendingList=nil;state.dirty[id]=true
+                    if options.wake then options.wake() end
+                end
+            end
+        end
+        return entries,total
     end
     function api.ListActiveRaids(offset,limit)
         local list={};for _,entry in ipairs(RaidList()) do if entry.state~="ended" then table.insert(list,entry) end end
@@ -2818,6 +2897,7 @@ function Replica.Create(options)
     function api.ResolveConflict(id,conflictId,choices,expectedHeads)
         local allowed,reason=Authorized();if not allowed then return false,reason end
         id=Canonical(id)
+        if db.raidSyncProjectionPending and db.raidSyncProjectionPending[id] then return false,synchronizationPending end
         if string.find(conflictId or "","^alias:") then
             local group=state.aliasGroups[string.sub(conflictId,7)]
             if not group or state.aliasBlocked[id]~=group then return false,"This identity comparison is no longer pending." end
@@ -2884,7 +2964,7 @@ function Replica.Create(options)
     ReindexAliases()
     RaidList()
     for id in pairs(J.Ensure(db).raids) do
-        if Canonical(id)==id then Queue(id,nil,nil,db.raidAttendance and db.raidAttendance.syncRaidId==id) end
+        if Canonical(id)==id then CheckHistory(id);Queue(id,nil,nil,db.raidAttendance and db.raidAttendance.syncRaidId==id) end
     end
     return api
 end
